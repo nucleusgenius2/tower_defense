@@ -1,0 +1,118 @@
+{
+  "orcs_source": "F:\\SteamLibrary\\steamapps\\common\\Sir, We Have an Orc Problem\\swhaop.exe",
+  "map_reference": "F:\\game3\\maps\\dual_gap_v2.sd7",
+  "textures": [
+    {
+      "file": "Content/Art/Units/Orcs.png",
+      "source": ".godot/imported/orc_anim_2.png-5df3687f170d34f608d661fb44ca61e6.ctex",
+      "size": [
+        192,
+        32
+      ],
+      "sha256": "b9d7a96193be1cfd2cdff50fd4963add45a99f7c4c7e4aba5960b72efc3efe77"
+    },
+    {
+      "file": "Content/Art/Units/OrcCorpse.png",
+      "source": ".godot/imported/orc_corpse.png-21ab9ed87fb9502e787ee1a7bb322613.ctex",
+      "size": [
+        32,
+        32
+      ],
+      "sha256": "97d982c669b6d01d1ae6cbfca5001091c09b5081ffcc585dd79dc54b1509e364"
+    }
+  ],
+  "revision2": {
+    "menu_source": "F:/game3/games/techfront.sdd/LuaUI/widgets_rml/unit_menu.rml",
+    "menu_styles": "F:/game3/games/techfront.sdd/LuaUI/widgets_rml/unit_menu.rcss",
+    "tile_dp": 82,
+    "tile_gap_dp": 5,
+    "tooltips": [
+      "name",
+      "description",
+      "cost",
+      "damage",
+      "range",
+      "weapon-specific stats"
+    ],
+    "frame": "independent beveled iron frame",
+    "foliage_source": "F:/game2d/Content/Art/Environment/Nature/NatureVegetation.png",
+    "effect_atlas_pixels_exact": true,
+    "textures": {
+      "Content\\Art\\Effects\\MortarShell.png": [
+        40,
+        8
+      ],
+      "Content\\Art\\Effects\\MuzzleFlash.png": [
+        32,
+        8
+      ],
+      "Content\\Art\\Environment\\Vegetation.png": [
+        768,
+        256
+      ],
+      "Content\\Art\\Terrain\\Clover.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\Earth.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\GrassNormal.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\Limestone.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\Meadow.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\MeadowNatural.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\MeadowVariation.png": [
+        512,
+        512
+      ],
+      "Content\\Art\\Terrain\\RockNatural.png": [
+        1024,
+        1024
+      ],
+      "Content\\Art\\Terrain\\RockNormal.png": [
+        1024,
+        1024
+      ],
+      "Content\\Art\\UI\\GunIcon.png": [
+        32,
+        32
+      ],
+      "Content\\Art\\UI\\MortarIcon.png": [
+        32,
+        32
+      ],
+      "Content\\Art\\UI\\TeslaIcon.png": [
+        32,
+        32
+      ],
+      "Content\\Art\\Units\\OrcCorpse.png": [
+        32,
+        32
+      ],
+      "Content\\Art\\Units\\Orcs.png": [
+        192,
+        64
+      ]
+    }
+  },
+  "terrain_revision": {
+    "geometry": "continuous eroded cliff, embedded low bedrock, no boulder wall, no trees",
+    "grass_source": "prepared_grass_far_packed.dds; color BA and normal RG decoded at 2048",
+    "road": "desaturated brown soil, two worn tracks",
+    "platforms": "18 chamfered concrete slabs, seams and anchors",
+    "orc_animation": "unarmored orc_anim_2.png, six 32x32 frames, original pixels"
+  }
+}

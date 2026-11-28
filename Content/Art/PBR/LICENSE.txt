@@ -1,0 +1,4 @@
+Poly Haven assets: CC0 1.0 Universal. https://polyhaven.com/license
+Sources and original checksums: Sources.json
+All shader textures are 2048 pixels or smaller.
+Model: rock_face_01, Dario Barresi, https://polyhaven.com/a/rock_face_01

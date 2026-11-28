@@ -1,0 +1,9 @@
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+.task/
+.vs/
+*.sln
+*.suo
+/git_data.txt

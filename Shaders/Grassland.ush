@@ -1,0 +1,105 @@
+#ifndef VS_PHYSICAL_TERRAIN
+#define VS_PHYSICAL_TERRAIN
+struct VSField {
+ float hash(float2 p){uint2 q=(uint2)(int2)floor(p);uint h=q.x*1597334677u^q.y*3812015801u;h^=h>>16;h*=2246822519u;h^=h>>13;return(h&16777215u)/16777215.0;}
+ float noise(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+ float4 layer(Texture2D Atlas,SamplerState S,float2 uv,float cell) {
+  float2 off=float2(fmod(cell,2),floor(cell/2))*.5;
+  // Advance derivatives in continuous UV space, before the atlas wrap.
+  // Keep a little extra detail on oblique faces without disabling mipmaps.
+  return Texture2DSampleGrad(Atlas,S,off+.5/2048+frac(uv)*(1023.0/2048),ddx(uv)*.40,ddy(uv)*.40);
+ }
+ float2 cliffUV(float3 W) {
+  float side = W.y >= 0 ? 1 : -1;
+  // Both terraces rise away from the road. Sign the across-slope axis so
+  // height and horizontal motion add on each bank instead of cancelling.
+  return float2(W.x + W.y * .12, abs(W.y) * .82 + W.z * .57 + side * 139) / 510;
+ }
+ float3 mosaic(float3 W) {
+  float2 warp=float2(noise(W.xy/430+17),noise(W.yx/390+63))*180;
+  float2 p=W.xy+warp;
+  return float3(smoothstep(.31,.69,noise(p/710)*.65+noise(p/190+91)*.35),smoothstep(.27,.75,noise(p/510+34)),smoothstep(.3,.72,noise(p/880+71)*.7+noise(p/136)*.3));
+ }
+ float3 weights(float3 W,float3 N,float RockOnly) {
+  float pathCenter=sin(W.x*.0017)*88+sin(W.x*.004+1)*30;
+  float pathEdge=(noise(W.xy/24)-.5)*18;
+  float path=(1-smoothstep(104,204,abs(W.y-pathCenter)+pathEdge))*(1-smoothstep(26,90,W.z));
+  float slope=1-saturate(N.z);
+  float stone=max(RockOnly,smoothstep(.13,.43,slope));
+  float side=W.y>0?1:-1;
+  float edge=420+noise(float2(W.x/630,side*19))*288+noise(float2(W.x/157,side*37))*46;
+  float width=335+noise(float2(W.x/510,side*67))*175;
+  float d=abs(W.y)-edge;
+  float face=smoothstep(35,105,d)*(1-smoothstep(width*.87,width+34,d));
+  stone=max(stone,face*smoothstep(.025,.14,slope)*.93);
+  stone=max(stone,smoothstep(.72,.91,noise(W.xy/170))*smoothstep(330,520,W.z)*.7);
+  return float3((1-stone)*(1-path),stone,(1-stone)*path);
+ }
+ float3 tricolor(Texture2D Tex,SamplerState S,float3 W,float3 N,float scale) {
+  float3 w=pow(abs(N),7);w/=max(.0001,w.x+w.y+w.z);
+  return Texture2DSampleBias(Tex,S,W.yz/scale,-.38).rgb*w.x
+       + Texture2DSampleBias(Tex,S,W.xz/scale,-.38).rgb*w.y
+       + Texture2DSampleBias(Tex,S,W.xy/scale,-.38).rgb*w.z;
+ }
+ float3 trinormal(Texture2D Tex,SamplerState S,float3 W,float3 N,float scale) {
+  float3 w=pow(abs(N),7);w/=max(.0001,w.x+w.y+w.z);
+  float3 a=Texture2DSample(Tex,S,W.yz/scale).rgb*2-1;
+  float3 b=Texture2DSample(Tex,S,W.xz/scale).rgb*2-1;
+  float3 c=Texture2DSample(Tex,S,W.xy/scale).rgb*2-1;
+  // Whiteout blend on all three projection planes; the result is world-space.
+  float3 nx=float3(N.x*a.z,N.y+a.x,N.z+a.y);
+  float3 ny=float3(N.x+b.x,N.y*b.z,N.z+b.y);
+  float3 nz=float3(N.x+c.x,N.y+c.y,N.z*c.z);
+  return normalize(nx*w.x+ny*w.y+nz*w.z);
+ }
+ float4 coveredGround(Texture2D Grass,SamplerState GS,Texture2D Rock,SamplerState RS,Texture2D Dirt,SamplerState DS,Texture2D Meadow,SamplerState MS,Texture2D Layers,SamplerState LS,float3 W,float3 N,float RockOnly,float3 Cover) {
+  N=normalize(N);float3 blend=weights(W,N,RockOnly);
+  float3 grass=Texture2DSample(Grass,GS,W.xy/310).rgb;
+  float3 meadow=Texture2DSample(Meadow,MS,W.xy/1250).rgb;
+  float macro=noise(W.xy/820)*.65+noise(W.xy/247)*.35;
+  float3 areas=mosaic(W);
+  float3 grassAlt=layer(Layers,LS,float2(W.y,-W.x)/410,0).rgb;
+  grass=lerp(grass,grassAlt,saturate(areas.x*.48 + Cover.b*.54 - Cover.r*.16));
+  grass=lerp(grass,meadow,.18+.14*(1-areas.x))*lerp(float3(.71,.92,.69),float3(.88,1.06,.86),macro)*float3(.76,.98,.78);
+  float3 tint = 1 + Cover.r * float3(-.06,.09,-.11)
+                 + Cover.g * float3(.41,.19,-.20)
+                 + Cover.b * float3(-.34,-.18,-.22);
+  grass *= tint;
+  float3 stone=tricolor(Rock,RS,W,N,560);
+  float3 stoneAlt=layer(Layers,LS,cliffUV(W),2).rgb;
+  // The second scan supplies color changes. Keep the stronger fracture
+  // structure from the first scan underneath it.
+  stone=lerp(stone,stoneAlt,areas.z*.54);
+  float3 dirt=Texture2DSample(Dirt,DS,W.xy/400).rgb;
+  float3 dirtAlt=layer(Layers,LS,float2(-W.y,W.x)/350,1).rgb;
+  dirt=lerp(dirt,dirtAlt,areas.y*.68);
+  return float4(grass*blend.x+stone*blend.y+dirt*blend.z,1);
+ }
+ float4 ground(Texture2D Grass,SamplerState GS,Texture2D Rock,SamplerState RS,Texture2D Dirt,SamplerState DS,Texture2D Meadow,SamplerState MS,Texture2D Layers,SamplerState LS,float3 W,float3 N,float Layer,float T,float RockOnly) {
+  return coveredGround(Grass,GS,Rock,RS,Dirt,DS,Meadow,MS,Layers,LS,W,N,RockOnly,float3(0,0,0));
+ }
+ float3 normal(Texture2D Grass,SamplerState GS,Texture2D Rock,SamplerState RS,Texture2D Dirt,SamplerState DS,Texture2D Layers,SamplerState LS,float3 W,float3 N,float RockOnly) {
+  N=normalize(N);float3 blend=weights(W,N,RockOnly);
+  float3 g=trinormal(Grass,GS,W,N,310);
+  float3 r=trinormal(Rock,RS,W,N,560);
+  float3 d=trinormal(Dirt,DS,W,N,400);
+  float3 areas=mosaic(W);
+  float3 ga=layer(Layers,LS,float2(W.y,-W.x)/410,0).xyz*2-1;
+  float3 ra=layer(Layers,LS,cliffUV(W),2).xyz*2-1;
+  float3 da=layer(Layers,LS,float2(-W.y,W.x)/350,1).xyz*2-1;
+  g=normalize(lerp(g,normalize(N+float3(-ga.y,ga.x,0)),areas.x*.52));
+  r=normalize(lerp(r,normalize(N+float3(ra.x,0,ra.y)*.62),areas.z*.54));
+  d=normalize(lerp(d,normalize(N+float3(-da.y,da.x,0)),areas.y*.68));
+  return normalize(g*blend.x+r*blend.y+d*blend.z);
+ }
+ float2 finish(Texture2D Grass,SamplerState GS,Texture2D Rock,SamplerState RS,Texture2D Dirt,SamplerState DS,Texture2D Layers,SamplerState LS,float3 W,float3 N,float RockOnly) {
+  float3 blend=weights(W,normalize(N),RockOnly);
+  float3 areas=mosaic(W);
+  float3 g=lerp(Texture2DSample(Grass,GS,W.xy/310).rgb,layer(Layers,LS,float2(W.y,-W.x)/410,0).rgb,areas.x*.52);
+  float3 r=lerp(tricolor(Rock,RS,W,N,560),layer(Layers,LS,cliffUV(W),2).rgb,areas.z*.54);
+  float3 d=lerp(Texture2DSample(Dirt,DS,W.xy/400).rgb,layer(Layers,LS,float2(-W.y,W.x)/350,1).rgb,areas.y*.68);
+  float3 arm=g*blend.x+r*blend.y+d*blend.z;
+  return float2(clamp(arm.g,.35,.98),lerp(.6,1,arm.r));
+ }
+};
+#endif

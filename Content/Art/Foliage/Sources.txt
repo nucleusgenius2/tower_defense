@@ -1,0 +1,4 @@
+CC0, Poly Haven
+https://polyhaven.com/a/grass_medium_01
+https://polyhaven.com/a/shrub_sorrel_01
+Native meshes normalized for low ground cover; 1K albedo.

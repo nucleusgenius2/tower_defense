@@ -1,0 +1,94 @@
+{
+	"passed": true,
+	"checks": [
+		{
+			"name": "all walkable cells reach exit",
+			"passed": true
+		},
+		{
+			"name": "exactly 18 terrace foundations",
+			"passed": true
+		},
+		{
+			"name": "build all three tower types",
+			"passed": true
+		},
+		{
+			"name": "reject occupied and invalid foundations",
+			"passed": true
+		},
+		{
+			"name": "reject unaffordable build",
+			"passed": true
+		},
+		{
+			"name": "upgrade capped at level 3",
+			"passed": true
+		},
+		{
+			"name": "sell clears foundation and returns investment fraction",
+			"passed": true
+		},
+		{
+			"name": "first wave starts once",
+			"passed": true
+		},
+		{
+			"name": "reject simultaneous wave",
+			"passed": true
+		},
+		{
+			"name": "kill applies reward and creates corpse",
+			"passed": true
+		},
+		{
+			"name": "CPU GPU index counts agree after swap removal",
+			"passed": true
+		},
+		{
+			"name": "towers damage moving horde",
+			"passed": true
+		},
+		{
+			"name": "8000 simultaneous visible orcs",
+			"passed": true
+		},
+		{
+			"name": "orcs stay outside rocks and cliffs",
+			"passed": true
+		},
+		{
+			"name": "horde stays alive and indices synchronized",
+			"passed": true
+		},
+		{
+			"name": "horde continues moving around obstacles",
+			"passed": true
+		}
+	],
+	"simultaneous_orcs": 8000,
+	"sample_frames": 2304,
+	"active_towers": 18,
+	"orc_x_histogram": [
+		831,
+		842,
+		641,
+		934,
+		903,
+		917,
+		869,
+		735,
+		738,
+		590
+	],
+	"min_orc_x": 51.401668548583984,
+	"max_orc_x": 4669.6181640625,
+	"simulation_time": 18.843084335327148,
+	"mean_frame_ms": 3.9070776933804154,
+	"mean_fps": 255.94576777785983,
+	"p95_frame_ms": 4.4609012603759766,
+	"last_simulation_step_ms": 0.35620108246803284,
+	"collision_failures": 0,
+	"cpu": "AMD Ryzen 9 7900X 12-Core Processor            ",
+	"gpu": "NVIDIA GeForce RTX 4080"
+}

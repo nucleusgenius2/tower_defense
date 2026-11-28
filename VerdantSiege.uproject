@@ -1,0 +1,9 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Category": "Games",
+  "Description": "Verdant Siege — a 2D horde tower defense in a sculpted grassland pass.",
+  "Modules": [{"Name":"VerdantSiege","Type":"Runtime","LoadingPhase":"PostConfigInit"}],
+  "DisableEnginePluginsByDefault": true,
+  "Plugins": [{"Name":"ProceduralMeshComponent","Enabled":true}]
+}

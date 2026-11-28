@@ -1,0 +1,216 @@
+#include "SiegeWorld.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
+#include "KismetProceduralMeshLibrary.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+namespace {
+TArray<uint8> MeadowHeights,RoadHeights,StoneHeights;
+float Noise(float X,float Y);
+TArray<float> ScannedHeights;FVector2D ScanLow,ScanSpan;
+float ScannedHeight(float X,float Y) {
+    if(ScannedHeights.Num()!=512*512)return -10000;
+    float U=(X-ScanLow.X)/ScanSpan.X*511,V=(Y-ScanLow.Y)/ScanSpan.Y*511;
+    if(U<0||V<0||U>=511||V>=511)return -10000;
+    int32 IX=FMath::FloorToInt(U),IY=FMath::FloorToInt(V);
+    float A=ScannedHeights[IY*512+IX],B=ScannedHeights[IY*512+IX+1],C=ScannedHeights[(IY+1)*512+IX],D=ScannedHeights[(IY+1)*512+IX+1];
+    if(FMath::Min(FMath::Min(A,B),FMath::Min(C,D))<-1000)return -10000;
+    return FMath::Lerp(FMath::Lerp(A,B,U-IX),FMath::Lerp(C,D,U-IX),V-IY);
+}
+void CliffPlacement(int32 Side,int32 I,float& X,float& Y,float& Yaw,float& ScaleX,float& ScaleZ) {
+    X=-520+I*510;Y=Side*(ASiegeGameMode::Edge(X,Side)+310+(I%3-1)*17);
+    Yaw=(Side<0?0.f:180.f)+(I%3-1)*5.f;
+    ScaleX=1.36f+(I%4)*.13f;ScaleZ=(215+Noise(X/800.f,Side*53.f)*118)/353.f;
+}
+float Detail(const TArray<uint8>& Data,float U,float V) {
+    if(Data.Num()!=512*512)return .5f;
+    U=(U-FMath::Floor(U))*512;V=(V-FMath::Floor(V))*512;int32 X=FMath::FloorToInt(U),Y=FMath::FloorToInt(V);
+    auto At=[&](int32 XX,int32 YY){return Data[(YY&511)*512+(XX&511)]/255.f;};
+    return FMath::Lerp(FMath::Lerp(At(X,Y),At(X+1,Y),U-X),FMath::Lerp(At(X,Y+1),At(X+1,Y+1),U-X),V-Y);
+}
+float Smooth(float A,float B,float X){float T=FMath::Clamp((X-A)/(B-A),0.f,1.f);return T*T*(3-2*T);}
+float Hash(int32 X,int32 Y) {uint32 H=uint32(X)*1597334677u^uint32(Y)*3812015801u;H^=H>>16;H*=2246822519u;H^=H>>13;return float(H&0xffffff)/16777215.f;}
+float Noise(float X,float Y) {
+    int32 IX=FMath::FloorToInt(X),IY=FMath::FloorToInt(Y);float U=X-IX,V=Y-IY;U=U*U*(3-2*U);V=V*V*(3-2*V);
+    return FMath::Lerp(FMath::Lerp(Hash(IX,IY),Hash(IX+1,IY),U),FMath::Lerp(Hash(IX,IY+1),Hash(IX+1,IY+1),U),V);
+}
+float Grain(float X,float Y) {
+    return Noise(X*.0037f,Y*.0037f)*.58f+Noise(X*.0082f+19,Y*.0082f)*.28f+Noise(X*.019f,Y*.019f+43)*.14f;
+}
+// A chamfered poured slab, with actual bevels instead of round gold bases.
+void Foundation(AActor* Owner,FVector Position,UMaterialInterface* Material) {
+    TArray<FVector> Ring;
+    for(int32 Z=0;Z<3;++Z){float S=Z==2?94:101;float H=Z==0?-14:Z==1?9:16;
+        Ring.Append({FVector(-S,-S,H),FVector(S,-S,H),FVector(S,S,H),FVector(-S,S,H)});}
+    TArray<FVector> V,N;TArray<int32> Tri;TArray<FVector2D> UV;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
+    auto Face=[&](int32 A,int32 B,int32 C) {
+        FVector Normal=FVector::CrossProduct(Ring[B]-Ring[A],Ring[C]-Ring[A]).GetSafeNormal();
+        int32 Base=V.Num();for(int32 K:{A,B,C}){V.Add(Ring[K]);N.Add(Normal);UV.Add(FVector2D(Ring[K].X,Ring[K].Y)/100);}
+        Tri.Append({Base,Base+2,Base+1});
+    };
+    for(int32 Z=0;Z<2;++Z)for(int32 I=0;I<4;++I){int32 A=Z*4+I,B=Z*4+(I+1)%4;Face(A,B,A+4);Face(B,B+4,A+4);}
+    Face(8,9,10);Face(8,10,11);
+    auto* Mesh=NewObject<UProceduralMeshComponent>(Owner);Mesh->RegisterComponent();Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);Mesh->SetCastShadow(true);
+    Mesh->CreateMeshSection_LinearColor(0,V,Tri,N,UV,Colors,Tangents,false);Mesh->SetMaterial(0,Material);Mesh->SetWorldLocation(Position);
+}
+}
+float ASiegeGameMode::Edge(float X,int32 Side) {
+    return 420+Noise(X/630.f,Side*19.f)*288+Noise(X/157.f,Side*37.f)*46;
+}
+float ASiegeGameMode::RoadCenter(float X) {
+    return FMath::Sin(X*.0017f)*88+FMath::Sin(X*.004f+1)*30;
+}
+float ASiegeGameMode::Height(float X,float Y) {
+    int32 Side=Y>0?1:-1;float D=FMath::Abs(Y)-Edge(X,Side);
+    float Plain=(Noise(X/380.f,Y/380.f)-.5f)*18+(Noise(X/137.f,Y/137.f)-.5f)*4;
+    float Width=335+Noise(X/510.f,Side*67.f)*175;
+    float Shelf=215+Noise(X/800.f,Side*53.f)*118;
+    float T=FMath::Clamp(D/Width,0.f,1.f);
+    float Erosion=(Noise(X*.006f+D*.004f,Side*21.f)-.5f)*.19f*FMath::Sin(T*PI);
+    float S=FMath::Clamp(T+Erosion,0.f,1.f);
+    float Rise=Shelf*Smooth(0,1,S);
+    float Highlands=Smooth(790,1650,D)*(120+Grain(X*.61f,Y*.61f)*230);
+    float H=Plain+Rise+Highlands;
+    float Slope=FMath::Sin(T*PI);
+    H+=(Detail(MeadowHeights,X/1250,Y/1250)-.5f)*7;
+    H+=(Detail(StoneHeights,X/560,(Y+Rise)/560)-.5f)*29*Slope;
+    // The dirt road is cut into the land, including its actual wheel ruts.
+    float Center=RoadCenter(X);
+    float RoadDist=FMath::Abs(Y-Center),Road=1-Smooth(105,205,RoadDist);
+    float Rut=1-Smooth(11,25,FMath::Abs(RoadDist-53));
+    H-=Road*(6+Rut*6);H+=(Detail(RoadHeights,X/400,Y/400)-.5f)*6*Road;
+    if(D>120&&D<760 && !ScannedHeights.IsEmpty()) {
+        int32 Nearest=FMath::Clamp(FMath::RoundToInt((X+520)/510),0,12);float Surface=-10000;
+        for(int32 I=FMath::Max(0,Nearest-1);I<=FMath::Min(12,Nearest+1);++I) {
+            float PX,PY,Yaw,SX,SZ;CliffPlacement(Side,I,PX,PY,Yaw,SX,SZ);
+            float Angle=FMath::DegreesToRadians(Yaw),SN=FMath::Sin(Angle),CS=FMath::Cos(Angle),DX=X-PX,DY=Y-PY;
+            float RockZ=ScannedHeight((DX*CS+DY*SN)/SX,(-DX*SN+DY*CS)/.86f);
+            if(RockZ>-1000)Surface=FMath::Max(Surface,-18+RockZ*SZ-2);
+        }
+        if(Surface>-1000)H=FMath::Max(H,Surface);
+    }
+    // The small shelf under every poured foundation is actually level.
+    if(D>400 && D<870) {
+        int32 I=FMath::Clamp(FMath::RoundToInt((X-610)/445),0,8);float PX=610+I*445,PY=Side*(Edge(PX,Side)+635);
+        float Dist=FVector2f::Distance(FVector2f(X,Y),FVector2f(PX,PY));
+        float Flat=215+Noise(PX/800.f,Side*53.f)*118+(Noise(PX/380.f,PY/380.f)-.5f)*18;
+        H=FMath::Lerp(H,Flat,1-Smooth(112,158,Dist));
+    }
+    return H;
+}
+FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
+
+bool ASiegeGameMode::Walkable(float X,float Y,float Margin) {
+    return X>=15+Margin && X<=4780-Margin && FMath::Abs(Y)<=Edge(X,Y>0?1:-1)-26-Margin;
+}
+
+UStaticMeshComponent* ASiegeGameMode::Piece(FName Mesh,FVector P,FVector S,UMaterialInstanceDynamic* M,FRotator R) {
+    auto* C=NewObject<UStaticMeshComponent>(this);C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,*(TEXT("/Engine/BasicShapes/")+Mesh.ToString()+TEXT(".")+Mesh.ToString())));
+    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCastShadow(true);C->SetMaterial(0,M);C->RegisterComponent();
+    C->SetWorldLocation(P);C->SetWorldRotation(R);C->SetWorldScale3D(S);return C;
+}
+
+void ASiegeGameMode::CreateTerrain() {
+    check(FFileHelper::LoadFileToArray(MeadowHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/MeadowHeight.bin"))));
+    check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/RoadHeight.bin"))));
+    check(FFileHelper::LoadFileToArray(StoneHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/StoneHeight.bin"))));
+    TArray<uint8> Scan;check(FFileHelper::LoadFileToArray(Scan,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/ScannedCliff.height"))));
+    check(Scan.Num()==16+512*512*4);float Header[4];FMemory::Memcpy(Header,Scan.GetData(),16);ScanLow=FVector2D(Header[0],Header[1]);ScanSpan=FVector2D(Header[2],Header[3]);
+    ScannedHeights.SetNumUninitialized(512*512);FMemory::Memcpy(ScannedHeights.GetData(),Scan.GetData()+16,512*512*4);
+    for(int32 Side:{-1,1})for(int32 I=0;I<9;++I) {
+        const float X=610+I*445,Y=Side*(Edge(X,Side)+635);
+        FSiegePad Pad;Pad.Position=WorldAt(X,Y,8);Pads.Add(Pad);
+    }
+    PrepareGroundCover();
+    constexpr int32 W=769,H=641;constexpr float Step=12.5f;
+    TArray<FVector> Vertices,Normals;TArray<FVector2D> UV;TArray<int32> Indices;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
+    Vertices.Reserve(W*H);Normals.Reserve(W*H);UV.Reserve(W*H);Colors.Reserve(W*H);
+    for(int32 Y=0;Y<H;++Y)for(int32 X=0;X<W;++X) {
+        float WX=-2400+X*Step,WY=-4000+Y*Step;
+        Vertices.Add(FVector(WX,WY,Height(WX,WY)));
+        Normals.Add(FVector(Height(WX-3,WY)-Height(WX+3,WY),Height(WX,WY-3)-Height(WX,WY+3),6).GetSafeNormal());
+        UV.Add(FVector2D(WX/180,WY/180));
+        Colors.Add(GroundCoverAt(WX,WY));
+    }
+    for(int32 Y=0;Y<H-1;++Y)for(int32 X=0;X<W-1;++X) {
+        int32 A=Y*W+X,B=A+1,C=A+W,D=C+1;Indices.Append({A,C,B,B,C,D});
+    }
+    for(int32 Layer=0;Layer<1;++Layer) {
+        auto* Mesh=NewObject<UProceduralMeshComponent>(this);Mesh->RegisterComponent();Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);Mesh->SetCastShadow(true);
+        Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Colors,Tangents,false);
+        auto* M=UMaterialInstanceDynamic::Create(GroundMaterial->Parent,this);M->CopyInterpParameters(GroundMaterial);Resources.Add(M);M->SetScalarParameterValue(TEXT("Layer"),Layer);
+        Mesh->SetMaterial(0,M);Mesh->SetWorldLocation(FVector(0,0,Layer*3.2f));
+    }
+    for(const FSiegePad& Pad : Pads) {
+        Foundation(this,Pad.Position,ConcreteMaterial);
+        // Recessed seam and small anchor plates; the build surface stays concrete.
+        Piece(TEXT("Cube"),Pad.Position+FVector(0,0,16.5f),FVector(1.78f,.015f,.008f),MetalMaterial);
+        Piece(TEXT("Cube"),Pad.Position+FVector(0,0,16.5f),FVector(.015f,1.78f,.008f),MetalMaterial);
+        for(int32 J=0;J<4;++J) {
+            float PX=J%2?76:-76,PY=J/2?76:-76;
+            Piece(TEXT("Cube"),Pad.Position+FVector(PX,PY,17.5f),FVector(.23f,.23f,.02f),MetalMaterial);
+            Piece(TEXT("Cylinder"),Pad.Position+FVector(PX,PY,20),FVector(.075f,.075f,.045f),StoneMaterial);
+        }
+    }
+    // A separate dense ribbon follows the curved centerline, the cut road bed,
+    // real wheel depressions and scanned displacement. No flat road decal.
+    Vertices.Reset();Normals.Reset();UV.Reset();Indices.Reset();Colors.Reset();
+    constexpr int32 RoadW=641,RoadH=41;
+    for(int32 X=0;X<RoadW;++X)for(int32 Y=0;Y<RoadH;++Y) {
+        float WX=-800+X*10.f,Center=RoadCenter(WX);
+        float WY=Center+(Y/float(RoadH-1)*2-1)*205;
+        Vertices.Add(WorldAt(WX,WY,.65f));
+        Normals.Add(FVector(Height(WX-2,WY)-Height(WX+2,WY),Height(WX,WY-2)-Height(WX,WY+2),4).GetSafeNormal());UV.Add(FVector2D(WX/400,WY/400));
+        Colors.Add(GroundCoverAt(WX,WY));
+    }
+    for(int32 X=0;X<RoadW-1;++X)for(int32 Y=0;Y<RoadH-1;++Y){int32 A=X*RoadH+Y,B=A+RoadH,C=A+1,D=B+1;Indices.Append({A,C,B,B,C,D});}
+    auto* RoadMesh=NewObject<UProceduralMeshComponent>(this);RoadMesh->RegisterComponent();RoadMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);RoadMesh->SetCastShadow(false);
+    RoadMesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Colors,Tangents,false);RoadMesh->SetMaterial(0,GroundMaterial);
+}
+
+void ASiegeGameMode::CreateScenery() {
+    // Destination: a compact keep embedded in the exit, clearly readable in 2D.
+    FVector Base=WorldAt(4690,0);
+    Piece(TEXT("Cube"),Base+FVector(0,0,25),FVector(2.5f,4.6f,.5f),StoneMaterial);
+    for(int32 Side:{-1,1}) {
+        FVector P=Base+FVector(0,Side*190,90);
+        Piece(TEXT("Cube"),P,FVector(1.5f,1.25f,1.8f),RockMaterial);
+        Piece(TEXT("Cube"),P+FVector(0,0,90),FVector(1.66f,1.4f,.18f),StoneMaterial);
+        for(int32 J=0;J<3;++J)Piece(TEXT("Cube"),P+FVector(-55+J*55,-45,112),FVector(.25f,.3f,.4f),StoneMaterial);
+        Piece(TEXT("Cube"),P+FVector(-79,0,4),FVector(.04f,.50f,.75f),BlueMaterial);
+    }
+    Piece(TEXT("Cube"),Base+FVector(70,0,38),FVector(.35f,2.7f,.8f),MetalMaterial);
+    for(int32 I=-3;I<=3;++I)Piece(TEXT("Cube"),Base+FVector(70,I*33,80),FVector(.4f,.07f,1.3f),BrassMaterial);
+    // Entry cairns frame the direction of the horde.
+    for(int32 Side:{-1,1})for(int32 I=0;I<3;++I)Piece(TEXT("Cube"),WorldAt(95,Side*370,38+I*25),FVector(.65f-I*.1f,.55f-I*.08f,.23f),StoneMaterial,FRotator(0,I*13,0));
+}
+
+void ASiegeGameMode::CreateTower(int32 Index) {
+    auto& Pad=Pads[Index];for(auto* P:Pad.Parts)if(P)P->DestroyComponent();Pad.Parts.Reset();Pad.Head=nullptr;
+    if(Pad.Kind<0)return;
+    FVector P=Pad.Position;
+    auto Add=[&](FName Mesh,FVector Offset,FVector S,UMaterialInstanceDynamic* M,FRotator R=FRotator::ZeroRotator){auto* C=Piece(Mesh,P+Offset,S,M,R);Pad.Parts.Add(C);return C;};
+    Add(TEXT("Cylinder"),FVector(0,0,37),FVector(1.02f,1.02f,.45f),StoneMaterial);
+    Add(TEXT("Cylinder"),FVector(0,0,63),FVector(1.12f,1.12f,.12f),BrassMaterial);
+    Add(TEXT("Cylinder"),FVector(0,0,82),FVector(.88f,.88f,.28f),MetalMaterial);
+    if(Pad.Kind==0) {
+        Pad.Head=Add(TEXT("Cube"),FVector(0,0,113),FVector(.8f,.65f,.4f),BlueMaterial);
+        for(int32 Side:{-1,1}) {
+            auto* Barrel=Add(TEXT("Cylinder"),FVector(0,Side*20,127),FVector(.12f,.12f,1.15f),MetalMaterial,FRotator(90,0,0));
+            Barrel->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);Barrel->SetRelativeLocation(FVector(65,Side*31,20));
+            auto* Tip=Add(TEXT("Cylinder"),FVector(0,0,0),FVector(.18f,.18f,.12f),BrassMaterial,FRotator(90,0,0));Tip->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);Tip->SetRelativeLocation(FVector(140,Side*31,20));
+        }
+    } else if(Pad.Kind==1) {
+        Pad.Head=Add(TEXT("Cube"),FVector(0,0,110),FVector(.9f,.8f,.36f),BrassMaterial);
+        auto* Barrel=Add(TEXT("Cylinder"),FVector(35,0,145),FVector(.43f,.43f,.95f),MetalMaterial,FRotator(48,0,0));Barrel->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);
+        auto* Mouth=Add(TEXT("Cylinder"),FVector(70,0,184),FVector(.50f,.50f,.14f),BrassMaterial,FRotator(48,0,0));Mouth->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);
+    } else {
+        Pad.Head=Add(TEXT("Cylinder"),FVector(0,0,135),FVector(.24f,.24f,1.2f),BlueMaterial);
+        for(int32 I=0;I<3;++I)Add(TEXT("Cylinder"),FVector(0,0,105+I*28),FVector(.72f-I*.12f,.72f-I*.12f,.08f),BrassMaterial);
+        Add(TEXT("Sphere"),FVector(0,0,206),FVector(.37f,.37f,.5f),BlueMaterial);
+    }
+    for(int32 I=1;I<Pad.Level;++I)Add(TEXT("Cube"),FVector(-45+I*28,-52,57),FVector(.14f,.06f,.13f),BlueMaterial);
+}
