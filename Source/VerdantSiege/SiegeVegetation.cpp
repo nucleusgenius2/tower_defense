@@ -258,6 +258,37 @@ void PlantMesh(FMeshDescription& Description, uint8 Plant, int32 LOD) {
     if (Plant <= DryGrass) GrassMesh(Geometry, Random, Plant, LOD);
     else ShrubMesh(Geometry, Random, Plant, LOD);
 }
+
+void PebbleMesh(FMeshDescription& Description, int32 Variant) {
+    constexpr int32 Sides = 7;
+    FPlantGeometry Geometry(Description);
+    FRandomStream Random(5813 + Variant * 1709);
+    FVertexInstanceID Rings[3][Sides];
+    const float Radii[] = {.67f, 1.f, .57f};
+    const float Heights[] = {-.52f, .07f, .62f};
+    for (int32 I = 0; I < Sides; ++I) {
+        const float Angle = 2 * PI * I / Sides + Random.FRandRange(-.14f, .14f);
+        const FVector3f Along(FMath::Cos(Angle), FMath::Sin(Angle), 0);
+        const float Radius = Random.FRandRange(.78f, 1.16f);
+        for (int32 J = 0; J < 3; ++J) {
+            const float Z = Heights[J] + Random.FRandRange(-.17f, .17f);
+            const FVector3f P = Along * (Radius * Radii[J]) + FVector3f(.17f * Z, -.11f * Z, Z);
+            const FVector3f Normal = FVector3f(P.X, P.Y, Z * 1.35f).GetSafeNormal();
+            Rings[J][I] = Geometry.Vertex(P, Normal, 0, 1, 0);
+        }
+    }
+    const auto Top = Geometry.Vertex(FVector3f(.17f,-.11f,.79f), FVector3f::UpVector, 0, 1, 0);
+    const auto Bottom = Geometry.Vertex(FVector3f(0,0,-.62f), -FVector3f::UpVector, 0, 1, 0);
+    for (int32 I = 0; I < Sides; ++I) {
+        const int32 Next = (I + 1) % Sides;
+        for (int32 J = 0; J < 2; ++J) {
+            Geometry.Triangle(Rings[J][I], Rings[J][Next], Rings[J+1][I]);
+            Geometry.Triangle(Rings[J][Next], Rings[J+1][Next], Rings[J+1][I]);
+        }
+        Geometry.Triangle(Rings[2][I], Rings[2][Next], Top);
+        Geometry.Triangle(Rings[0][Next], Rings[0][I], Bottom);
+    }
+}
 }
 
 void ASiegeGameMode::PrepareGroundCover() {
@@ -343,8 +374,10 @@ FLinearColor ASiegeGameMode::GroundCoverAt(float X, float Y) const {
     };
     // Bilinear on the CPU, then baked into the terrain's existing vertex
     // color stream. There is no mask texture to sample during rendering.
-    return FMath::Lerp(FMath::Lerp(At(Col, Row), At(Col + 1, Row), U - Col),
-                       FMath::Lerp(At(Col, Row + 1), At(Col + 1, Row + 1), U - Col), V - Row);
+    FLinearColor Cover = FMath::Lerp(FMath::Lerp(At(Col, Row), At(Col + 1, Row), U - Col),
+                                    FMath::Lerp(At(Col, Row + 1), At(Col + 1, Row + 1), U - Col), V - Row);
+    Cover.A = SandCoverageAt(X, Y, Cover);
+    return Cover;
 }
 
 void ASiegeGameMode::CreateVegetation() {
@@ -375,15 +408,26 @@ void ASiegeGameMode::CreateVegetation() {
         const float Yaw = Random.FRandRange(0, 2 * PI);
         const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0)).ToQuat();
         const float Scale = Random.FRandRange(.80f, 1.17f);
-        Plants[Plant].Emplace(Rotation, WorldAt(At.X, At.Y, -1.8f),
-            FVector(Scale * Random.FRandRange(.87f, 1.15f), Scale, Scale * Random.FRandRange(.80f, 1.12f)));
-        PlantShade[Plant].Add((Biome + Random.FRandRange(.02f, .98f)) / float(BiomeCount));
+        const FVector PlantScale(Scale * Random.FRandRange(.87f, 1.15f), Scale, Scale * Random.FRandRange(.80f, 1.12f));
+        const float Shade = (Biome + Random.FRandRange(.02f, .98f)) / float(BiomeCount);
+        bool OnSand = false;
+        if (Plant > DryGrass) {
+            for (const FVector2f Offset : {FVector2f(0,0), FVector2f(Radius*.7f,0),
+                    FVector2f(-Radius*.7f,0), FVector2f(0,Radius*.7f), FVector2f(0,-Radius*.7f)}) {
+                OnSand |= GroundCoverAt(At.X+Offset.X, At.Y+Offset.Y).A >= .54f;
+            }
+        }
+        if (!OnSand) {
+            Plants[Plant].Emplace(Rotation, WorldAt(At.X, At.Y, -1.8f), PlantScale);
+            PlantShade[Plant].Add(Shade);
+        }
 
         if (Random.FRand() < .028f && SmallRocks.Num() < 64) {
             const FVector2f RockAt = At + FVector2f(Random.FRandRange(-37.f, 37.f), Random.FRandRange(-37.f, 37.f));
             if (FMath::Abs(RockAt.Y - RoadCenter(RockAt.X)) > 239.f) {
-                SmallRocks.Add({RockAt, FVector(Random.FRandRange(10.f, 24.f), Random.FRandRange(9.f, 16.f),
-                                               Random.FRandRange(7.f, 15.f)), Random.FRandRange(0.f, 360.f)});
+                const FTerraceStone Rock{RockAt, FVector(Random.FRandRange(10.f, 24.f), Random.FRandRange(9.f, 16.f),
+                                                       Random.FRandRange(7.f, 15.f)), Random.FRandRange(0.f, 360.f)};
+                if (GroundCoverAt(RockAt.X, RockAt.Y).A < .46f) SmallRocks.Add(Rock);
             }
         }
     }
@@ -426,6 +470,8 @@ void ASiegeGameMode::CreateVegetation() {
             Plant, Plants[Plant].Num(), Near.Triangles().Num(), Play.Triangles().Num(), Far.Triangles().Num());
     }
 
+    CreateSandPebbles();
+
     auto* Stone = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Rocks/Rock.Rock"));
     if (!Stone) return;
     const FBoxSphereBounds Bounds = Stone->GetBounds();
@@ -443,6 +489,7 @@ void ASiegeGameMode::CreateVegetation() {
         TArray<FTransform> Instances;
         Instances.Reserve(Rocks.Num());
         for (const FTerraceStone& Rock : Rocks) {
+            if (GroundCoverAt(Rock.Position.X, Rock.Position.Y).A >= .46f) continue;
             const FVector Scaling = Rock.HalfSize / Bounds.BoxExtent;
             const FRotator Rotation(0, Rock.Yaw, 0);
             const FVector At = WorldAt(Rock.Position.X, Rock.Position.Y, Rock.HalfSize.Z * .43f);
@@ -450,10 +497,65 @@ void ASiegeGameMode::CreateVegetation() {
         }
         Batch->AddInstances(Instances, false, true, false);
         Batch->BuildTreeIfOutdated(false, true);
+        return Instances.Num();
     };
-    AddRocks(SmallRocks, false);
-    AddRocks(LargeRocks, true);
+    const int32 SmallCount = AddRocks(SmallRocks, false);
+    const int32 LargeCount = AddRocks(LargeRocks, true);
     UE_LOG(LogTemp, Display, TEXT("Scenery rocks: %d small in grass, %d boulders behind tower rows."),
-        SmallRocks.Num(), LargeRocks.Num());
+        SmallCount, LargeCount);
     GroundCoverCells.Reset();
+}
+
+void ASiegeGameMode::CreateSandPebbles() {
+    constexpr int32 Variants = 3;
+    TArray<FTransform> Pebbles[Variants];
+    FRandomStream Random(247119);
+    for (int32 Cell = 0; Cell < GroundCoverCells.Num(); ++Cell) {
+        const FVector2f At = CoverCellCenter(Cell) + FVector2f(Random.FRandRange(-27.f,27.f), Random.FRandRange(-27.f,27.f));
+        const float Sand = GroundCoverAt(At.X, At.Y).A;
+        if (Sand < .70f || FMath::Abs(At.Y - RoadCenter(At.X)) < 220.f ||
+            ((At.X > 4380 || FMath::Abs(At.X-95) < 55.f) && FMath::Abs(At.Y) < 430.f)) continue;
+        const float Density = FMath::Clamp(.27f + Fields(At, 260.f, FVector2D(42,71)), 0.f, .65f);
+        if (Random.FRand() >= Density) continue;
+        if (Pads.ContainsByPredicate([&](const FSiegePad& Pad) {
+            return FMath::Abs(At.X-Pad.Position.X) < 121.f && FMath::Abs(At.Y-Pad.Position.Y) < 121.f;
+        })) continue;
+
+        const float DX = Height(At.X-12,At.Y)-Height(At.X+12,At.Y);
+        const float DY = Height(At.X,At.Y-12)-Height(At.X,At.Y+12);
+        if (DX*DX + DY*DY > FMath::Square(11.f)) continue;
+        const float Size = 3.1f + FMath::Square(Random.FRand()) * 8.4f;
+        const float Thickness = Size * Random.FRandRange(.5f,.76f);
+        const float Yaw = Random.FRandRange(0,2*PI);
+        const FVector Up = FVector(DX,DY,24).GetSafeNormal();
+        const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, FVector(FMath::Cos(Yaw),FMath::Sin(Yaw),0)).ToQuat();
+        Pebbles[Random.RandRange(0,Variants-1)].Emplace(Rotation, WorldAt(At.X,At.Y,Thickness*.23f),
+            FVector(Size, Size*Random.FRandRange(.64f,.96f), Thickness));
+    }
+
+    int32 Total = 0;
+    for (int32 Variant = 0; Variant < Variants; ++Variant) {
+        if (Pebbles[Variant].IsEmpty()) continue;
+        FMeshDescription Description;
+        PebbleMesh(Description, Variant);
+        auto* Mesh = NewObject<UStaticMesh>(this);
+        Resources.Add(Mesh);
+        Mesh->GetStaticMaterials().Add(FStaticMaterial(SandPebbleMaterial.Get()));
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bFastBuild = true;
+        Params.bBuildSimpleCollision = false;
+        if (!Mesh->BuildFromMeshDescriptions({&Description}, Params)) continue;
+        auto* Batch = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+        Batch->SetStaticMesh(Mesh);
+        Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Batch->SetCanEverAffectNavigation(false);
+        Batch->SetCastShadow(true);
+        Batch->SetCullDistances(8100, 10800);
+        Batch->bAutoRebuildTreeOnInstanceChanges = false;
+        Batch->RegisterComponent();
+        Batch->AddInstances(Pebbles[Variant], false, true, false);
+        Batch->BuildTreeIfOutdated(false, true);
+        Total += Pebbles[Variant].Num();
+    }
+    UE_LOG(LogTemp, Display, TEXT("Sand cover: %d sandstone pebbles across %d meshes."), Total, Variants);
 }

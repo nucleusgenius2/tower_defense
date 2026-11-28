@@ -87,6 +87,34 @@ float ASiegeGameMode::Edge(float X,int32 Side) {
 float ASiegeGameMode::RoadCenter(float X) {
     return FMath::Sin(X*.0017f)*88+FMath::Sin(X*.004f+1)*30;
 }
+
+float ASiegeGameMode::SandCoverageAt(float X, float Y, const FLinearColor& Cover) {
+    const float EdgeNoise = (Noise(X/55, Y/55) - .5f) * .14f;
+    const float Meadow = Smooth(0, .98f, Cover.R + EdgeNoise);
+    const float Sand = Smooth(0, .98f, Cover.G + EdgeNoise);
+    const float Leafy = Smooth(0, .98f, Cover.B + EdgeNoise);
+    const float Original = Sand / FMath::Max(.001f, Meadow + Sand + Leafy);
+    const float AcrossRoad = Y - RoadCenter(X);
+    const float CliffOffset = FMath::Abs(Y) - Edge(X, Y > 0 ? 1 : -1);
+    const float Valley = 1 - Smooth(-20, 120, CliffOffset);
+
+    // The two annotated sand deposits sit on opposite sides of the entry road.
+    // Stop the edit at the foot of the cliff so it cannot change the terrace.
+    const float ClearNear = Smooth(-540, -330, X) * (1 - Smooth(1500, 1770, X));
+    const float ClearFar = Smooth(235, 420, X) * (1 - Smooth(1090, 1310, X));
+    const float Marked = FMath::Lerp(ClearFar, ClearNear, Smooth(-65, 65, AcrossRoad));
+
+    // Keep the original deposit as a broad mask. Grass intrudes at several
+    // scales along the road and through the sand, within the original footprint.
+    const float Shoulder = Valley * (1 - Smooth(365, 575, FMath::Abs(AcrossRoad)));
+    const float Broad = Noise(X/275 + 12, AcrossRoad/112 + 39);
+    const float Mid = Noise((X + .52f*AcrossRoad)/126 + 43, (AcrossRoad - .21f*X)/73 + 9);
+    const float Fine = Noise((X - .39f*AcrossRoad)/44 + 91, (AcrossRoad + .54f*X)/34 + 21);
+    const float Intrusion = Smooth(.34f, .78f, .53f*Broad + .31f*Mid + .16f*Fine);
+    const float EdgeStrength = FMath::Lerp(.78f, .41f, Original);
+    return Original * (1 - Shoulder * Intrusion * EdgeStrength) * (1 - Valley * Marked);
+}
+
 float ASiegeGameMode::Height(float X,float Y) {
     const float BeyondDetail=FMath::Max(FMath::Abs(X-TerrainCenterX)-DetailedHalfWidth,
         FMath::Abs(Y)-DetailedHalfHeight);
@@ -156,25 +184,34 @@ void ASiegeGameMode::CreateTerrain() {
     PrepareGroundCover();
     const TArray<float> Columns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
     const TArray<float> Rows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
-    const int32 W=Columns.Num(),H=Rows.Num();
+    constexpr int32 TileQuads=128;
     TArray<FVector> Vertices,Normals;TArray<FVector2D> UV;TArray<int32> Indices;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
-    Vertices.Reserve(W*H);Normals.Reserve(W*H);UV.Reserve(W*H);Colors.Reserve(W*H);
-    Indices.Reserve((W-1)*(H-1)*6);
-    for(int32 Y=0;Y<H;++Y)for(int32 X=0;X<W;++X) {
-        float WX=Columns[X],WY=Rows[Y];
-        Vertices.Add(FVector(WX,WY,Height(WX,WY)));
-        Normals.Add(FVector(Height(WX-3,WY)-Height(WX+3,WY),Height(WX,WY-3)-Height(WX,WY+3),6).GetSafeNormal());
-        UV.Add(FVector2D(WX/180,WY/180));
-        Colors.Add(GroundCoverAt(WX,WY));
-    }
-    for(int32 Y=0;Y<H-1;++Y)for(int32 X=0;X<W-1;++X) {
-        int32 A=Y*W+X,B=A+1,C=A+W,D=C+1;Indices.Append({A,C,B,B,C,D});
-    }
-    for(int32 Layer=0;Layer<1;++Layer) {
-        auto* Mesh=NewObject<UProceduralMeshComponent>(this);Mesh->RegisterComponent();Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);Mesh->SetCastShadow(true);
+    // Parts share identical boundary positions and normals. Separate bounds let
+    // the renderer cull terrain outside the camera and shadow cascades.
+    for(int32 Y0=0;Y0<Rows.Num()-1;Y0+=TileQuads) for(int32 X0=0;X0<Columns.Num()-1;X0+=TileQuads) {
+        const int32 W=FMath::Min(TileQuads+1,Columns.Num()-X0);
+        const int32 H=FMath::Min(TileQuads+1,Rows.Num()-Y0);
+        Vertices.Reset(W*H);Normals.Reset(W*H);UV.Reset(W*H);Colors.Reset(W*H);
+        Indices.Reset((W-1)*(H-1)*6);
+        for(int32 Y=0;Y<H;++Y) for(int32 X=0;X<W;++X) {
+            const float WX=Columns[X0+X],WY=Rows[Y0+Y];
+            Vertices.Add(FVector(WX,WY,Height(WX,WY)));
+            Normals.Add(FVector(Height(WX-3,WY)-Height(WX+3,WY),Height(WX,WY-3)-Height(WX,WY+3),6).GetSafeNormal());
+            UV.Add(FVector2D(WX/180,WY/180));
+            Colors.Add(GroundCoverAt(WX,WY));
+        }
+        for(int32 Y=0;Y<H-1;++Y) for(int32 X=0;X<W-1;++X) {
+            const int32 A=Y*W+X,B=A+1,C=A+W,D=C+1;
+            Indices.Append({A,C,B,B,C,D});
+        }
+        auto* Mesh=NewObject<UProceduralMeshComponent>(this);
+        Mesh->SetMobility(EComponentMobility::Static);
+        Mesh->SetCanEverAffectNavigation(false);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->SetCastShadow(true);
         Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Colors,Tangents,false);
-        auto* M=UMaterialInstanceDynamic::Create(GroundMaterial->Parent,this);M->CopyInterpParameters(GroundMaterial);Resources.Add(M);M->SetScalarParameterValue(TEXT("Layer"),Layer);
-        Mesh->SetMaterial(0,M);Mesh->SetWorldLocation(FVector(0,0,Layer*3.2f));
+        Mesh->SetMaterial(0,GroundMaterial);
+        Mesh->RegisterComponent();
     }
     for(const FSiegePad& Pad : Pads) {
         Foundation(this,Pad.Position,ConcreteMaterial);

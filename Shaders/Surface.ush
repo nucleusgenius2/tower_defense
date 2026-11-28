@@ -36,8 +36,7 @@ struct VSSurface {
   stone=max(stone,face*smoothstep(.018,.11,slope)*.98);
   return max(only,stone);
  }
- float3 biomes(float3 W,float3 Cover) {
-  // Vertex colors preserve the original layout of grass and sand.
+ float3 biomes(float3 W,float3 Cover,float sandMask) {
   float3 b=max(Cover,0);
   if(dot(b,1)<.01) {
    float n=noise(W.xy/620+float2(noise(W.xy/183),noise(W.yx/217))*0.7);
@@ -45,7 +44,11 @@ struct VSSurface {
   }
   float edge=(noise(W.xy/55)-.5)*.14;
   b=smoothstep(0,.98,saturate(b+edge));
-  return b/max(.001,b.x+b.y+b.z);
+  if(sandMask<0) return b/max(.001,b.x+b.y+b.z);
+  // Alpha is the painted sand coverage shared with CPU scenery placement.
+  float grass=b.x+b.z;
+  float2 meadow = grass>.001 ? b.xz/grass : float2(.82,.18);
+  return float3(meadow.x*(1-sandMask),sandMask,meadow.y*(1-sandMask));
  }
  VSCoverProjection coverProjection(float2 position) {
   // Curved coordinates and a second orientation disrupt the periodic squares
@@ -89,6 +92,20 @@ struct VSSurface {
   float3 blades=bumpField(warped.yx+81,11,1.8,footprint);
   return clumps+blades.yxz*.77;
  }
+ float3 sandWaveField(Texture2D Field,SamplerState S,float3 W,float3 N,float sand,float rockOnly) {
+  // Baked asymmetric crests, with slopes in RG and the smoother sand blend in B.
+  float2 warp=float2(noise(W.xy/490+9),noise(W.yx/430+27))-.5;
+  float2 coords=(W.xy+warp*96)/1510+float2(.14,.37);
+  float2 dx=ddx(coords),dy=ddy(coords);
+  if(sand<.65 || rockOnly>.5) return float3(0,0,0);
+  float3 shape=Texture2DSampleGrad(Field,S,coords,dx,dy).rgb-128.0/255.0;
+  float flatGround=1-smoothstep(.16,.36,length(normalize(N).xy));
+  float distribution=noise(W.xy/770+float2(37,18))*.82+noise(W.xy/335+float2(9,41))*.18;
+  float coverage=smoothstep(.65,.91,sand)*flatGround*smoothstep(.30,.53,distribution);
+  float2 gradient=shape.rg*1.85;
+  gradient*=min(1,.33/max(.0001,length(gradient)));
+  return float3(gradient,shape.b*(255.0/127.0))*coverage;
+ }
  float2 uv(float3 W,float scale) { return W.xy/scale; }
  float3 projection(float3 N) { float3 p=pow(abs(N),6);return p/max(.0001,p.x+p.y+p.z); }
  float3 tricolor(Texture2D T,SamplerState S,float3 W,float3 N,float scale) {
@@ -111,8 +128,14 @@ struct VSSurface {
   float3 nz=float3(N.x+c.x,N.y+c.y,N.z*c.z);
   return normalize(nx*p.x+ny*p.y+nz*p.z);
  }
- float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover) {
-  N=normalize(N);float3 b=biomes(W,Cover);float path=road(W);
+ float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float windblown=0) {
+  N=normalize(N);
+  if(Only>1.5) {
+   float3 sandstone=tricolor(Rock,S,W,N,29)*float3(.92,.91,.86);
+   float3 dust=tricolor(Dry,S,W,N,41)*float3(.78,.75,.65);
+   return float4(lerp(sandstone,dust,.35+.39*saturate(N.z)),1);
+  }
+  float3 b=biomes(W,Cover,SandMask);float path=road(W);
   float2 section=cliffSection(W);
   float stone=rock(W,N,Only,section);
   VSCoverProjection p=coverProjection(W.xy);
@@ -120,10 +143,14 @@ struct VSSurface {
   float3 l=grassPalette(coverSample(Leafy,S,p,220),float3(.318,.233,.104),float3(.113,.140,.049));
   float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
   float turfTone=lerp(.88,1.12,noise(W.xy/246+93))*clamp(.99+turfRelief(W.xy,footprint).z*.16,.89,1.09);
-  // The restored sand keeps its own scan, projection and weight.
-  float3 d=Texture2DSampleBias(Dry,S,uv(W,265),-.25).rgb*float3(.88,.87,.74);
-  float3 ground=(g*b.x+l*b.z)*turfTone+d*b.y;
   float3 soil=Texture2DSampleBias(Dirt,S,uv(W,320),-.25).rgb;
+  float3 d=Texture2DSampleBias(Dry,S,uv(W,265),-.25).rgb*float3(.88,.87,.74);
+  // Use finer, lower contrast grains in the smooth sand within the drifts.
+  // Keep the same average sand hue across the blend and let light form the crests.
+  float grain=dot(soil,float3(.2126,.7152,.0722))/.091;
+  float3 driftSand=float3(.370,.261,.147)*lerp(1,clamp(grain,.57,1.55),.40);
+  d=lerp(d,driftSand,saturate(windblown)*.86);
+  float3 ground=(g*b.x+l*b.z)*turfTone+d*b.y;
   float rut=1-smoothstep(8,24,abs(abs(W.y-roadCenter(W.x))-53));
   soil*=lerp(1.05,.88,rut);
   // Keep both large fractures and a smaller fracture scale readable.
@@ -133,8 +160,10 @@ struct VSSurface {
   float macro=.94+noise(W.xy/790)*.12;
   return float4(lerp(lerp(ground*macro,soil,path),r,stone),1);
  }
- float3 normal(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover) {
-  N=normalize(N);float3 b=biomes(W,Cover);float path=road(W);
+ float3 normal(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float2 duneGradient=float2(0,0)) {
+  N=normalize(N);
+  if(Only>1.5) return normalize(lerp(N,triNormal(Rock,S,W,N,29),.44));
+  float3 b=biomes(W,Cover,SandMask);float path=road(W);
   float2 section=cliffSection(W);
   float2 position=W.xy;
   float footprint=max(length(ddx(position)),length(ddy(position)));
@@ -154,7 +183,9 @@ struct VSSurface {
   float gain=lerp(.3,.75,smoothstep(1.8,7.0,footprint));
   float2 sand=coverGradient(Dry,S,p,490)*gain-bumpField(p.primary+117,20,2,footprint).xy;
   sand*=rsqrt(1+dot(sand,sand));
-  float3 sandNormal=normalize(flatNormal(Dry,S,uv(W,265),N)+float3(sand*N.z,0));
+  float fineRelief=1-.48*smoothstep(.025,.18,length(duneGradient));
+  float3 grains=flatNormal(Dry,S,uv(W,265),N);
+  float3 sandNormal=normalize(lerp(N,grains,fineRelief)+float3((sand*fineRelief-duneGradient)*N.z,0));
   float3 ground=normalize(turfNormal*grassWeight+sandNormal*b.y);
   float3 soil=flatNormal(Dirt,S,uv(W,320),N);
   float3 r=triNormal(Rock,S,W,N,560);
@@ -162,8 +193,9 @@ struct VSSurface {
   r=normalize(r+(fine-N)*.23);
   return normalize(lerp(lerp(ground,soil,path),r,rock(W,N,Only,section)));
  }
- float2 finish(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover) {
-  N=normalize(N);float3 b=biomes(W,Cover);float path=road(W);
+ float2 finish(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1) {
+  if(Only>1.5) return float2(.93,.91);
+  N=normalize(N);float3 b=biomes(W,Cover,SandMask);float path=road(W);
   float2 section=cliffSection(W);
   VSCoverProjection p=coverProjection(W.xy);
   float3 g=coverSample(Grass,S,p,245);

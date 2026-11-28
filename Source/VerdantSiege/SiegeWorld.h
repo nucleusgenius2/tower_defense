@@ -91,6 +91,7 @@ public:
     UPROPERTY() TArray<TObjectPtr<UObject>> Resources;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SandPebbleMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StoneMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrassMaterial;
@@ -122,9 +123,15 @@ private:
     void UpdateWeaponFX(float Dt);
     void UpdateCamera(APlayerController& PC,float Dt);
     FVector CameraFocus{TerrainCenterX,0,0};
-    TOptional<FVector2D> PreviousDragPosition;
+    FVector CameraViewFocus{TerrainCenterX,0,0};
+    FRotator CameraOrbit=FRotator::ZeroRotator;
+    double CameraZoom=0,CameraViewZoom=0;
+    FIntPoint CameraEdge=FIntPoint::ZeroValue;
+    float CameraEdgeTime=0;
     void PrepareGroundCover();
     FLinearColor GroundCoverAt(float X, float Y) const;
+    static float SandCoverageAt(float X, float Y, const FLinearColor& Cover);
+    void CreateSandPebbles();
     void CreateVegetation();
     void RenderBuildIcons();
     UStaticMeshComponent* Piece(FName Mesh,FVector Position,FVector Scale,UMaterialInstanceDynamic* Material,FRotator Rotation=FRotator::ZeroRotator);

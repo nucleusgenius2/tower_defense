@@ -77,21 +77,39 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Tex(TEXT("Grass"));Tex(TEXT("Rock"));Tex(TEXT("Dirt"));Tex(TEXT("Leafy"));Tex(TEXT("Dry"));Add(TEXT("W"),W);Add(TEXT("N"),N);
         auto* R=Expr<UMaterialExpressionScalarParameter>(M);R->ParameterName=TEXT("RockOnly");Add(TEXT("RockOnly"),R);
         auto* Cover=Expr<UMaterialExpressionVertexColor>(M);Add(TEXT("Cover"),Cover);
+        auto* DuneField=Expr<UMaterialExpressionTextureObjectParameter>(M);
+        DuneField->ParameterName=TEXT("DuneField");
+        DuneField->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+        auto AddSand=[&](UMaterialExpressionCustom* Target, bool WithDunes) {
+            FCustomInput Input;
+            Input.InputName=TEXT("Sand");
+            Input.Input.Connect(4,Cover);
+            Target->Inputs.Add(Input);
+            if(WithDunes) {
+                FCustomInput Field;
+                Field.InputName=TEXT("Dunes");
+                Field.Input.Expression=DuneField;
+                Target->Inputs.Add(Field);
+            }
+        };
+        AddSand(C,true);
         C->IncludeFilePaths.Add(TEXT("/VerdantSiege/Surface.ush"));
-        C->Code=TEXT("VSSurface f; return f.color(Grass,Leafy,Dry,Dirt,Rock,GrassSampler,W,N,RockOnly,Cover);");
+        C->Code=TEXT("VSSurface f; float3 wave=f.sandWaveField(Dunes,DunesSampler,W,N,Sand,RockOnly); return f.color(Grass,Leafy,Dry,Dirt,Rock,GrassSampler,W,N,RockOnly,Cover,Sand,wave.z);");
         auto* Micro=Expr<UMaterialExpressionCustom>(M);Micro->Inputs.Reset();Micro->OutputType=CMOT_Float3;
         auto MI=[&](FName Name,UMaterialExpression* E){FCustomInput I;I.InputName=Name;I.Input.Expression=E;Micro->Inputs.Add(I);};
         for(const TCHAR* NormalName:{TEXT("GrassNormal"),TEXT("RockNormal"),TEXT("DirtNormal"),TEXT("LeafyNormal"),TEXT("DryNormal")}){auto* TX=Expr<UMaterialExpressionTextureObjectParameter>(M);TX->ParameterName=NormalName;TX->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));MI(NormalName,TX);}
         MI(TEXT("W"),W);MI(TEXT("N"),N);MI(TEXT("RockOnly"),R);MI(TEXT("Cover"),Cover);
+        AddSand(Micro,true);
         Micro->IncludeFilePaths.Add(TEXT("/VerdantSiege/Surface.ush"));
-        Micro->Code=TEXT("VSSurface f; return f.normal(GrassNormal,LeafyNormal,DryNormal,DirtNormal,RockNormal,GrassNormalSampler,W,N,RockOnly,Cover);");
+        Micro->Code=TEXT("VSSurface f; float3 wave=f.sandWaveField(Dunes,DunesSampler,W,N,Sand,RockOnly); return f.normal(GrassNormal,LeafyNormal,DryNormal,DirtNormal,RockNormal,GrassNormalSampler,W,N,RockOnly,Cover,Sand,wave.xy);");
         M->GetEditorOnlyData()->Normal.Expression=Micro;
         M->bTangentSpaceNormal=false;
         auto* Finish=Expr<UMaterialExpressionCustom>(M);Finish->OutputType=CMOT_Float2;Finish->Inputs.Reset();
         auto FI=[&](FName Name,UMaterialExpression* E){FCustomInput I;I.InputName=Name;I.Input.Expression=E;Finish->Inputs.Add(I);};
         for(const TCHAR* MapName:{TEXT("GrassARM"),TEXT("RockARM"),TEXT("DirtARM"),TEXT("LeafyARM"),TEXT("DryARM")}){auto* TX=Expr<UMaterialExpressionTextureObjectParameter>(M);TX->ParameterName=MapName;TX->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));FI(MapName,TX);}
         FI(TEXT("W"),W);FI(TEXT("N"),N);FI(TEXT("RockOnly"),R);FI(TEXT("Cover"),Cover);Finish->IncludeFilePaths.Add(TEXT("/VerdantSiege/Surface.ush"));
-        Finish->Code=TEXT("VSSurface f; return f.finish(GrassARM,LeafyARM,DryARM,DirtARM,RockARM,GrassARMSampler,W,N,RockOnly,Cover);");
+        AddSand(Finish,false);
+        Finish->Code=TEXT("VSSurface f; return f.finish(GrassARM,LeafyARM,DryARM,DirtARM,RockARM,GrassARMSampler,W,N,RockOnly,Cover,Sand);");
         auto* Rough=Expr<UMaterialExpressionComponentMask>(M);Rough->Input.Expression=Finish;Rough->R=true;Rough->G=Rough->B=Rough->A=false;M->GetEditorOnlyData()->Roughness.Expression=Rough;
         auto* AO=Expr<UMaterialExpressionComponentMask>(M);AO->Input.Expression=Finish;AO->G=true;AO->R=AO->B=AO->A=false;M->GetEditorOnlyData()->AmbientOcclusion.Expression=AO;
     } else if(Kind==9) {
@@ -197,7 +215,7 @@ void ASiegeGameMode::CreateMaterials() {
         return LoadObject<UMaterial>(nullptr,*(FString(TEXT("/Game/Materials/"))+Name+TEXT(".")+Name));
 #endif
     };
-    auto* Ground=Get(TEXT("M_SurfaceTerrain_R10"),0);auto* Sprite=Get(TEXT("M_GreenOrcs_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
+    auto* Ground=Get(TEXT("M_SurfaceTerrain_R13"),0);auto* Sprite=Get(TEXT("M_GreenOrcs_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
     for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass"))}) {
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
@@ -207,7 +225,13 @@ void ASiegeGameMode::CreateMaterials() {
         }
     }
     auto MakeTint=[&](FLinearColor Color){auto* M=UMaterialInstanceDynamic::Create(Solid,this);M->SetVectorParameterValue(TEXT("Tint"),Color);Resources.Add(M);return M;};
+    auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
+    Resources.Add(DuneField);
+    GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
     RockMaterial=UMaterialInstanceDynamic::Create(Ground,this);RockMaterial->CopyInterpParameters(GroundMaterial);RockMaterial->SetScalarParameterValue(TEXT("RockOnly"),1);Resources.Add(RockMaterial);
+    SandPebbleMaterial=UMaterialInstanceDynamic::Create(Ground,this);
+    SandPebbleMaterial->CopyInterpParameters(GroundMaterial);
+    SandPebbleMaterial->SetScalarParameterValue(TEXT("RockOnly"),2);
     StoneMaterial=MakeTint(FLinearColor(.29f,.32f,.27f));
     MetalMaterial=MakeTint(FLinearColor(.075f,.11f,.13f));BrassMaterial=MakeTint(FLinearColor(.57f,.35f,.105f));BlueMaterial=MakeTint(FLinearColor(.055f,.40f,.54f));
     ConcreteMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_ConcretePlatform_R1"),8),this);Resources.Add(ConcreteMaterial);

@@ -43,8 +43,9 @@ void ASiegeGameMode::Verify() {
             }
         }
         Check(TEXT("all five terrain surfaces use full resident 2048px PBR maps"),FullResolution);
-        Check(TEXT("temporal AA motion blur and depth of field disabled"),
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==0&&
+        Check(TEXT("native resolution and temporal AA with motion blur and depth of field disabled"),
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==2&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality"))->GetInt()==0&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.DepthOfFieldQuality"))->GetInt()==0);
         if(FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))) {

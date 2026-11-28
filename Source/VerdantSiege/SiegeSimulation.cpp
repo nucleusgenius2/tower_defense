@@ -37,10 +37,10 @@ ASiegeGameMode::ASiegeGameMode() {
 
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
-    // Apply the clarity settings after scalability/user settings. Supersample
-    // spatially without accumulating a blurred temporal history during zoom.
-    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),0),
-        {TEXT("r.ScreenPercentage"),150},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
+    // Apply the scene settings after user scalability settings.
+    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),2),
+        {TEXT("r.ScreenPercentage"),100},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
+        {TEXT("r.TemporalAACurrentFrameWeight"),.22f},{TEXT("r.TemporalAAFilterSize"),.8f},
         {TEXT("r.DynamicRes.OperationMode"),0},{TEXT("r.MaxAnisotropy"),16},
         {TEXT("r.MotionBlurQuality"),0},{TEXT("r.DepthOfFieldQuality"),0},
         {TEXT("r.SceneColorFringeQuality"),0}}) {
@@ -55,7 +55,10 @@ void ASiegeGameMode::BeginPlay() {
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
     Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=47;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    FVector Eye(3150,4000,5700);Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((CameraFocus-Eye).Rotation());
+    const FVector Eye(3150,4000,5700),Offset=Eye-CameraFocus;
+    CameraOrbit=Offset.Rotation();
+    CameraZoom=CameraViewZoom=Offset.Size();
+    Camera->SetWorldLocationAndRotation(Eye,(-Offset).Rotation());
     Camera->PostProcessSettings.bOverride_AutoExposureMethod=true;Camera->PostProcessSettings.AutoExposureMethod=EAutoExposureMethod::AEM_Manual;
     Camera->PostProcessSettings.bOverride_AutoExposureBias=true;Camera->PostProcessSettings.AutoExposureBias=0;
     Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure=false;
@@ -67,6 +70,7 @@ void ASiegeGameMode::BeginPlay() {
     Camera->PostProcessSettings.bOverride_AmbientOcclusionIntensity=true;Camera->PostProcessSettings.AmbientOcclusionIntensity=.8f;
     Camera->PostProcessSettings.bOverride_AmbientOcclusionRadius=true;Camera->PostProcessSettings.AmbientOcclusionRadius=95;
     auto* PC=GetWorld()->GetFirstPlayerController();PC->bShowMouseCursor=true;PC->SetViewTarget(View);
+    AddTickPrerequisiteActor(PC);
     FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
     if(auto* Viewport=GetWorld()->GetGameViewport()) Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
     Notice=TEXT("Выберите башню в меню, наведите на платформу и нажмите ЛКМ.");NoticeTime=9;
@@ -275,44 +279,54 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
 }
 
 void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
+    if(VerifyMode) return;
     const UGameViewportClient* Client=GetWorld()->GetGameViewport();
     const FViewport* Viewport=Client?Client->Viewport:nullptr;
-    if(VerifyMode||!Viewport||!Viewport->IsForegroundWindow()) {
-        PreviousDragPosition.Reset();
+    if(!Viewport||!Viewport->IsForegroundWindow()) {
+        CameraEdge=FIntPoint::ZeroValue;
+        CameraEdgeTime=0;
+        CameraFocus=CameraViewFocus;
+        CameraZoom=CameraViewZoom;
         return;
     }
 
-    const FVector OldFocus=CameraFocus;
-    FVector ViewOffset=Camera->GetComponentLocation()-OldFocus;
-    const double Radius=ViewOffset.Size();
+    const float Step=FMath::Clamp(Dt,0.f,.05f);
     const FIntPoint Size=Viewport->GetSizeXY();
-    FVector2D Cursor;
-    const bool Inside=Client->GetMousePosition(Cursor)&&Cursor.X>=0&&Cursor.Y>=0&&
-        Cursor.X<Size.X&&Cursor.Y<Size.Y;
-    FVector2D Pan=FVector2D::ZeroVector;
+    if(Size.X<=0||Size.Y<=0) return;
 
-    if(Inside&&Viewport->KeyState(EKeys::MiddleMouseButton)) {
-        if(PreviousDragPosition.IsSet()) {
-            const FVector2D Delta=PreviousDragPosition.GetValue()-Cursor;
-            const double UnitsPerPixel=2*Radius*FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5))/Size.X;
+    FVector2D Pan=FVector2D::ZeroVector;
+    FVector2D EdgeDirection=FVector2D::ZeroVector;
+    const bool Dragging=Viewport->KeyState(EKeys::MiddleMouseButton);
+    FVector2D Cursor;
+    if(!Dragging&&!Viewport->KeyState(EKeys::LeftMouseButton)&&!Viewport->KeyState(EKeys::RightMouseButton)&&
+        Client->GetMousePosition(Cursor)&&Cursor.X>=0&&Cursor.Y>=0&&Cursor.X<Size.X&&Cursor.Y<Size.Y) {
+        const double Edge=FMath::Min(22.,FMath::Min(Size.X,Size.Y)*.025);
+        const auto EdgeSpeed=[Edge](double Position,double Length) {
+            return FMath::Clamp((Position-Length+Edge)/Edge,0.,1.)-
+                FMath::Clamp((Edge-Position)/Edge,0.,1.);
+        };
+        EdgeDirection=FVector2D(EdgeSpeed(Cursor.X,Size.X),-EdgeSpeed(Cursor.Y,Size.Y));
+    }
+    const FIntPoint CurrentEdge(FMath::Sign(EdgeDirection.X),FMath::Sign(EdgeDirection.Y));
+    CameraEdgeTime=CurrentEdge!=FIntPoint::ZeroValue&&CurrentEdge==CameraEdge?
+        FMath::Min(CameraEdgeTime+Step,.35f):0.f;
+    CameraEdge=CurrentEdge;
+
+    if(Dragging) {
+        if(Viewport->HasMouseCapture()&&!PC.WasInputKeyJustPressed(EKeys::MiddleMouseButton)) {
+            FVector2D Delta;
+            PC.GetInputMouseDelta(Delta.X,Delta.Y);
+            const double UnitsPerPixel=2*CameraViewZoom*FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5))/Size.X;
             const double GroundProjection=FMath::Max(.5,FMath::Abs(Camera->GetForwardVector().Z));
-            Pan=UnitsPerPixel*FVector2D(Delta.X,-Delta.Y/GroundProjection);
+            Pan=-UnitsPerPixel*FVector2D(Delta.X,Delta.Y/GroundProjection);
         }
-        PreviousDragPosition=Cursor;
     } else {
-        PreviousDragPosition.Reset();
         FVector2D Direction(
             int32(PC.IsInputKeyDown(EKeys::Right))-int32(PC.IsInputKeyDown(EKeys::Left)),
             int32(PC.IsInputKeyDown(EKeys::Up))-int32(PC.IsInputKeyDown(EKeys::Down)));
-        if(Inside&&!Viewport->KeyState(EKeys::LeftMouseButton)&&!Viewport->KeyState(EKeys::RightMouseButton)) {
-            const double Edge=FMath::Min(28.,FMath::Min(Size.X,Size.Y)*.035);
-            const auto EdgeSpeed=[Edge](double Position,double Length) {
-                return FMath::Clamp((Position-Length+Edge)/Edge,0.,1.)-
-                    FMath::Clamp((Edge-Position)/Edge,0.,1.);
-            };
-            Direction+=FVector2D(EdgeSpeed(Cursor.X,Size.X),-EdgeSpeed(Cursor.Y,Size.Y));
-        }
-        Pan=Direction/FMath::Max(1.,Direction.Size())*(1000.*Radius/7000.)*FMath::Min(Dt,.05f);
+        const float EdgeWeight=FMath::SmoothStep(.16f,.32f,CameraEdgeTime);
+        Direction+=EdgeDirection*EdgeWeight;
+        Pan=Direction/FMath::Max(1.,Direction.Size())*(850.*CameraViewZoom/7000.)*Step;
     }
 
     CameraFocus+=Camera->GetRightVector().GetSafeNormal2D()*Pan.X+
@@ -321,18 +335,22 @@ void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
     CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-650.,650.);
 
     const float Wheel=PC.GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-    if(Wheel!=0) ViewOffset=ViewOffset.GetSafeNormal()*FMath::Clamp(Radius-Wheel*420,3600.,9200.);
+    CameraZoom=FMath::Clamp(CameraZoom-Wheel*420,3600.,9200.);
     const int32 Orbit=int32(PC.IsInputKeyDown(EKeys::E))-int32(PC.IsInputKeyDown(EKeys::Q));
-    if(Orbit!=0) ViewOffset=ViewOffset.RotateAngleAxis(Orbit*Dt*32,FVector::UpVector);
     const int32 Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
-    if(Tilt!=0) {
-        FRotator Rotation=ViewOffset.Rotation();
-        Rotation.Pitch=FMath::Clamp(Rotation.Pitch+Tilt*Dt*22,30.,76.);
-        ViewOffset=Rotation.Vector()*ViewOffset.Size();
-    }
-    if(!CameraFocus.Equals(OldFocus)||Wheel!=0||Orbit!=0||Tilt!=0) {
-        Camera->SetWorldLocationAndRotation(CameraFocus+ViewOffset,(-ViewOffset).Rotation());
-    }
+    if(Orbit!=0) CameraOrbit.Yaw=FRotator::NormalizeAxis(CameraOrbit.Yaw+Orbit*Step*32);
+    if(Tilt!=0) CameraOrbit.Pitch=FMath::Clamp(CameraOrbit.Pitch+Tilt*Step*22,30.,76.);
+
+    const double Follow=1.-FMath::Exp(-18.*Step);
+    // Limit how far a delivered frame can move after a stall or a large mouse delta.
+    CameraViewFocus+=((CameraFocus-CameraViewFocus)*Follow).GetClampedToMaxSize(1800.*Step);
+    if(CameraViewFocus.Equals(CameraFocus,.05)) CameraViewFocus=CameraFocus;
+    CameraViewZoom=FMath::Lerp(CameraViewZoom,CameraZoom,Follow);
+    if(FMath::IsNearlyEqual(CameraViewZoom,CameraZoom,.05)) CameraViewZoom=CameraZoom;
+    const FVector Offset=CameraOrbit.Vector()*CameraViewZoom;
+    const FVector Location=CameraViewFocus+Offset;
+    if(Orbit!=0||Tilt!=0) Camera->SetWorldLocationAndRotation(Location,(-Offset).Rotation());
+    else if(!Location.Equals(Camera->GetComponentLocation())) Camera->SetWorldLocation(Location);
 }
 
 void ASiegeGameMode::Tick(float Dt) {
