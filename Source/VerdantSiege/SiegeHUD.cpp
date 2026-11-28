@@ -37,29 +37,34 @@ void ASiegeHUD::DrawHUD() {
     Game=Cast<ASiegeGameMode>(GetWorld()->GetAuthGameMode());if(!Game)return;
     if(Game->DesignPhoto)return;
     Scale=Canvas->ClipX/1600.f;float H=Canvas->ClipY/Scale;
-    float MX=-100,MY=-100;PlayerOwner->GetMousePosition(MX,MY);Mouse=FVector2D(MX/Scale,MY/Scale);WasClick=PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
-    int32 HoverPad=-1;float Nearest=55*Scale;
-    for(int32 I=0;I<Game->Pads.Num();++I) {
-        const auto& P=Game->Pads[I];FVector2D Screen;PlayerOwner->ProjectWorldLocationToScreen(P.Position+FVector(0,0,20),Screen);
-        float D=FVector2D::Distance(FVector2D(MX,MY),Screen);if(D<Nearest){Nearest=D;HoverPad=I;}
-    }
-    if(Game->Selected>=0) {
+    float MX=-100,MY=-100;bool HasMouse=PlayerOwner->GetMousePosition(MX,MY);Mouse=FVector2D(MX/Scale,MY/Scale);WasClick=PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+    if(Game->PreviewPointer.X>=0){MX=Game->PreviewPointer.X;MY=Game->PreviewPointer.Y;HasMouse=true;Mouse=Game->PreviewPointer/Scale;WasClick=false;}
+    float Bottom=H-172,PanelX=24,PanelW=448;
+    bool OverUI=Mouse.Y<=91||(Mouse.Y>=Bottom&&Mouse.X>=PanelX&&Mouse.X<=PanelX+PanelW)||(Mouse.X>=1252&&Mouse.Y>=H-93);
+    Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
+    int32 HoverPad=Game->BuildKind>=0?Game->PlacementPad:Game->FindPadAtScreen(FVector2D(MX,MY),8);
+    if(OverUI)HoverPad=-1;
+    if(Game->Pads.IsValidIndex(Game->Selected)&&Game->Pads[Game->Selected].Kind>=0) {
         auto& P=Game->Pads[Game->Selected];float Range=ASiegeGameMode::TowerRange(P.Kind,P.Level);
         Ring(P.Position,Range,FLinearColor(.31f,.75f,.65f,.26f),1);
     }
     for(int32 I=0;I<Game->Pads.Num();++I) {
         const auto& P=Game->Pads[I];bool Selected=Game->Selected==I,Hover=HoverPad==I;
-        if(P.Kind<0||Selected||Hover) {
-            if(Selected||Hover)for(int32 Side=0;Side<4;++Side) {
+        if(Selected||Hover||(Game->BuildKind>=0&&P.Kind<0)) {
+            FLinearColor Outline=Selected?Gold:Game->BuildKind>=0?(Hover?(Game->PlacementValid?FLinearColor(.1f,1,.3f):FLinearColor(1,.12f,.08f)):FLinearColor(.2f,.75f,.4f,.35f)):Ivory;
+            for(int32 Side=0;Side<4;++Side) {
                 const FVector Corners[]={FVector(-102,-102,25),FVector(102,-102,25),FVector(102,102,25),FVector(-102,102,25)};
                 FVector2D A,B;PlayerOwner->ProjectWorldLocationToScreen(P.Position+Corners[Side],A);PlayerOwner->ProjectWorldLocationToScreen(P.Position+Corners[(Side+1)%4],B);
-                DrawLine(A.X,A.Y,B.X,B.Y,Selected?Gold:Ivory,(Selected?2:1)*Scale);
-            }
-            if(P.Kind<0) {
-                FVector2D S;PlayerOwner->ProjectWorldLocationToScreen(P.Position+FVector(0,0,30),S);
-                Text(TEXT("+"),S.X/Scale-5,S.Y/Scale-9,18,Selected?Gold:FLinearColor(.76f,.83f,.66f,.8f));
+                DrawLine(A.X,A.Y,B.X,B.Y,Outline,(Selected||Hover?2:1)*Scale);
             }
         }
+    }
+    if(Game->PlacementVisible) {
+        FLinearColor Color=Game->PlacementValid?FLinearColor(.1f,1,.3f):FLinearColor(1,.18f,.12f);
+        Ring(Game->PlacementPosition,ASiegeGameMode::TowerRange(Game->BuildKind),FLinearColor(Color.R,Color.G,Color.B,.22f),1);
+        const TCHAR* Hint=Game->PlacementValid?TEXT("ЛКМ — построить"):Game->PlacementPad<0?TEXT("Нужна свободная платформа"):Game->Pads[Game->PlacementPad].Kind>=0?TEXT("Платформа занята"):TEXT("Недостаточно золота");
+        float X=FMath::Clamp(float(Mouse.X+22),8.f,1310.f),Y=FMath::Clamp(float(Mouse.Y+26),98.f,H-70);
+        Rect(X-8,Y-5,280,28,FLinearColor(.02f,.03f,.025f,.9f));Text(Hint,X,Y,11,Color);
     }
     for(const auto& N:Game->Numbers){FVector2D S;PlayerOwner->ProjectWorldLocationToScreen(N.Position,S);Text(FString::FromInt(N.Damage),S.X/Scale,S.Y/Scale,10,FLinearColor(1,.88f,.56f,FMath::Min(1.f,N.Life*3)));}
 
@@ -74,7 +79,6 @@ void ASiegeHUD::DrawHUD() {
 
     // Techfront's construction tab: 82dp portrait tiles, 5dp gaps, hover cards.
     // Only construction content is exposed. The new frame uses weathered iron.
-    float Bottom=H-172,PanelX=24,PanelW=448;
     auto Frame=[&](float X,float Y,float W,float HH) {
         FVector2D P[8]={{X+12,Y},{X+W-12,Y},{X+W,Y+12},{X+W,Y+HH-12},{X+W-12,Y+HH},{X+12,Y+HH},{X,Y+HH-12},{X,Y+12}};
         TArray<FCanvasUVTri> Tri;for(int32 J=0;J<8;++J){FCanvasUVTri T;T.V0_Pos=FVector2D(X+W*.5f,Y+HH*.5f)*Scale;T.V1_Pos=P[J]*Scale;T.V2_Pos=P[(J+1)%8]*Scale;T.V0_Color=T.V1_Color=T.V2_Color=FLinearColor(.020f,.027f,.029f,.98f);Tri.Add(T);}
@@ -98,16 +102,17 @@ void ASiegeHUD::DrawHUD() {
         if(Game->UIAssets.IsValidIndex(I))DrawTexture(Game->UIAssets[I],(X+1)*Scale,(Y+1)*Scale,80*Scale,80*Scale,0,0,1,1,FLinearColor::White,BLEND_Translucent);
         if(Game->BuildKind==I)Rect(X+1,Y+1,80,80,FLinearColor(.235f,.60f,.85f,.17f));
         Rect(X+2,Y+64,78,16,FLinearColor(.025f,.028f,.026f,.88f));Text(FString::FromInt(Costs[I]),X+8,Y+66,10,Gold);Text(FString::FromInt(I+1),X+64,Y+4,10,Muted);
-        if(Hover&&WasClick){Game->BuildKind=I;if(Game->Selected>=0)Game->Build(Game->Selected,I);}
+        if(Hover&&WasClick)Game->BeginPlacement(I);
     }
     Rect(PanelX+300,Bottom+51,1,79,EdgeColor);
-    Text(TEXT("1 РЯД"),PanelX+316,Bottom+56,10,Gold);
-    Text(TEXT("НА КАЖДОЙ"),PanelX+316,Bottom+77,9,Muted);Text(TEXT("ТЕРРАСЕ"),PanelX+316,Bottom+94,9,Muted);
-    Text(Game->Selected<0?TEXT("Выберите площадку"):FString::Printf(TEXT("Площадка %02d"),Game->Selected+1),PanelX+315,Bottom+117,8,Ivory);
+    Text(Game->BuildKind>=0?TEXT("РАЗМЕЩЕНИЕ"):TEXT("ВЫБЕРИТЕ"),PanelX+316,Bottom+56,10,Gold);
+    Text(Game->BuildKind>=0?TEXT("НАВЕДИТЕ НА"):TEXT("БАШНЮ В МЕНЮ"),PanelX+316,Bottom+77,9,Muted);Text(Game->BuildKind>=0?TEXT("ПЛАТФОРМУ"):TEXT("ДЛЯ РАЗМЕЩЕНИЯ"),PanelX+316,Bottom+94,9,Muted);
+    Text(TEXT("ПКМ / ESC — отмена"),PanelX+315,Bottom+117,8,Ivory);
     bool CanWave=Game->Alive==0&&Game->WaveRemaining==0&&!Game->Finished&&!Game->Stress;
     if(Button(CanWave?TEXT("НАЧАТЬ ВОЛНУ  [ПРОБЕЛ]"):Game->Stress?TEXT("ОРДА  8000"):TEXT("ВОЛНА В ПУТИ"),1252,H-93,322,44,CanWave))Game->StartWave();
-    Text(FString::Printf(TEXT("ОРКИ  %d    ПОБЕЖДЕНО  %d"),Game->Alive,Game->Kills),1264,H-37,11,Muted);
-    Text(TEXT("КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),495,H-25,9,Muted);
+    Text(FString::Printf(TEXT("ПЕХОТА  %d    ПОБЕЖДЕНО  %d"),Game->Alive,Game->Kills),1264,H-37,11,Muted);
+    Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),495,H-25,9,Muted);
+    if(Game->BuildKind>=0)Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ / ESC — ОТМЕНА    1 / 2 / 3 — БАШНЯ"),495,H-47,10,Ivory);
     if(Game->PreviewTooltip>=0)HoverBuild=Game->PreviewTooltip;
     if(HoverBuild>=0) {
         int32 I=HoverBuild;float X=PanelX+12,Y=Bottom-202;Frame(X,Y,398,190);
@@ -123,18 +128,17 @@ void ASiegeHUD::DrawHUD() {
     if(Game->NoticeTime>0) {
         Rect(388,110,824,40,FLinearColor(.025f,.042f,.03f,.88f));Text(Game->Notice,408,122,12,Ivory);
     }
-    if(Game->Stress)Text(TEXT("F9: ПРОВЕРКА 8000 ОРКОВ  /  R: ВЕРНУТЬСЯ К ИГРЕ"),520,164,12,Gold);
+    if(Game->Stress)Text(TEXT("F9: ПРОВЕРКА 8000 СОЛДАТ  /  R: ВЕРНУТЬСЯ К ИГРЕ"),520,164,12,Gold);
     if(Game->Finished) {
         Rect(460,H*.37f,680,168,Panel);Rect(460,H*.37f,680,2,Gold);
         Text(Game->Lives>0?TEXT("ПРОХОД УДЕРЖАН"):TEXT("ОБОРОНА ПРОРВАНА"),500,H*.37f+30,29,Ivory);
-        Text(FString::Printf(TEXT("Побеждено орков: %d"),Game->Kills),500,H*.37f+81,16,Gold);
+        Text(FString::Printf(TEXT("Побеждено солдат: %d"),Game->Kills),500,H*.37f+81,16,Gold);
         if(Button(TEXT("НАЧАТЬ ЗАНОВО  [R]"),500,H*.37f+115,300,34))Game->Reset();
     }
-    bool OverUI=Mouse.Y<=91||(Mouse.Y>=Bottom&&Mouse.X<=PanelX+PanelW)||(Mouse.X>=1252&&Mouse.Y>=H-93)||HoverBuild>=0;
+    OverUI|=HoverBuild>=0;
     if(WasClick&&!OverUI&&!Game->Finished) {
-        if(HoverPad>=0) {
-            if(Game->Selected==HoverPad&&Game->Pads[HoverPad].Kind<0)Game->Build(HoverPad,Game->BuildKind);
-            Game->Selected=HoverPad;
-        } else Game->Selected=-1;
+        if(Game->BuildKind>=0)Game->ConfirmPlacement();
+        else Game->Selected=Game->Pads.IsValidIndex(HoverPad)&&Game->Pads[HoverPad].Kind>=0?HoverPad:-1;
     }
+    if(WasClick)Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
 }

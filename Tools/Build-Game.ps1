@@ -1,9 +1,9 @@
 # Назначение: сборка Unreal-модуля с изолированными системными путями только на F:.
-param([string]$EngineRoot='F:/UE_5.8',[ValidatePattern('^[a-zA-Z0-9-]*$')][string]$BuildTag='',[ValidateRange(0,65535)][int]$ModuleSuffix=0)
+param([string]$EngineRoot='F:/UE_5.8',[ValidatePattern('^[a-zA-Z0-9-]*$')][string]$BuildTag='',[ValidateRange(0,65535)][int]$ModuleSuffix=0,[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
-$buildRoot=Join-Path $projectRoot 'Saved/Tools/Build'
-$runtime=Join-Path $buildRoot 'Runtime'
+$buildRoot=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{Join-Path $projectRoot 'Saved/Tools/Build'}
+$runtime=Join-Path $projectRoot 'Saved/Tools/Build/Runtime'
 $buildLog=if($BuildTag){Join-Path $buildRoot "Build-$BuildTag.log"}else{Join-Path $buildRoot 'Build.log'}
 foreach($path in @($projectRoot,$EngineRoot,$buildRoot)) {
     if(-not [IO.Path]::GetFullPath($path).StartsWith('F:\',[StringComparison]::OrdinalIgnoreCase)) { throw "All build paths must stay on F: $path" }

@@ -2,9 +2,11 @@
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "UnrealClient.h"
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -19,6 +21,10 @@
 #include "ShaderCompiler.h"
 #endif
 
+namespace {
+constexpr float InfantrySpriteScale = .96f;
+}
+
 ASiegeGameMode::ASiegeGameMode() {
     PrimaryActorTick.bCanEverTick=true;HUDClass=ASiegeHUD::StaticClass();DefaultPawnClass=nullptr;
     Crowd=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Horde"));
@@ -31,6 +37,15 @@ ASiegeGameMode::ASiegeGameMode() {
 
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
+    // Apply the clarity settings after scalability/user settings. Supersample
+    // spatially without accumulating a blurred temporal history during zoom.
+    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),0),
+        {TEXT("r.ScreenPercentage"),150},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
+        {TEXT("r.DynamicRes.OperationMode"),0},{TEXT("r.MaxAnisotropy"),16},
+        {TEXT("r.MotionBlurQuality"),0},{TEXT("r.DepthOfFieldQuality"),0},
+        {TEXT("r.SceneColorFringeQuality"),0}}) {
+        if(auto* Variable=IConsoleManager::Get().FindConsoleVariable(Setting.Key))Variable->Set(Setting.Value,ECVF_SetByCode);
+    }
     SetActorHiddenInGame(false);
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);
     CreateMaterials();CreateTerrain();CreateScenery();CreateVegetation();RebuildNavigation();
@@ -40,17 +55,21 @@ void ASiegeGameMode::BeginPlay() {
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
     Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=47;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    FVector Eye(3150,4000,5700),Target(2400,0,0);Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Target-Eye).Rotation());
+    FVector Eye(3150,4000,5700);Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((CameraFocus-Eye).Rotation());
     Camera->PostProcessSettings.bOverride_AutoExposureMethod=true;Camera->PostProcessSettings.AutoExposureMethod=EAutoExposureMethod::AEM_Manual;
     Camera->PostProcessSettings.bOverride_AutoExposureBias=true;Camera->PostProcessSettings.AutoExposureBias=0;
     Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure=false;
     Camera->PostProcessSettings.bOverride_VignetteIntensity=true;Camera->PostProcessSettings.VignetteIntensity=.18f;
-    Camera->PostProcessSettings.bOverride_BloomIntensity=true;Camera->PostProcessSettings.BloomIntensity=.38f;
+    Camera->PostProcessSettings.bOverride_BloomIntensity=true;Camera->PostProcessSettings.BloomIntensity=0;
+    Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;Camera->PostProcessSettings.MotionBlurAmount=0;
+    Camera->PostProcessSettings.bOverride_DepthOfFieldScale=true;Camera->PostProcessSettings.DepthOfFieldScale=0;
+    Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0;
     Camera->PostProcessSettings.bOverride_AmbientOcclusionIntensity=true;Camera->PostProcessSettings.AmbientOcclusionIntensity=.8f;
     Camera->PostProcessSettings.bOverride_AmbientOcclusionRadius=true;Camera->PostProcessSettings.AmbientOcclusionRadius=95;
     auto* PC=GetWorld()->GetFirstPlayerController();PC->bShowMouseCursor=true;PC->SetViewTarget(View);
     FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
-    Notice=TEXT("Выберите площадку на террасе и постройте оборону.");NoticeTime=9;
+    if(auto* Viewport=GetWorld()->GetGameViewport()) Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
+    Notice=TEXT("Выберите башню в меню, наведите на платформу и нажмите ЛКМ.");NoticeTime=9;
     VerifyMode=FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"));
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))) {
         if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(0.f,ECVF_SetByCode);
@@ -103,7 +122,7 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap) {
             int32 C=Cell(O.Position);if(!Blocked[C] && Distance[C]!=MAX_int32 && Walkable(O.Position.X,O.Position.Y,21))break;
         }
         if(!Walkable(O.Position.X,O.Position.Y,21))continue;
-        Orcs.Add(O);Added.Add(FTransform(FRotator::ZeroRotator,WorldAt(O.Position.X,O.Position.Y,17),FVector(.60f,.60f,.60f)));++Alive;++TotalSpawned;
+        Orcs.Add(O);Added.Add(FTransform(FRotator::ZeroRotator,WorldAt(O.Position.X,O.Position.Y,17),FVector(InfantrySpriteScale)));++Alive;++TotalSpawned;
     }
     int32 First=Crowd->GetInstanceCount();Crowd->AddInstances(Added,false,false);
     for(int32 I=0;I<Added.Num();++I)Crowd->SetCustomDataValue(First+I,0,Orcs[First+I].Phase,false);
@@ -114,14 +133,13 @@ void ASiegeGameMode::StartWave() {
     if(Finished||Stress||WaveRemaining>0||Alive>0)return;
     if(Wave>=10)return;
     ++Wave;WaveRemaining=150+Wave*Wave*38;SpawnClock=0;
-    Notice=FString::Printf(TEXT("ВОЛНА %02d  /  приближается %d орков"),Wave,WaveRemaining);NoticeTime=4;
+    Notice=FString::Printf(TEXT("ВОЛНА %02d  /  ПЕХОТА: %d"),Wave,WaveRemaining);NoticeTime=4;
 }
 
 bool ASiegeGameMode::Build(int32 Pad,int32 Kind) {
-    const int32 Costs[]={120,220,180};
     if(!Pads.IsValidIndex(Pad)||Kind<0||Kind>2||Pads[Pad].Kind>=0||Finished)return false;
-    if(Gold<Costs[Kind]){Notice=TEXT("Недостаточно золота для этой башни.");NoticeTime=2;return false;}
-    Gold-=Costs[Kind];Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;CreateTower(Pad);return true;
+    if(Gold<TowerCost(Kind)){Notice=TEXT("Недостаточно золота для этой башни.");NoticeTime=2;return false;}
+    Gold-=TowerCost(Kind);Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;CreateTower(Pad);return true;
 }
 void ASiegeGameMode::Upgrade(int32 Pad) {
     if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];
@@ -135,6 +153,7 @@ void ASiegeGameMode::Sell(int32 Pad) {
     P.Kind=-1;P.Level=1;CreateTower(Pad);
 }
 void ASiegeGameMode::Reset() {
+    CancelPlacement();
     Orcs.Reset();Crowd->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();
     for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;CreateTower(I);}
     Gold=600;Lives=100;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=false;Speed=1;Selected=-1;Intermission=0;
@@ -148,7 +167,7 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind) {
     if(Kind==2)O.Slow=2.2f;
     if(O.Health<=0) {
         O.Alive=false;--Alive;++Kills;Gold+=2;
-        FTransform T(FRotator(0,O.Phase*71,0),WorldAt(O.Position.X,O.Position.Y,15),FVector(.57f,.57f,.57f));
+        FTransform T(FRotator(0,O.Phase*71,0),WorldAt(O.Position.X,O.Position.Y,15),FVector(InfantrySpriteScale));
         if(Corpses->GetInstanceCount()<600)Corpses->AddInstance(T);else{Corpses->UpdateInstanceTransform(CorpseCursor,T,false,true,true);CorpseCursor=(CorpseCursor+1)%600;}
     }
 }
@@ -200,11 +219,30 @@ void ASiegeGameMode::UpdateCrowd() {
         // Both CPU records and GPU instances use swap removal.
         if(I<Last)Crowd->SetCustomDataValue(I,0,Orcs[I].Phase,false);
     }
+    CrowdViewRotation=Camera->GetComponentQuat();
+    const FVector ViewRight=Camera->GetRightVector();
+    const FQuat Billboard=FRotationMatrix::MakeFromXY(ViewRight,-Camera->GetUpVector()).ToQuat();
+    const float Lean=FMath::DegreesToRadians(13.f);
+    const FQuat Orientations[]={
+        Billboard*FQuat(FVector::UpVector,-Lean),
+        Billboard,
+        Billboard*FQuat(FVector::UpVector,Lean)
+    };
+    const FVector FootOffset(0,-42,0);
+    const FVector Centers[]={
+        Orientations[0].RotateVector(FootOffset),
+        Orientations[1].RotateVector(FootOffset),
+        Orientations[2].RotateVector(FootOffset)
+    };
+    const FVector2f ScreenRight(ViewRight.X,ViewRight.Y);
+    const FVector Scale(InfantrySpriteScale);
     Transforms.SetNumUninitialized(Orcs.Num());
     for(int32 I=0;I<Orcs.Num();++I) {
-        const auto& O=Orcs[I];float Angle=FMath::RadiansToDegrees(FMath::Atan2(O.Velocity.Y,O.Velocity.X));
-        float Bob=FMath::Sin(GameTime*18+O.Phase)*1.5f;
-        Transforms[I]=FTransform(FRotator(0,Angle-90,0),WorldAt(O.Position.X,O.Position.Y,7+Bob),FVector(.84f,.84f,.84f));
+        const auto& O=Orcs[I];
+        const float Motion=FVector2f::DotProduct(O.Velocity,ScreenRight);
+        const int32 Facing=Motion>16.f?2:Motion<-16.f?0:1;
+        const FVector Foot=WorldAt(O.Position.X,O.Position.Y,4);
+        Transforms[I]=FTransform(Orientations[Facing],Foot+Centers[Facing],Scale);
     }
     if(Transforms.Num())Crowd->BatchUpdateInstancesTransforms(0,Transforms,false,true,true);
 }
@@ -236,10 +274,65 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
     }
 }
 
-bool ASiegeGameMode::ScreenToWorld(FVector2D Screen,FVector2D& Out) const {
-    auto* PC=GetWorld()->GetFirstPlayerController();FVector Origin,Direction;
-    if(!PC->DeprojectScreenPositionToWorld(Screen.X,Screen.Y,Origin,Direction)||FMath::Abs(Direction.Z)<.01f)return false;
-    FVector P=Origin+Direction*(-Origin.Z/Direction.Z);Out=FVector2D(P.X,P.Y);return true;
+void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
+    const UGameViewportClient* Client=GetWorld()->GetGameViewport();
+    const FViewport* Viewport=Client?Client->Viewport:nullptr;
+    if(VerifyMode||!Viewport||!Viewport->IsForegroundWindow()) {
+        PreviousDragPosition.Reset();
+        return;
+    }
+
+    const FVector OldFocus=CameraFocus;
+    FVector ViewOffset=Camera->GetComponentLocation()-OldFocus;
+    const double Radius=ViewOffset.Size();
+    const FIntPoint Size=Viewport->GetSizeXY();
+    FVector2D Cursor;
+    const bool Inside=Client->GetMousePosition(Cursor)&&Cursor.X>=0&&Cursor.Y>=0&&
+        Cursor.X<Size.X&&Cursor.Y<Size.Y;
+    FVector2D Pan=FVector2D::ZeroVector;
+
+    if(Inside&&Viewport->KeyState(EKeys::MiddleMouseButton)) {
+        if(PreviousDragPosition.IsSet()) {
+            const FVector2D Delta=PreviousDragPosition.GetValue()-Cursor;
+            const double UnitsPerPixel=2*Radius*FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5))/Size.X;
+            const double GroundProjection=FMath::Max(.5,FMath::Abs(Camera->GetForwardVector().Z));
+            Pan=UnitsPerPixel*FVector2D(Delta.X,-Delta.Y/GroundProjection);
+        }
+        PreviousDragPosition=Cursor;
+    } else {
+        PreviousDragPosition.Reset();
+        FVector2D Direction(
+            int32(PC.IsInputKeyDown(EKeys::Right))-int32(PC.IsInputKeyDown(EKeys::Left)),
+            int32(PC.IsInputKeyDown(EKeys::Up))-int32(PC.IsInputKeyDown(EKeys::Down)));
+        if(Inside&&!Viewport->KeyState(EKeys::LeftMouseButton)&&!Viewport->KeyState(EKeys::RightMouseButton)) {
+            const double Edge=FMath::Min(28.,FMath::Min(Size.X,Size.Y)*.035);
+            const auto EdgeSpeed=[Edge](double Position,double Length) {
+                return FMath::Clamp((Position-Length+Edge)/Edge,0.,1.)-
+                    FMath::Clamp((Edge-Position)/Edge,0.,1.);
+            };
+            Direction+=FVector2D(EdgeSpeed(Cursor.X,Size.X),-EdgeSpeed(Cursor.Y,Size.Y));
+        }
+        Pan=Direction/FMath::Max(1.,Direction.Size())*(1000.*Radius/7000.)*FMath::Min(Dt,.05f);
+    }
+
+    CameraFocus+=Camera->GetRightVector().GetSafeNormal2D()*Pan.X+
+        Camera->GetForwardVector().GetSafeNormal2D()*Pan.Y;
+    CameraFocus.X=FMath::Clamp(CameraFocus.X,TerrainCenterX-900.,TerrainCenterX+900.);
+    CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-650.,650.);
+
+    const float Wheel=PC.GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+    if(Wheel!=0) ViewOffset=ViewOffset.GetSafeNormal()*FMath::Clamp(Radius-Wheel*420,3600.,9200.);
+    const int32 Orbit=int32(PC.IsInputKeyDown(EKeys::E))-int32(PC.IsInputKeyDown(EKeys::Q));
+    if(Orbit!=0) ViewOffset=ViewOffset.RotateAngleAxis(Orbit*Dt*32,FVector::UpVector);
+    const int32 Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
+    if(Tilt!=0) {
+        FRotator Rotation=ViewOffset.Rotation();
+        Rotation.Pitch=FMath::Clamp(Rotation.Pitch+Tilt*Dt*22,30.,76.);
+        ViewOffset=Rotation.Vector()*ViewOffset.Size();
+    }
+    if(!CameraFocus.Equals(OldFocus)||Wheel!=0||Orbit!=0||Tilt!=0) {
+        Camera->SetWorldLocationAndRotation(CameraFocus+ViewOffset,(-ViewOffset).Rotation());
+    }
 }
 
 void ASiegeGameMode::Tick(float Dt) {
@@ -253,21 +346,14 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::SpaceBar))StartWave();
     if(PC->WasInputKeyJustPressed(EKeys::P))Paused=!Paused;
     if(PC->WasInputKeyJustPressed(EKeys::F))SetSpeed();
-    if(PC->WasInputKeyJustPressed(EKeys::One))BuildKind=0;
-    if(PC->WasInputKeyJustPressed(EKeys::Two))BuildKind=1;
-    if(PC->WasInputKeyJustPressed(EKeys::Three))BuildKind=2;
+    if(PC->WasInputKeyJustPressed(EKeys::One))BeginPlacement(0);
+    if(PC->WasInputKeyJustPressed(EKeys::Two))BeginPlacement(1);
+    if(PC->WasInputKeyJustPressed(EKeys::Three))BeginPlacement(2);
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
-    if(PC->WasInputKeyJustPressed(EKeys::Escape))Selected=-1;
+    if(PC->WasInputKeyJustPressed(EKeys::Escape)||PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();Selected=-1;}
     if(PC->WasInputKeyJustPressed(EKeys::F9)){Reset();Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);}
-    float Wheel=PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-    FVector Focus(2400,0,0),ViewOffset=Camera->GetComponentLocation()-Focus;
-    if(Wheel!=0){float Radius=FMath::Clamp(ViewOffset.Size()-Wheel*420,3600.f,9200.f);ViewOffset=ViewOffset.GetSafeNormal()*Radius;}
-    float Orbit=(PC->IsInputKeyDown(EKeys::E)?1.f:0.f)-(PC->IsInputKeyDown(EKeys::Q)?1.f:0.f);
-    if(Orbit!=0)ViewOffset=ViewOffset.RotateAngleAxis(Orbit*Dt*32,FVector::UpVector);
-    float Tilt=(PC->IsInputKeyDown(EKeys::PageUp)?1.f:0.f)-(PC->IsInputKeyDown(EKeys::PageDown)?1.f:0.f);
-    if(Tilt!=0){float Radius=ViewOffset.Size();FRotator R=ViewOffset.Rotation();R.Pitch=FMath::Clamp(R.Pitch+Tilt*Dt*22,30.f,76.f);ViewOffset=R.Vector()*Radius;}
-    if(Wheel!=0||Orbit!=0||Tilt!=0){Camera->SetWorldLocation(Focus+ViewOffset);Camera->SetWorldRotation((-ViewOffset).Rotation());}
+    UpdateCamera(*PC,Dt);
     if(!Paused&&!Finished) {
         float SimDt=FMath::Min(Dt,.05f)*Speed;GameTime+=SimDt;
         if(WaveRemaining>0) {
@@ -286,6 +372,9 @@ void ASiegeGameMode::Tick(float Dt) {
             if(Wave>=10)Finished=true;
         } else Intermission=0;
         if(Lives<=0)Finished=true;
+    }
+    else if(!Orcs.IsEmpty()&&!CrowdViewRotation.Equals(Camera->GetComponentQuat())) {
+        UpdateCrowd();
     }
     if(VerifyMode)Verify();
 }

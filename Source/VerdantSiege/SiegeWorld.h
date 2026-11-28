@@ -49,6 +49,12 @@ public:
     void StartWave();
     void SpawnHorde(int32 Count,bool AcrossMap=false);
     bool Build(int32 Pad,int32 Kind);
+    static int32 TowerCost(int32 Kind){return Kind==0?120:Kind==1?220:Kind==2?180:MAX_int32;}
+    void BeginPlacement(int32 Kind);
+    void CancelPlacement();
+    void UpdatePlacement(FVector2D Screen,bool PointerInWorld);
+    bool ConfirmPlacement();
+    int32 FindPadAtScreen(FVector2D Screen,float Assist=28.f) const;
     void Upgrade(int32 Pad);
     void Sell(int32 Pad);
     void Reset();
@@ -63,7 +69,10 @@ public:
     TArray<FSiegePad> Pads;
     TArray<FSiegeEffect> Effects;
     TArray<FSiegeNumber> Numbers;
-    int32 Gold=600,Lives=100,Wave=0,Kills=0,Alive=0,Selected=-1,BuildKind=0;
+    int32 Gold=600,Lives=100,Wave=0,Kills=0,Alive=0,Selected=-1,BuildKind=-1;
+    int32 PlacementPad=-1;
+    FVector PlacementPosition=FVector::ZeroVector;
+    bool PlacementVisible=false,PlacementValid=false;
     int32 WaveRemaining=0,TotalSpawned=0,Leaks=0;
     float GameTime=0,Speed=1,SimMilliseconds=0,FrameMilliseconds=16;
     float SpawnClock=0,Intermission=0;
@@ -71,6 +80,7 @@ public:
     bool DesignPhoto=false;
     FString Notice;
     int32 PreviewTooltip=-1;
+    FVector2D PreviewPointer=FVector2D(-1,-1);
     float NoticeTime=0;
 
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
@@ -86,6 +96,7 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrassMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BlueMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ConcreteMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PlacementMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoverGrassMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoverShrubMaterial;
 
@@ -95,16 +106,23 @@ public:
     TArray<FVector2f> Directions,NextPositions;
     TArray<uint8> Blocked;
     TArray<FTransform> Transforms;
+    FQuat CrowdViewRotation=FQuat::Identity;
     int32 CorpseCursor=0;
 private:
+    static constexpr float TerrainCenterX=2400.f;
+    static constexpr float TerrainRadius=20000.f;
     void CreateTerrain();
     void CreateScenery();
     void CreateMaterials();
     void CreateTower(int32 Index);
+    void CreateTower(FSiegePad& Pad);
     void Simulate(float Dt);
     void UpdateCrowd();
     void UpdateTowers(float Dt);
     void UpdateWeaponFX(float Dt);
+    void UpdateCamera(APlayerController& PC,float Dt);
+    FVector CameraFocus{TerrainCenterX,0,0};
+    TOptional<FVector2D> PreviousDragPosition;
     void PrepareGroundCover();
     FLinearColor GroundCoverAt(float X, float Y) const;
     void CreateVegetation();
@@ -113,6 +131,7 @@ private:
     float VerifyClock=0;
     bool VerifyMode=false,Verified=false;
     bool IconsReady=false;
+    FSiegePad PlacementGhost;
     TArray<uint8> GroundCoverCells;
     TArray<float> Samples;
 };

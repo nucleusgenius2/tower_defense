@@ -40,6 +40,30 @@ float Noise(float X,float Y) {
 float Grain(float X,float Y) {
     return Noise(X*.0037f,Y*.0037f)*.58f+Noise(X*.0082f+19,Y*.0082f)*.28f+Noise(X*.019f,Y*.019f+43)*.14f;
 }
+
+constexpr float DetailedHalfWidth=4800.f;
+constexpr float DetailedHalfHeight=4000.f;
+constexpr float BackgroundTransition=1000.f;
+
+TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius) {
+    TArray<float> Distances{0.f};
+    for(float D=12.5f;D<=DetailedRadius;D+=12.5f) Distances.Add(D);
+    for(float D=DetailedRadius+100.f;D<=DetailedRadius+BackgroundTransition;D+=100.f) Distances.Add(D);
+    for(float D=DetailedRadius+BackgroundTransition+500.f;D<OuterRadius;D+=500.f) Distances.Add(D);
+    Distances.Add(OuterRadius);
+
+    TArray<float> Axis;
+    Axis.Reserve(Distances.Num()*2-1);
+    for(int32 I=Distances.Num()-1;I>0;--I) Axis.Add(Center-Distances[I]);
+    for(float D:Distances) Axis.Add(Center+D);
+    return Axis;
+}
+
+float DistantMeadowHeight(float X,float Y) {
+    return 148.f + Noise(X/2100.f,Y/1900.f)*310.f
+        + Noise(X/950.f+11.f,Y/1020.f)*36.f;
+}
+
 // A chamfered poured slab, with actual bevels instead of round gold bases.
 void Foundation(AActor* Owner,FVector Position,UMaterialInterface* Material) {
     TArray<FVector> Ring;
@@ -64,6 +88,10 @@ float ASiegeGameMode::RoadCenter(float X) {
     return FMath::Sin(X*.0017f)*88+FMath::Sin(X*.004f+1)*30;
 }
 float ASiegeGameMode::Height(float X,float Y) {
+    const float BeyondDetail=FMath::Max(FMath::Abs(X-TerrainCenterX)-DetailedHalfWidth,
+        FMath::Abs(Y)-DetailedHalfHeight);
+    if(BeyondDetail>=BackgroundTransition) return DistantMeadowHeight(X,Y);
+
     int32 Side=Y>0?1:-1;float D=FMath::Abs(Y)-Edge(X,Side);
     float Plain=(Noise(X/380.f,Y/380.f)-.5f)*18+(Noise(X/137.f,Y/137.f)-.5f)*4;
     float Width=335+Noise(X/510.f,Side*67.f)*175;
@@ -81,7 +109,7 @@ float ASiegeGameMode::Height(float X,float Y) {
     float Center=RoadCenter(X);
     float RoadDist=FMath::Abs(Y-Center),Road=1-Smooth(105,205,RoadDist);
     float Rut=1-Smooth(11,25,FMath::Abs(RoadDist-53));
-    H-=Road*(6+Rut*6);H+=(Detail(RoadHeights,X/400,Y/400)-.5f)*6*Road;
+    H-=Road*(3+Rut*3);H+=(Detail(RoadHeights,X/320,Y/320)-.5f)*2.5f*Road;
     if(D>120&&D<760 && !ScannedHeights.IsEmpty()) {
         int32 Nearest=FMath::Clamp(FMath::RoundToInt((X+520)/510),0,12);float Surface=-10000;
         for(int32 I=FMath::Max(0,Nearest-1);I<=FMath::Min(12,Nearest+1);++I) {
@@ -99,7 +127,8 @@ float ASiegeGameMode::Height(float X,float Y) {
         float Flat=215+Noise(PX/800.f,Side*53.f)*118+(Noise(PX/380.f,PY/380.f)-.5f)*18;
         H=FMath::Lerp(H,Flat,1-Smooth(112,158,Dist));
     }
-    return H;
+    if(BeyondDetail<=0) return H;
+    return FMath::Lerp(H,DistantMeadowHeight(X,Y),Smooth(0,BackgroundTransition,BeyondDetail));
 }
 FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
 
@@ -115,7 +144,7 @@ UStaticMeshComponent* ASiegeGameMode::Piece(FName Mesh,FVector P,FVector S,UMate
 
 void ASiegeGameMode::CreateTerrain() {
     check(FFileHelper::LoadFileToArray(MeadowHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/MeadowHeight.bin"))));
-    check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/RoadHeight.bin"))));
+    check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/DirtHeight.bin"))));
     check(FFileHelper::LoadFileToArray(StoneHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/StoneHeight.bin"))));
     TArray<uint8> Scan;check(FFileHelper::LoadFileToArray(Scan,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/ScannedCliff.height"))));
     check(Scan.Num()==16+512*512*4);float Header[4];FMemory::Memcpy(Header,Scan.GetData(),16);ScanLow=FVector2D(Header[0],Header[1]);ScanSpan=FVector2D(Header[2],Header[3]);
@@ -125,11 +154,14 @@ void ASiegeGameMode::CreateTerrain() {
         FSiegePad Pad;Pad.Position=WorldAt(X,Y,8);Pads.Add(Pad);
     }
     PrepareGroundCover();
-    constexpr int32 W=769,H=641;constexpr float Step=12.5f;
+    const TArray<float> Columns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
+    const TArray<float> Rows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
+    const int32 W=Columns.Num(),H=Rows.Num();
     TArray<FVector> Vertices,Normals;TArray<FVector2D> UV;TArray<int32> Indices;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
     Vertices.Reserve(W*H);Normals.Reserve(W*H);UV.Reserve(W*H);Colors.Reserve(W*H);
+    Indices.Reserve((W-1)*(H-1)*6);
     for(int32 Y=0;Y<H;++Y)for(int32 X=0;X<W;++X) {
-        float WX=-2400+X*Step,WY=-4000+Y*Step;
+        float WX=Columns[X],WY=Rows[Y];
         Vertices.Add(FVector(WX,WY,Height(WX,WY)));
         Normals.Add(FVector(Height(WX-3,WY)-Height(WX+3,WY),Height(WX,WY-3)-Height(WX,WY+3),6).GetSafeNormal());
         UV.Add(FVector2D(WX/180,WY/180));
@@ -155,20 +187,8 @@ void ASiegeGameMode::CreateTerrain() {
             Piece(TEXT("Cylinder"),Pad.Position+FVector(PX,PY,20),FVector(.075f,.075f,.045f),StoneMaterial);
         }
     }
-    // A separate dense ribbon follows the curved centerline, the cut road bed,
-    // real wheel depressions and scanned displacement. No flat road decal.
-    Vertices.Reset();Normals.Reset();UV.Reset();Indices.Reset();Colors.Reset();
-    constexpr int32 RoadW=641,RoadH=41;
-    for(int32 X=0;X<RoadW;++X)for(int32 Y=0;Y<RoadH;++Y) {
-        float WX=-800+X*10.f,Center=RoadCenter(WX);
-        float WY=Center+(Y/float(RoadH-1)*2-1)*205;
-        Vertices.Add(WorldAt(WX,WY,.65f));
-        Normals.Add(FVector(Height(WX-2,WY)-Height(WX+2,WY),Height(WX,WY-2)-Height(WX,WY+2),4).GetSafeNormal());UV.Add(FVector2D(WX/400,WY/400));
-        Colors.Add(GroundCoverAt(WX,WY));
-    }
-    for(int32 X=0;X<RoadW-1;++X)for(int32 Y=0;Y<RoadH-1;++Y){int32 A=X*RoadH+Y,B=A+RoadH,C=A+1,D=B+1;Indices.Append({A,C,B,B,C,D});}
-    auto* RoadMesh=NewObject<UProceduralMeshComponent>(this);RoadMesh->RegisterComponent();RoadMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);RoadMesh->SetCastShadow(false);
-    RoadMesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Colors,Tangents,false);RoadMesh->SetMaterial(0,GroundMaterial);
+    // Road and shoulders are part of this same continuous surface. There is
+    // no overlapping ribbon to introduce a raised edge or z-fighting.
 }
 
 void ASiegeGameMode::CreateScenery() {
@@ -189,7 +209,11 @@ void ASiegeGameMode::CreateScenery() {
 }
 
 void ASiegeGameMode::CreateTower(int32 Index) {
-    auto& Pad=Pads[Index];for(auto* P:Pad.Parts)if(P)P->DestroyComponent();Pad.Parts.Reset();Pad.Head=nullptr;
+    CreateTower(Pads[Index]);
+}
+
+void ASiegeGameMode::CreateTower(FSiegePad& Pad) {
+    for(auto* P:Pad.Parts)if(P)P->DestroyComponent();Pad.Parts.Reset();Pad.Head=nullptr;
     if(Pad.Kind<0)return;
     FVector P=Pad.Position;
     auto Add=[&](FName Mesh,FVector Offset,FVector S,UMaterialInstanceDynamic* M,FRotator R=FRotator::ZeroRotator){auto* C=Piece(Mesh,P+Offset,S,M,R);Pad.Parts.Add(C);return C;};

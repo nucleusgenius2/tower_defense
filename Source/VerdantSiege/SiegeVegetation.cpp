@@ -17,6 +17,8 @@ constexpr int32 CoverRows = 76;
 constexpr float CoverCell = 60.f;
 constexpr float CoverMinX = -720.f;
 constexpr float CoverMinY = -2280.f;
+TArray<FLinearColor> GroundBiomes;
+TMap<FIntPoint, FLinearColor> ExtendedGroundBiomes;
 
 FVector2f CoverCellCenter(int32 Cell) {
     return FVector2f(CoverMinX + (Cell % CoverColumns + .5f) * CoverCell,
@@ -58,6 +60,16 @@ EMeadowBiome BiomeAt(FVector2f At) {
         if (Distance < BestDistance) { BestDistance = Distance; Best = Site.Biome; }
     }
     return Best;
+}
+
+FLinearColor BiomeBlendAt(FVector2f Center) {
+    FLinearColor Blend(0, 0, 0, 0);
+    for (int32 Y = -1; Y <= 1; ++Y) for (int32 X = -1; X <= 1; ++X) {
+        const float Weight = (X == 0 ? 2.f : 1.f) * (Y == 0 ? 2.f : 1.f) / 16.f;
+        const uint8 Biome = BiomeAt(Center + FVector2f(X, Y) * 90.f);
+        Blend += CoverTint((Biome << 3) | ShortGrass) * Weight;
+    }
+    return Blend;
 }
 
 struct FTerraceStone {
@@ -252,6 +264,13 @@ void ASiegeGameMode::PrepareGroundCover() {
     struct FCandidate { int32 Cell; float Density; uint8 Plant; };
     TArray<FCandidate> Regions[2][BiomeCount];
     GroundCoverCells.Init(Bare, CoverColumns * CoverRows);
+    ExtendedGroundBiomes.Reset();
+    GroundBiomes.SetNum(CoverColumns * CoverRows);
+    for (int32 Cell = 0; Cell < GroundBiomes.Num(); ++Cell) {
+        // An organic 2m transition around complete biome regions, independent
+        // of where individual clumps of vegetation happen to grow.
+        GroundBiomes[Cell] = BiomeBlendAt(CoverCellCenter(Cell));
+    }
     const TArray<FTerraceStone> Rocks = TerraceStones(Pads);
     for (int32 Cell = 0; Cell < GroundCoverCells.Num(); ++Cell) {
         const FVector2f At = CoverCellCenter(Cell);
@@ -308,11 +327,19 @@ void ASiegeGameMode::PrepareGroundCover() {
 FLinearColor ASiegeGameMode::GroundCoverAt(float X, float Y) const {
     const float U = (X - CoverMinX) / CoverCell - .5f;
     const float V = (Y - CoverMinY) / CoverCell - .5f;
-    if (U < -1 || V < -1 || U >= CoverColumns || V >= CoverRows) return CoverTint(Bare);
     const int32 Col = FMath::FloorToInt(U), Row = FMath::FloorToInt(V);
     const auto At = [&](int32 CX, int32 CY) {
-        if (CX < 0 || CY < 0 || CX >= CoverColumns || CY >= CoverRows) return CoverTint(Bare);
-        return CoverTint(GroundCoverCells[CY * CoverColumns + CX]);
+        // Continue the exact same field outside the vegetation grid. A zero
+        // mask here would expose a rectangular seam at maximum camera zoom.
+        if (CX < 0 || CY < 0 || CX >= CoverColumns || CY >= CoverRows) {
+            const FIntPoint Key(CX, CY);
+            if (const FLinearColor* Existing = ExtendedGroundBiomes.Find(Key)) return *Existing;
+            const FLinearColor Blend = BiomeBlendAt(FVector2f(CoverMinX + (CX + .5f) * CoverCell,
+                                                             CoverMinY + (CY + .5f) * CoverCell));
+            ExtendedGroundBiomes.Add(Key, Blend);
+            return Blend;
+        }
+        return GroundBiomes[CY * CoverColumns + CX];
     };
     // Bilinear on the CPU, then baked into the terrain's existing vertex
     // color stream. There is no mask texture to sample during rendering.

@@ -1,24 +1,24 @@
 {
-  "orcs_source": "F:\\SteamLibrary\\steamapps\\common\\Sir, We Have an Orc Problem\\swhaop.exe",
   "map_reference": "F:\\game3\\maps\\dual_gap_v2.sd7",
   "textures": [
     {
-      "file": "Content/Art/Units/Orcs.png",
-      "source": ".godot/imported/orc_anim_2.png-5df3687f170d34f608d661fb44ca61e6.ctex",
+      "file": "Content/Art/Units/InfantryRun.png",
+      "source": "Original OpenAI ImageGen artwork",
       "size": [
-        192,
-        32
+        384,
+        64
       ],
-      "sha256": "b9d7a96193be1cfd2cdff50fd4963add45a99f7c4c7e4aba5960b72efc3efe77"
+      "frames": 6,
+      "sha256": "ca51665eb3b8ea27a06f8a9f01962bafb39daa4310989db6ad2d9432ec4362ed"
     },
     {
-      "file": "Content/Art/Units/OrcCorpse.png",
-      "source": ".godot/imported/orc_corpse.png-21ab9ed87fb9502e787ee1a7bb322613.ctex",
+      "file": "Content/Art/Units/InfantryDown.png",
+      "source": "Original OpenAI ImageGen artwork",
       "size": [
-        32,
-        32
+        64,
+        64
       ],
-      "sha256": "97d982c669b6d01d1ae6cbfca5001091c09b5081ffcc585dd79dc54b1509e364"
+      "sha256": "ee190d62b8bdfb2931f9a40f3d958e1b745eaa7d311a2ad6312a4887c3d06a18"
     }
   ],
   "revision2": {
@@ -97,14 +97,6 @@
       "Content\\Art\\UI\\TeslaIcon.png": [
         32,
         32
-      ],
-      "Content\\Art\\Units\\OrcCorpse.png": [
-        32,
-        32
-      ],
-      "Content\\Art\\Units\\Orcs.png": [
-        192,
-        64
       ]
     }
   },
@@ -112,7 +104,11 @@
     "geometry": "continuous eroded cliff, embedded low bedrock, no boulder wall, no trees",
     "grass_source": "prepared_grass_far_packed.dds; color BA and normal RG decoded at 2048",
     "road": "desaturated brown soil, two worn tracks",
-    "platforms": "18 chamfered concrete slabs, seams and anchors",
-    "orc_animation": "unarmored orc_anim_2.png, six 32x32 frames, original pixels"
+    "platforms": "18 chamfered concrete slabs, seams and anchors"
+  },
+  "infantry_generation": {
+    "tool": "Built-in ImageGen",
+    "prompt": "Use case: game-asset. Create a production 2D sprite sheet for an original tower-defense game's enemy near-future infantry. True RGBA transparent background for the entire sheet. Very high camera angle, orthographic top-down viewed from behind (80 degrees above ground), front of the soldier is the top of the image. At this angle the helmet top, wide plated shoulders, backpack, and both boots in different steps are clear. The design should remain instantly recognizable when reduced to only 16–22 screen pixels. Human adult in sand-gray ceramic armor over charcoal textile, darker chunky boots, small rust-orange shoulder markings, compact dark sci-fi carbine held low and close to upper body. Strong separation in values between helmet/shoulders, limbs, and held prop. Low-noise painted/rendered 3D shading with crisp detailed contours and a light from upper left. Ground shadow excluded. Realistic proportions, no chibi, no exaggerated pauldrons, no faces, no green camouflage, no muzzle flashes. Use an exact equal 4-column by 2-row grid on a landscape 2:1 canvas, each sprite separately centered and fully contained within its cell with huge transparent gutters, equal fixed size. No visible grid, baseline marks, explanations, numbers, labels, text, logos, UI, floor or scenery. The first 6 cells in normal reading order depict the EXACT SAME running soldier facing straight up, identical palette, torso rotation, proportions, and scale, only limb motion changing between successive frames at equal intervals of a full run cycle: left foot forward, left foot planted/right foot lifting, left foot pushing off/right knee passing, right foot forward, right foot planted/left foot lifting, right foot pushing off/left knee passing. The seventh cell shows the same soldier defeated lying flat on the ground, seen from above, muted color, readable helmet and limbs, gently angled pose, no gore. Leave the eighth cell entirely transparent. Visually prioritize clarity at gameplay size, especially bright helmet and shoulder plates against grassy background. This is a clean original individual sprite atlas with repeatable poses.",
+    "atlas_preparation": "Aligned six 64x64 frames and preserved the original alpha edges. Three poses are mirrored below the waist for the opposite stride."
   }
 }

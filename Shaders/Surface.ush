@@ -1,0 +1,178 @@
+#ifndef VS_SURFACE
+#define VS_SURFACE
+// Every surface has its own full 2048px maps. No atlas cells on the terrain.
+struct VSCoverProjection {
+ float2 primary;
+ float2 rotated;
+ float blend;
+};
+
+struct VSSurface {
+ float hash(float2 p) { uint2 q=(uint2)(int2)floor(p);uint h=q.x*1597334677u^q.y*3812015801u;h^=h>>16;h*=2246822519u;h^=h>>13;return(h&16777215u)/16777215.0; }
+ float noise(float2 p) { float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y); }
+ float roadCenter(float x) {
+  return sin(x*.0017)*88+sin(x*.004+1)*30;
+ }
+ float road(float3 W) {
+  // A wide shoulder, with organic boundaries at three scales. Noise moves
+  // the transition; it never cuts a hard noisy outline into the grass.
+  float edge=(noise(W.xy/113)-.5)*38+(noise(W.xy/29+13)-.5)*14;
+  float d=abs(W.y-roadCenter(W.x))+edge;
+  return (1-smoothstep(68,223,d))*(1-smoothstep(30,100,W.z));
+ }
+ float2 cliffSection(float3 W) {
+  float side=W.y>0?1:-1;
+  float edge=420+noise(float2(W.x/630,side*19))*288+noise(float2(W.x/157,side*37))*46;
+  float width=335+noise(float2(W.x/510,side*67))*175;
+  return float2(abs(W.y)-edge,width);
+ }
+ float rock(float3 W,float3 N,float only,float2 section) {
+  float slope=1-saturate(N.z);
+  float grain=(noise(W.xy/73+W.z/137)-.5)*.075;
+  float stone=smoothstep(.12,.40,slope+grain);
+  float d=section.x+(noise(W.xy/87)-.5)*24;
+  float face=smoothstep(15,105,d)*(1-smoothstep(section.y*.80,section.y+45,d));
+  // The actual terrace face stays rock even where erosion leaves a ledge.
+  stone=max(stone,face*smoothstep(.018,.11,slope)*.98);
+  return max(only,stone);
+ }
+ float3 biomes(float3 W,float3 Cover) {
+  // Vertex colors preserve the original layout of grass and sand.
+  float3 b=max(Cover,0);
+  if(dot(b,1)<.01) {
+   float n=noise(W.xy/620+float2(noise(W.xy/183),noise(W.yx/217))*0.7);
+   b=float3(1-smoothstep(.29,.45,n),smoothstep(.29,.45,n)*(1-smoothstep(.57,.73,n)),smoothstep(.57,.73,n));
+  }
+  float edge=(noise(W.xy/55)-.5)*.14;
+  b=smoothstep(0,.98,saturate(b+edge));
+  return b/max(.001,b.x+b.y+b.z);
+ }
+ VSCoverProjection coverProjection(float2 position) {
+  // Curved coordinates and a second orientation disrupt the periodic squares
+  // in the meadow scans. Color and relief follow the same projection.
+  VSCoverProjection p;
+  float2 offset=float2(noise(position/193+17),noise(position.yx/237+63))-.5;
+  p.primary=position+offset*112;
+  p.rotated=float2(dot(position,float2(.8572,.5150)),dot(position,float2(-.5150,.8572)))*1.31-offset*138+float2(618,-247);
+  p.blend=lerp(.20,.80,smoothstep(.19,.81,noise(position/372+24)));
+  return p;
+ }
+ float3 coverSample(Texture2D T,SamplerState S,VSCoverProjection P,float period) {
+  float3 a=Texture2DSampleBias(T,S,P.primary/period,-.25).rgb;
+  float3 b=Texture2DSampleBias(T,S,P.rotated/period,-.25).rgb;
+  return lerp(a,b,P.blend);
+ }
+ float3 grassPalette(float3 scan,float3 sourceMean,float3 meadowPalette) {
+  return meadowPalette*lerp(1,scan/sourceMean,.83);
+ }
+ float2 coverGradient(Texture2D T,SamplerState S,VSCoverProjection P,float period) {
+  float3 a=Texture2DSampleBias(T,S,P.primary/period,-.25).xyz*2-1;
+  float3 b=Texture2DSampleBias(T,S,P.rotated/period,-.25).xyz*2-1;
+  b.xy=float2(dot(b.xy,float2(.8572,-.5150)),dot(b.xy,float2(.5150,.8572)));
+  float3 t=lerp(a,b,P.blend);
+  return t.xy/max(.55,t.z);
+ }
+ float3 bumpField(float2 position,float period,float rise,float footprint) {
+  // XY holds the world-space slope, Z the centered height for grass shading.
+  float2 p=position/period;
+  float2 i=floor(p),f=frac(p);
+  float a=hash(i),b=hash(i+float2(1,0)),c=hash(i+float2(0,1)),d=hash(i+1);
+  float2 t=f*f*(3-2*f);
+  float height=lerp(lerp(a,b,t.x),lerp(c,d,t.x),t.y)-.5;
+  float2 gradient=float2(lerp(b-a,d-c,t.y),lerp(c-a,d-b,t.x))*6*f*(1-f)*rise/period;
+  float resolved=1-smoothstep(period*.22,period*.80,footprint);
+  return float3(gradient,height)*resolved;
+ }
+ float3 turfRelief(float2 position,float footprint) {
+  float2 warped=position+12*(float2(noise(position/79+5),noise(position/61+31))-.5);
+  float3 clumps=bumpField(warped+136,27,2.9,footprint);
+  float3 blades=bumpField(warped.yx+81,11,1.8,footprint);
+  return clumps+blades.yxz*.77;
+ }
+ float2 uv(float3 W,float scale) { return W.xy/scale; }
+ float3 projection(float3 N) { float3 p=pow(abs(N),6);return p/max(.0001,p.x+p.y+p.z); }
+ float3 tricolor(Texture2D T,SamplerState S,float3 W,float3 N,float scale) {
+  float3 p=projection(N);
+  return Texture2DSampleBias(T,S,W.yz/scale,-.35).rgb*p.x
+       + Texture2DSampleBias(T,S,W.xz/scale,-.35).rgb*p.y
+       + Texture2DSampleBias(T,S,W.xy/scale,-.35).rgb*p.z;
+ }
+ float3 flatNormal(Texture2D T,SamplerState S,float2 UV,float3 N) {
+  float3 t=Texture2DSampleBias(T,S,UV,-.25).xyz*2-1;
+  return normalize(float3(N.xy+t.xy,N.z*max(.35,t.z)));
+ }
+ float3 triNormal(Texture2D T,SamplerState S,float3 W,float3 N,float scale) {
+  float3 p=projection(N);
+  float3 a=Texture2DSampleBias(T,S,W.yz/scale,-.35).xyz*2-1;
+  float3 b=Texture2DSampleBias(T,S,W.xz/scale,-.35).xyz*2-1;
+  float3 c=Texture2DSampleBias(T,S,W.xy/scale,-.35).xyz*2-1;
+  float3 nx=float3(N.x*a.z,N.y+a.x,N.z+a.y);
+  float3 ny=float3(N.x+b.x,N.y*b.z,N.z+b.y);
+  float3 nz=float3(N.x+c.x,N.y+c.y,N.z*c.z);
+  return normalize(nx*p.x+ny*p.y+nz*p.z);
+ }
+ float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover) {
+  N=normalize(N);float3 b=biomes(W,Cover);float path=road(W);
+  float2 section=cliffSection(W);
+  float stone=rock(W,N,Only,section);
+  VSCoverProjection p=coverProjection(W.xy);
+  float3 g=grassPalette(coverSample(Grass,S,p,245),float3(.158,.119,.049),float3(.113,.136,.043));
+  float3 l=grassPalette(coverSample(Leafy,S,p,220),float3(.318,.233,.104),float3(.113,.140,.049));
+  float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
+  float turfTone=lerp(.88,1.12,noise(W.xy/246+93))*clamp(.99+turfRelief(W.xy,footprint).z*.16,.89,1.09);
+  // The restored sand keeps its own scan, projection and weight.
+  float3 d=Texture2DSampleBias(Dry,S,uv(W,265),-.25).rgb*float3(.88,.87,.74);
+  float3 ground=(g*b.x+l*b.z)*turfTone+d*b.y;
+  float3 soil=Texture2DSampleBias(Dirt,S,uv(W,320),-.25).rgb;
+  float rut=1-smoothstep(8,24,abs(abs(W.y-roadCenter(W.x))-53));
+  soil*=lerp(1.05,.88,rut);
+  // Keep both large fractures and a smaller fracture scale readable.
+  float3 r=tricolor(Rock,S,W,N,560);
+  float3 detail=tricolor(Rock,S,W+float3(71,193,37),N,145);
+  r*=clamp(.82+dot(detail,float3(.2126,.7152,.0722))*.9,.78,1.26);
+  float macro=.94+noise(W.xy/790)*.12;
+  return float4(lerp(lerp(ground*macro,soil,path),r,stone),1);
+ }
+ float3 normal(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover) {
+  N=normalize(N);float3 b=biomes(W,Cover);float path=road(W);
+  float2 section=cliffSection(W);
+  float2 position=W.xy;
+  float footprint=max(length(ddx(position)),length(ddy(position)));
+  VSCoverProjection p=coverProjection(position);
+  float2 g=coverGradient(Grass,S,p,245);
+  float2 l=coverGradient(Leafy,S,p,220);
+  float grassWeight=b.x+b.z;
+  float2 nearGradient=(g*b.x+l*b.z)/max(.001,grassWeight);
+  // Retain broader photo relief in the distance as fine blades become smaller
+  // than a pixel. Both scales use fixed world coordinates while the camera moves.
+  float2 broadGradient=coverGradient(Grass,S,p,565);
+  float scaleBlend=lerp(.22,.68,smoothstep(1.8,7.0,footprint));
+  float2 turf=lerp(nearGradient,broadGradient,scaleBlend)*1.65-turfRelief(position,footprint).xy;
+  turf*=rsqrt(1+dot(turf,turf));
+  float3 turfNormal=normalize(N+float3(turf*N.z,0));
+
+  float gain=lerp(.3,.75,smoothstep(1.8,7.0,footprint));
+  float2 sand=coverGradient(Dry,S,p,490)*gain-bumpField(p.primary+117,20,2,footprint).xy;
+  sand*=rsqrt(1+dot(sand,sand));
+  float3 sandNormal=normalize(flatNormal(Dry,S,uv(W,265),N)+float3(sand*N.z,0));
+  float3 ground=normalize(turfNormal*grassWeight+sandNormal*b.y);
+  float3 soil=flatNormal(Dirt,S,uv(W,320),N);
+  float3 r=triNormal(Rock,S,W,N,560);
+  float3 fine=triNormal(Rock,S,W+float3(71,193,37),N,145);
+  r=normalize(r+(fine-N)*.23);
+  return normalize(lerp(lerp(ground,soil,path),r,rock(W,N,Only,section)));
+ }
+ float2 finish(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover) {
+  N=normalize(N);float3 b=biomes(W,Cover);float path=road(W);
+  float2 section=cliffSection(W);
+  VSCoverProjection p=coverProjection(W.xy);
+  float3 g=coverSample(Grass,S,p,245);
+  float3 l=coverSample(Leafy,S,p,220);
+  float3 d=Texture2DSample(Dry,S,uv(W,265)).rgb;
+  float3 soil=Texture2DSample(Dirt,S,uv(W,320)).rgb;
+  float3 r=tricolor(Rock,S,W,N,560);
+  float3 arm=lerp(lerp(g*b.x+d*b.y+l*b.z,soil,path),r,rock(W,N,Only,section));
+  return float2(clamp(arm.g,.62,.98),lerp(.72,1,arm.r));
+ }
+};
+#endif

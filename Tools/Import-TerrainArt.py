@@ -1,6 +1,6 @@
-"""Read-only import of Dual Gap fields and the unarmored reference orc."""
+"""Import terrain texture fields from local references."""
 from pathlib import Path
-import io,os,json,struct,subprocess,hashlib,shutil
+import os,subprocess,shutil
 import numpy as np
 from PIL import Image
 
@@ -35,23 +35,6 @@ soil=np.asarray(Image.open(out/'Earth.png').convert('RGB'),dtype=np.float32)/255
 gray=soil@np.array([.2126,.7152,.0722]);soil=gray[:,:,None]*np.array([.68,.60,.49])
 Image.fromarray(np.uint8(np.clip(soil,0,1)*255)).save(out/'Soil.png')
 shutil.copyfile('F:/game2d/Content/Art/Environment/MilitaryBase/Textures/BaseConcrete.png',out/'Concrete.png')
-d=Path('F:/SteamLibrary/steamapps/common/Sir, We Have an Orc Problem/swhaop.exe').read_bytes()
-base=len(d)-12-struct.unpack_from('<Q',d,len(d)-12)[0]
-fb,di=struct.unpack_from('<QQ',d,base+24);at=base+di
-count=struct.unpack_from('<I',d,at)[0];at+=4
-for _ in range(count):
- n=struct.unpack_from('<I',d,at)[0];at+=4;name=d[at:at+n].rstrip(b'\0').decode();at+=n
- offset,size=struct.unpack_from('<QQ',d,at);at+=36
- if not name.startswith('.godot/imported/orc_anim_2.png-') or not name.endswith('.ctex'):continue
- raw=d[base+fb+offset:base+fb+offset+size];pos=raw.find(b'RIFF');assert pos>=0
- length=struct.unpack_from('<I',raw,pos+4)[0]+8
- im=Image.open(io.BytesIO(raw[pos:pos+length])).convert('RGBA');assert im.size==(192,32)
- target=root/'Content/Art/Units/Orcs.png';im.save(target)
- meta=root/'Content/Art/Sources.json';doc=json.loads(meta.read_text(encoding='utf-8'))
- doc['textures'][0].update(source=name,size=list(im.size),sha256=hashlib.sha256(target.read_bytes()).hexdigest())
- doc['terrain_revision']={'geometry':'continuous eroded cliff, embedded low bedrock, no boulder wall, no trees','grass_source':'prepared_grass_far_packed.dds; color BA and normal RG decoded at 2048','road':'desaturated brown soil, two worn tracks','platforms':'18 chamfered concrete slabs, seams and anchors','orc_animation':'unarmored orc_anim_2.png, six 32x32 frames, original pixels'}
- meta.write_text(json.dumps(doc,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');break
-else:raise RuntimeError('Reference orc atlas missing')
 for p in (root/'Content/Art').rglob('*.png'):
  im=Image.open(p);assert max(im.size)<=2048,(p,im.size)
-print('Imported original green orcs and 2048px terrain fields; all art within 2048px.')
+print('Imported terrain fields; all art within 2048px.')

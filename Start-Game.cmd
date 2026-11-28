@@ -10,6 +10,8 @@ if not exist "F:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" (
 )
 
 set "TOOLS_ROOT=%~dp0Saved\Tools"
+if defined SIEGE_TASK_ROOT set "TOOLS_ROOT=%SIEGE_TASK_ROOT%\Tools"
+if /I not "%TOOLS_ROOT:~0,3%"=="F:\" goto :failed
 set "TEMP=%TOOLS_ROOT%\Temp"
 set "TMP=%TEMP%"
 set "PSModuleAnalysisCachePath=%TOOLS_ROOT%\ModuleAnalysisCache"
@@ -26,7 +28,7 @@ if not exist "%~dp0Binaries\Win64\UnrealEditor-VerdantSiege.dll" (
     if errorlevel 1 goto :failed
 )
 
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0Tools\Launch-Game.ps1"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0Tools\Launch-Game.ps1" %*
 if errorlevel 1 goto :failed
 exit /b 0
 

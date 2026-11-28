@@ -53,8 +53,8 @@ float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World
     float shade = PackedShade * 3;
     float biome = floor(shade);
     float4 plant = ShadeGroundCover(Leaves, LeafSampler, World, CrownData, frac(shade), Shrub);
-    float3 dry = float3(1.48, 1.13, .69);
-    float3 scrub = float3(.75, .91, .97);
+    float3 dry = float3(1.19, 1.03, .86);
+    float3 scrub = float3(.89, .96, 1.03);
     plant.rgb *= biome < .5 ? float3(1, 1, 1) : biome < 1.5 ? dry : scrub;
     float twig = Shrub * (1 - saturate(CrownData.b));
     plant.rgb = lerp(plant.rgb, float3(.047, .034, .018) * lerp(.57, 1, CrownData.g), twig);

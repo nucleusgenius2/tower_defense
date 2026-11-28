@@ -10,6 +10,70 @@
 			"passed": true
 		},
 		{
+			"name": "placement starts inactive",
+			"passed": true
+		},
+		{
+			"name": "menu selection starts preview without building or charging",
+			"passed": true
+		},
+		{
+			"name": "road shows invalid ghost and rejects construction",
+			"passed": true
+		},
+		{
+			"name": "invalid ghost tracks terrain under cursor within one pixel",
+			"passed": true
+		},
+		{
+			"name": "preview uses translucent tower geometry without shadows",
+			"passed": true
+		},
+		{
+			"name": "cursor outside platform snaps ghost to its exact center",
+			"passed": true
+		},
+		{
+			"name": "preview tint is green on valid platform",
+			"passed": true
+		},
+		{
+			"name": "UI hides preview and cannot place a tower",
+			"passed": true
+		},
+		{
+			"name": "one click constructs snapped tower and charges once",
+			"passed": true
+		},
+		{
+			"name": "occupied platform is red and cannot charge twice",
+			"passed": true
+		},
+		{
+			"name": "all tower types can be placed from their previews",
+			"passed": true
+		},
+		{
+			"name": "insufficient gold makes preview invalid without constructing",
+			"passed": true
+		},
+		{
+			"name": "platform snapping follows camera orbit and zoom",
+			"passed": true
+		},
+		{
+			"name": "cancel removes ghost and disarms construction",
+			"passed": true
+		},
+		{
+			"name": "finished game blocks preview and construction",
+			"passed": true
+		},
+		{
+			"name": "restart clears placement state",
+			"passed": true
+		},
+		{
 			"name": "build all three tower types",
 			"passed": true
 		},
@@ -67,27 +131,27 @@
 		}
 	],
 	"simultaneous_orcs": 8000,
-	"sample_frames": 2304,
+	"sample_frames": 2238,
 	"active_towers": 18,
 	"orc_x_histogram": [
-		831,
-		842,
-		641,
-		934,
-		903,
-		917,
-		869,
-		735,
-		738,
-		590
+		537,
+		342,
+		232,
+		1180,
+		263,
+		570,
+		895,
+		1219,
+		2176,
+		586
 	],
-	"min_orc_x": 51.401668548583984,
-	"max_orc_x": 4669.6181640625,
-	"simulation_time": 18.843084335327148,
-	"mean_frame_ms": 3.9070776933804154,
-	"mean_fps": 255.94576777785983,
-	"p95_frame_ms": 4.4609012603759766,
-	"last_simulation_step_ms": 0.35620108246803284,
+	"min_orc_x": 65.412490844726562,
+	"max_orc_x": 4669.44580078125,
+	"simulation_time": 18.823617935180664,
+	"mean_frame_ms": 4.0232836490661787,
+	"mean_fps": 248.55319366610013,
+	"p95_frame_ms": 4.4120030403137207,
+	"last_simulation_step_ms": 0.35880133509635925,
 	"collision_failures": 0,
 	"cpu": "AMD Ryzen 9 7900X 12-Core Processor            ",
 	"gpu": "NVIDIA GeForce RTX 4080"

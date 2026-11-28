@@ -1,0 +1,107 @@
+[
+  {
+    "License": "CC0",
+    "Channel": "Color",
+    "Asset": "leafy_grass",
+    "Source": "https://polyhaven.com/a/leafy_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_diff_2k.jpg",
+    "MD5": "8014f4dace676a62ed71b3dd76119dae",
+    "ProjectFile": "LeafyColor.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Normal",
+    "Asset": "leafy_grass",
+    "Source": "https://polyhaven.com/a/leafy_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_nor_dx_2k.jpg",
+    "MD5": "82936efe4dd20543414cb55d47a9f53c",
+    "ProjectFile": "LeafyNormal.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "ARM",
+    "Asset": "leafy_grass",
+    "Source": "https://polyhaven.com/a/leafy_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_arm_2k.jpg",
+    "MD5": "64f2eb364e806301df19edc7a67d65bb",
+    "ProjectFile": "LeafyARM.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Height",
+    "Asset": "leafy_grass",
+    "Source": "https://polyhaven.com/a/leafy_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_disp_2k.jpg",
+    "MD5": "9c0a5f6c375be590bda0c28e2c1dfa2a"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Color",
+    "Asset": "withered_grass",
+    "Source": "https://polyhaven.com/a/withered_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
+    "MD5": "503d5c7262c46351e5b0acdcc90dd30b",
+    "ProjectFile": "DryGrassColor.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Normal",
+    "Asset": "withered_grass",
+    "Source": "https://polyhaven.com/a/withered_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_nor_dx_2k.jpg",
+    "MD5": "bafa7de23f1d210bf4a6546a6b84f44c",
+    "ProjectFile": "DryGrassNormal.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "ARM",
+    "Asset": "withered_grass",
+    "Source": "https://polyhaven.com/a/withered_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_arm_2k.jpg",
+    "MD5": "8d649cc74868ffaf11b34970ee2ff058",
+    "ProjectFile": "DryGrassARM.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Height",
+    "Asset": "withered_grass",
+    "Source": "https://polyhaven.com/a/withered_grass",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_disp_2k.jpg",
+    "MD5": "79a099429fb43c8557d223ba4fed887b"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Color",
+    "Asset": "dirt",
+    "Source": "https://polyhaven.com/a/dirt",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_diff_2k.jpg",
+    "MD5": "8e6fb7316bca5840c386cb72a3f16c62",
+    "ProjectFile": "DirtColor.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Normal",
+    "Asset": "dirt",
+    "Source": "https://polyhaven.com/a/dirt",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_nor_dx_2k.jpg",
+    "MD5": "687cd5baab1e037734a391ba575e1e7a",
+    "ProjectFile": "DirtNormal.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "ARM",
+    "Asset": "dirt",
+    "Source": "https://polyhaven.com/a/dirt",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_arm_2k.jpg",
+    "MD5": "aef07a549293e1cc0fa4ca2ab0e843cf",
+    "ProjectFile": "DirtARM.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Height",
+    "Asset": "dirt",
+    "Source": "https://polyhaven.com/a/dirt",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_disp_2k.jpg",
+    "MD5": "4e23138b81f4d8e57352bb544fcd49dd"
+  }
+]
