@@ -42,13 +42,14 @@ float4 ShadeGroundCover(Texture2D Leaves, SamplerState LeafSampler, float3 World
 
 float3 GroundCoverWind(float3 World, float Height, float Time)
 {
-    float gust = sin(Time * 1.55 + World.x * .008 + World.y * .012);
-    float bend = gust * Height * Height * 3.1;
-    return float3(bend, bend * .38, 0);
+    float gust = sin(Time * 1.35 + World.x * .0032 + World.y * .0047);
+    float ripple = sin(Time * 2.7 + World.x * .043 - World.y * .027);
+    float bend = (gust * 2.8 + ripple * .55) * Height * Height;
+    return float3(bend, bend * .38, -abs(bend) * .04);
 }
 
 float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World,
-                       float3 CrownData, float PackedShade, float Shrub)
+                       float3 CrownData, float PackedShade, float Shrub, float Tree=0)
 {
     float shade = PackedShade * 3;
     float biome = floor(shade);
@@ -57,7 +58,50 @@ float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World
     float3 scrub = float3(.89, .96, 1.03);
     plant.rgb *= biome < .5 ? float3(1, 1, 1) : biome < 1.5 ? dry : scrub;
     float twig = Shrub * (1 - saturate(CrownData.b));
-    plant.rgb = lerp(plant.rgb, float3(.047, .034, .018) * lerp(.57, 1, CrownData.g), twig);
+    float barkGrain=.84+.16*sin(World.z*.19+sin(World.x*.47)*2.4);
+    float3 bark=float3(.047,.034,.018);
+    if(Tree>.5) bark=float3(.105,.091,.065)*barkGrain;
+    if(Tree>1.5&&Tree<2.5) {
+        float stripe=1-smoothstep(.12,.38,abs(sin(World.z*.39+sin(World.x*.61)*2.1)));
+        bark=lerp(float3(.39,.365,.30),float3(.075,.071,.058),stripe*.84);
+        plant.rgb*=float3(1.08,1.07,.88);
+    }
+    if(Tree>2.5) {bark=float3(.11,.067,.032)*barkGrain;plant.rgb*=float3(.58,.78,.76);}
+    if(Tree<-.5&&Tree>-1.5) plant.rgb*=float3(.80,.93,1.03);
+    if(Tree<-1.5&&Tree>-2.5) plant.rgb*=float3(.82,.93,.78);
+    if(Tree<-2.5&&Tree>-3.5) plant.rgb*=float3(.96,1.02,.85);
+    if(Tree<-3.5&&Tree>-4.5) plant.rgb*=float3(.75,1.02,1.30);
+    if(Tree<-4.5) {
+        float bladeLight=lerp(.68,1.08,CrownData.g);
+        plant.rgb=lerp(float3(.034,.069,.012),float3(.105,.185,.035),smoothstep(.04,.92,CrownData.r))*bladeLight;
+        plant.rgb*=lerp(.94,1.06,frac(shade));
+    }
+    plant.rgb = lerp(plant.rgb, bark * lerp(.57, 1, CrownData.g), twig);
+    // Vertex tags distinguish pale clover flowers and warm seed heads from
+    // green leaves. These details belong to plant meshes, never the terrain.
+    float flower=1-smoothstep(.035,.075,abs(CrownData.b-.60));
+    float seed=1-smoothstep(.035,.075,abs(CrownData.b-.36));
+    float goldenFlower=1-smoothstep(.025,.055,abs(CrownData.b-.45));
+    float pinkFlower=1-smoothstep(.025,.055,abs(CrownData.b-.79));
+    plant.rgb=lerp(plant.rgb,float3(.60,.57,.39)*lerp(.7,1,CrownData.g),flower);
+    plant.rgb=lerp(plant.rgb,float3(.22,.20,.081)*lerp(.7,1,CrownData.g),seed);
+    plant.rgb=lerp(plant.rgb,float3(.64,.39,.045)*lerp(.7,1,CrownData.g),goldenFlower);
+    plant.rgb=lerp(plant.rgb,float3(.43,.19,.48)*lerp(.75,1,CrownData.g),pinkFlower);
     return plant;
+}
+
+float4 ShadeMeadowStone(Texture2D Stone,SamplerState S,float3 W,float3 N)
+{
+    N=normalize(N);
+    float3 weights=pow(abs(N),4);weights/=max(.001,dot(weights,1));
+    float3 scan=Texture2DSample(Stone,S,W.yz/110).rgb*weights.x
+        +Texture2DSample(Stone,S,W.xz/110).rgb*weights.y
+        +Texture2DSample(Stone,S,W.xy/110).rgb*weights.z;
+    float grain=dot(scan,float3(.2126,.7152,.0722));
+    float3 mineral=float3(.19,.207,.187)*clamp(grain*4.7,.57,1.52);
+    float patch=sin(W.x*.071+sin(W.y*.061)*1.7)*sin(W.y*.049+W.z*.037);
+    float moss=smoothstep(.27,.70,N.z)*smoothstep(-.22,.54,patch)*.74;
+    float3 green=float3(.060,.090,.024)*clamp(grain*5.1,.6,1.5);
+    return float4(lerp(mineral,green,moss),1);
 }
 #endif

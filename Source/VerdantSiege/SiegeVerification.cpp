@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
+#include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
@@ -35,6 +36,16 @@ void ASiegeGameMode::Verify() {
     FString OutputDir=FPaths::ProjectDir()/TEXT(".task/verification");
     bool CustomOutput=FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),OutputDir);
     if(Stage==0) {
+        int32 SandPlants=0,BlockedPlants=0,LowlandPlants=0,Trees=0,RockVariants=0;
+        CheckVegetation(SandPlants,BlockedPlants,LowlandPlants,Trees,RockVariants);
+        Check(TEXT("all plant mesh vertices stay off sand"),SandPlants==0);
+        Check(TEXT("foliage leaves the road and foundations clear"),BlockedPlants==0);
+        Check(TEXT("no vegetation below the mountain foot in the mob valley"),LowlandPlants==0);
+        Check(TEXT("dense cover occupies 60 percent of eligible green cells"),EligibleCoverCells>0&&FMath::Abs(DenseCoverCells/float(EligibleCoverCells)-.60f)<.005f);
+        Check(TEXT("spaced meadow trees are present"),Trees>=3);
+        Check(TEXT("six distinct meadow rock meshes are present"),RockVariants==6);
+        UE_LOG(LogTemp,Display,TEXT("Vegetation audit: %d sand overlaps, %d blocked overlaps, %d lowland overlaps, %d trees, %d rock variants, %d/%d dense cells."),
+            SandPlants,BlockedPlants,LowlandPlants,Trees,RockVariants,DenseCoverCells,EligibleCoverCells);
         bool FullResolution=true;
         for(const TCHAR* Surface:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dry"),TEXT("Dirt"),TEXT("Rock")}) {
             for(const TCHAR* Channel:{TEXT(""),TEXT("Normal"),TEXT("ARM")}) {
@@ -43,14 +54,28 @@ void ASiegeGameMode::Verify() {
             }
         }
         Check(TEXT("all five terrain surfaces use full resident 2048px PBR maps"),FullResolution);
+        bool CanopyMaps=true;
+        for(const TCHAR* Name:{TEXT("CanopyLeaves"),TEXT("CanopyHeights")}) {
+            const auto* Map=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(Name));
+            CanopyMaps&=Map&&Map->GetSizeX()==2048&&Map->GetSizeY()==2048&&Map->NeverStream&&!Map->SRGB;
+        }
+        Check(TEXT("low grass shader uses resident linear 2048px blade and relief maps"),CanopyMaps);
+        bool RaisedGrass=false;
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Volumes(this);
+        for(const auto* Batch:Volumes) {
+            if(!Batch->ComponentHasTag(TEXT("LowGrassVolume"))||!Batch->GetStaticMesh()) continue;
+            RaisedGrass|=Batch->GetInstanceCount()>100&&Batch->GetStaticMesh()->GetBounds().BoxExtent.Z>=3.4f
+                &&Batch->GetCollisionEnabled()==ECollisionEnabled::NoCollision&&GrassVolumeMaterial->GetBlendMode()==BLEND_Masked;
+        }
+        Check(TEXT("low grass has a real raised masked layer with collision disabled"),RaisedGrass);
+        Check(TEXT("low grass shader area reduced by 20 percent"),ShaderCoverBefore>0&&FMath::Abs(ShaderCoverAfter/float(ShaderCoverBefore)-.8f)<.001f);
         Check(TEXT("native resolution and temporal AA with motion blur and depth of field disabled"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==2&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality"))->GetInt()==0&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.DepthOfFieldQuality"))->GetInt()==0);
         if(FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))) {
-            Reset();Gold=1500;Wave=3;const int32 DemoPads[]={1,3,5,10,12,14};for(int32 I=0;I<6;++I)Build(DemoPads[I],I%3);
-            SpawnHorde(140,true);NoticeTime=0;Stage=4;Start=Now;return;
+            Reset();Paused=true;NoticeTime=0;Stage=4;Start=Now;return;
         }
         Reset();Gold=5000;
         int32 Disconnected=0;
@@ -191,7 +216,32 @@ void ASiegeGameMode::Verify() {
         Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=19;Start=Now;return;
     }
     if(Stage==19&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SlopeLowAngle.png"),true,false);Stage=20;Start=Now;return;}
-    if(Stage==20&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
+    if(Stage==20&&Now-Start>.8) {
+        const FVector Focus(2450,1550,Height(2450,1550)),Eye=Focus+FVector(430,1080,1440);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=21;Start=Now;return;
+    }
+    if(Stage==21&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("MeadowDetail.png"),true,false);Stage=22;Start=Now;return;}
+    if(Stage==22&&Now-Start>.8) {
+        const FVector Focus(3600,-1340,Height(3600,-1340)),Eye=Focus+FVector(-350,-1080,1440);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=23;Start=Now;return;
+    }
+    if(Stage==23&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandBoundary.png"),true,false);Stage=24;Start=Now;return;}
+    if(Stage==24&&Now-Start>.8) {
+        const FVector Focus=DenseStandReviewFocus,Eye=Focus+FVector(380,820,760);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=25;Start=Now;return;
+    }
+    if(Stage==25&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("RealVegetation.png"),true,false);Stage=26;Start=Now;return;}
+    if(Stage==26&&Now-Start>.8) {
+        const FVector Focus=ShrubCanopyReviewFocus,Eye=Focus+FVector(210,610,580);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=27;Start=Now;return;
+    }
+    if(Stage==27&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("LowGrassCanopy.png"),true,false);Stage=28;Start=Now;return;}
+    if(Stage==28&&Now-Start>.8) {
+        const FVector Focus=ShrubCanopyReviewFocus,Eye=Focus+FVector(0,0,900);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=29;Start=Now;return;
+    }
+    if(Stage==29&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("GrassVolumeTop.png"),true,false);Stage=30;Start=Now;return;}
+    if(Stage==30&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
     if(Stage==11&&Now-Start>.5){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlacementInvalid.png"),true,false);Stage=12;Start=Now;return;}
     if(Stage==12&&Now-Start>.5) {
         BeginPlacement(2);auto* PC=GetWorld()->GetFirstPlayerController();FVector2D Center;

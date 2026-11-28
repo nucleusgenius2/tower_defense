@@ -1,0 +1,54 @@
+{
+  "revision": "virtual-meadow-fixed-world-scale",
+  "module": "UnrealEditor-VerdantSiege-58338.dll",
+  "shader_compiled_without_errors": true,
+  "terrain_geometry_and_original_texture_files_unchanged": true,
+  "virtual_cover": "grass material parallax, height, micro-normals and occlusion; no cover meshes",
+  "real_grass_stands_preserved": true,
+  "coverage_map_size": [
+    512,
+    512
+  ],
+  "sand_overlaps": 0,
+  "blocked_overlaps": 0,
+  "trees": 15,
+  "rock_variants": 6,
+  "dense_design_cells": 5782,
+  "eligible_design_cells": 9568,
+  "checks": [
+    {
+      "name": "all plant mesh vertices stay off sand",
+      "passed": true
+    },
+    {
+      "name": "foliage leaves the road and foundations clear",
+      "passed": true
+    },
+    {
+      "name": "dense cover occupies 60 percent of eligible green cells",
+      "passed": true
+    },
+    {
+      "name": "spaced meadow trees are present",
+      "passed": true
+    },
+    {
+      "name": "six distinct meadow rock meshes are present",
+      "passed": true
+    },
+    {
+      "name": "all five terrain surfaces use full resident 2048px PBR maps",
+      "passed": true
+    },
+    {
+      "name": "native resolution and temporal AA with motion blur and depth of field disabled",
+      "passed": true
+    }
+  ],
+  "screenshots": [
+    "Overview.png",
+    "MeadowDetail.png",
+    "GameView.png",
+    "SandBoundary.png"
+  ]
+}

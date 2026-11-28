@@ -92,6 +92,7 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SandPebbleMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MeadowRockMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StoneMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrassMaterial;
@@ -100,6 +101,7 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PlacementMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoverGrassMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoverShrubMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GrassVolumeMaterial;
 
     static constexpr int32 NX=192,NY=64;
     static constexpr float Grid=25.f;
@@ -129,6 +131,11 @@ private:
     FIntPoint CameraEdge=FIntPoint::ZeroValue;
     float CameraEdgeTime=0;
     void PrepareGroundCover();
+    bool CanGrowAt(FVector2f Position, float Radius) const;
+    void CreateMeadowTrees(TArray<FVector2f>& Positions);
+    void CreateShaderMeadow();
+    void CreateGrassVolume(TConstArrayView<FColor> Coverage);
+    void CheckVegetation(int32& SandOverlaps, int32& BlockedOverlaps, int32& LowlandOverlaps, int32& Trees, int32& RockVariants) const;
     FLinearColor GroundCoverAt(float X, float Y) const;
     static float SandCoverageAt(float X, float Y, const FLinearColor& Cover);
     void CreateSandPebbles();
@@ -140,6 +147,10 @@ private:
     bool IconsReady=false;
     FSiegePad PlacementGhost;
     TArray<uint8> GroundCoverCells;
+    int32 EligibleCoverCells=0, DenseCoverCells=0;
+    int32 ShaderCoverBefore=0, ShaderCoverAfter=0;
+    FVector DenseStandReviewFocus=FVector(2450,1650,300);
+    FVector ShrubCanopyReviewFocus=FVector(2450,1550,300);
     TArray<float> Samples;
 };
 

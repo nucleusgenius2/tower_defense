@@ -1,0 +1,218 @@
+#ifndef VERDANT_MEADOW_CANOPY
+#define VERDANT_MEADOW_CANOPY
+
+// Dense low vegetation uses virtual height and shading in the grass material.
+// Real grass meshes are retained in separate, spatially coherent stands.
+struct VSMeadowCanopy {
+    float hash(float2 p) {
+        uint2 q=(uint2)(int2)floor(p);
+        uint h=q.x*1597334677u^q.y*3812015801u;
+        h^=h>>16;h*=2246822519u;h^=h>>13;
+        return (h&16777215u)/16777215.0;
+    }
+    float noise(float2 p) {
+        float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);
+        return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),
+                    lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);
+    }
+    float fieldHeight(float2 p,float kind) {
+        float2 a=float2(dot(p,float2(.827,.562)),dot(p,float2(-.562,.827)));
+        float2 b=float2(dot(p,float2(.391,-.920)),dot(p,float2(.920,.391)));
+        // Overlapping, rotated scales avoid a lattice of stamped leaf icons.
+        float coarse=noise(p+float2(71,19));
+        float middle=noise(a*2.17+float2(9,53));
+        float fine=noise(b*4.31+float2(37,11));
+        return coarse*.44+middle*.34+fine*.22;
+    }
+    // Procedural micro-height, plus its slope for lighting the leaf canopy.
+    float4 leaves(float2 p,float kind) {
+        float h=fieldHeight(p,kind);
+        float2 gradient=float2(fieldHeight(p+float2(.16,0),kind)-fieldHeight(p-float2(.16,0),kind),
+            fieldHeight(p+float2(0,.16),kind)-fieldHeight(p-float2(0,.16),kind))/.32;
+        return float4(1,h,gradient);
+    }
+    float kind(float2 world) {
+        return smoothstep(.30,.66,noise(world/310+float2(17.4,63.1)));
+    }
+    float2 coordinates(float3 W,float layer,float kind) {
+        float2 curl=float2(noise(W.xy/83+19),noise(W.yx/97+71))-.5;
+        float2 position=W.xy+curl*5;
+        // A fixed world scale is essential. Dividing absolute coordinates by
+        // a spatially varying biome scale folds UVs into long contour bands.
+        return float2(dot(position,float2(.923,.385)),dot(position,float2(-.385,.923)))/11.7;
+    }
+};
+
+float2 MeadowMaskCoverage(Texture2D Mask,SamplerState S,float3 W) {
+    float2 uv=(W.xy-float2(-2400,-3960))/float2(9600,7920);
+    if(any(uv<0)||any(uv>1)) return 0;
+    return Texture2DSampleLevel(Mask,S,uv,0).rg;
+}
+
+float3 MeadowVirtualPoint(float3 W,float3 Eye,float Density) {
+    VSMeadowCanopy f;
+    float kind=f.kind(W.xy);
+    float depth=lerp(3.5,10,Density);
+    float2 ray=Eye.xy/max(.35,abs(Eye.z))*depth;
+    float2 pos=W.xy+ray;
+    float level=1;
+    [unroll] for(int i=0;i<4;++i) {
+        float h=f.fieldHeight(f.coordinates(float3(pos,W.z),0,kind),kind);
+        if(h>=level) break;
+        pos-=ray*.25;level-=.25;
+    }
+    float height=f.fieldHeight(f.coordinates(float3(pos,W.z),0,kind),kind);
+    return float3(pos,height);
+}
+
+float3 MeadowTerrainColor(Texture2D Scan,SamplerState S,float3 W,float3 Eye,float Density) {
+    VSMeadowCanopy f;
+    float3 hitPos=MeadowVirtualPoint(W,Eye,Density);
+    float kind=f.kind(hitPos.xy);
+    float2 uv=hitPos.xy/185;
+    float3 photo=Texture2DSampleGrad(Scan,S,uv,ddx(uv),ddy(uv)).rgb;
+    float grain=clamp(dot(photo,float3(.28,.59,.13))/.24,.67,1.37);
+    float3 palette=lerp(float3(.112,.144,.043),float3(.141,.160,.057),kind);
+    float shade=lerp(.70,1.19,smoothstep(.24,.75,hitPos.z));
+    float2 p=f.coordinates(hitPos,0,kind);
+    float shadowHeight=f.fieldHeight(p+float2(-.22,-.34),kind);
+    float shadow=clamp(1-(shadowHeight-hitPos.z)*2.2,.68,1);
+    float macro=lerp(.94,1.06,f.noise(W.xy/51+29));
+    float3 color=palette*grain*shade*shadow*macro;
+    float2 flowerUV=frac(hitPos.xy/9)-.5;
+    float flower=(1-smoothstep(.018,.055,dot(flowerUV,flowerUV)))*step(.981,f.hash(floor(hitPos.xy/9)+37));
+    return lerp(color,float3(.46,.43,.27),flower*.65);
+}
+
+float3 MeadowTerrainNormal(float3 W,float3 N,float3 Eye,float Density) {
+    VSMeadowCanopy f;
+    float3 hitPos=MeadowVirtualPoint(W,Eye,Density);
+    float kind=f.kind(hitPos.xy);
+    float2 p=f.coordinates(hitPos,0,kind);
+    float4 leaf=f.leaves(p,kind);
+    float resolved=1-smoothstep(.30,.95,max(length(ddx(p)),length(ddy(p))));
+    float2 slope=float2(dot(leaf.zw,float2(.923,-.385)),dot(leaf.zw,float2(.385,.923)));
+    slope*=resolved*lerp(.38,.78,Density);
+    slope*=rsqrt(1+dot(slope,slope));
+    float3 up=normalize(lerp(normalize(N),float3(0,0,1),.25));
+    return normalize(up+float3(-slope,0));
+}
+
+// Photogrammetric micro-relief replaces the old rounded value-noise mounds.
+// Both orientations have fixed world scales, so variation never folds UVs.
+float MeadowScannedHeight(Texture2D Heights,SamplerState S,float2 W,float kind,float lod) {
+    float2 a=W/155;
+    float2 b=float2(dot(W,float2(.857,.515)),dot(W,float2(-.515,.857)))/197+float2(.37,.63);
+    float2 first=Texture2DSampleLevel(Heights,S,a,lod).rg;
+    float2 second=Texture2DSampleLevel(Heights,S,b,lod).rg;
+    float2 scan=lerp(first,second,.34);
+    return lerp(scan.r,scan.g,lerp(.36,.84,kind));
+}
+
+float3 MeadowScannedPoint(Texture2D Heights,SamplerState S,float3 W,float3 Eye,float Density,float lod) {
+    VSMeadowCanopy f;
+    float kind=f.kind(W.xy);
+    float depth=lerp(1.7,5.5,Density);
+    float2 ray=Eye.xy/max(.38,abs(Eye.z))*depth;
+    float2 pos=W.xy+ray;
+    float level=1;
+    [unroll] for(int i=0;i<5;++i) {
+        float h=MeadowScannedHeight(Heights,S,pos,kind,lod);
+        if(h>=level) break;
+        pos-=ray*.20;level-=.20;
+    }
+    return float3(pos,MeadowScannedHeight(Heights,S,pos,kind,lod));
+}
+
+float3 MeadowScannedColor(Texture2D Scan,SamplerState S,Texture2D Heights,SamplerState HS,
+                          float3 W,float3 Eye,float Density) {
+    VSMeadowCanopy f;
+    float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
+    float lod=max(0,log2(max(.001,footprint)*512/155));
+    float3 hit=MeadowScannedPoint(Heights,HS,W,Eye,Density,lod);
+    float kind=f.kind(W.xy);
+    float2 uvA=hit.xy/155;
+    float2 uvB=float2(dot(hit.xy,float2(.857,.515)),dot(hit.xy,float2(-.515,.857)))/197+float2(.37,.63);
+    float3 photo=lerp(Texture2DSampleGrad(Scan,S,uvA,ddx(uvA),ddy(uvA)).rgb,
+        Texture2DSampleGrad(Scan,S,uvB,ddx(uvB),ddy(uvB)).rgb,.34);
+    float3 palette=lerp(float3(.105,.145,.037),float3(.138,.169,.050),kind);
+    float3 botanical=clamp(photo/float3(.318,.233,.104),.48,1.65);
+    float light=lerp(.80,1.12,smoothstep(.12,.90,hit.z));
+    float shadeHeight=MeadowScannedHeight(Heights,HS,hit.xy+float2(-2,-3),kind,lod);
+    float occlusion=clamp(1-(shadeHeight-hit.z)*.85,.78,1);
+    return palette*lerp(1,botanical,.82)*light*occlusion;
+}
+
+float3 MeadowScannedNormal(Texture2D Heights,SamplerState HS,float3 W,float3 N,float3 Eye,float Density) {
+    VSMeadowCanopy f;
+    float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
+    float lod=max(0,log2(max(.001,footprint)*512/155));
+    float3 hit=MeadowScannedPoint(Heights,HS,W,Eye,Density,lod);
+    float kind=f.kind(W.xy),epsilon=max(.85,footprint*.60);
+    float dx=MeadowScannedHeight(Heights,HS,hit.xy+float2(epsilon,0),kind,lod)
+        -MeadowScannedHeight(Heights,HS,hit.xy-float2(epsilon,0),kind,lod);
+    float dy=MeadowScannedHeight(Heights,HS,hit.xy+float2(0,epsilon),kind,lod)
+        -MeadowScannedHeight(Heights,HS,hit.xy-float2(0,epsilon),kind,lod);
+    float2 slope=float2(dx,dy)*lerp(1.7,4.8,Density)/(2*epsilon);
+    slope*=rsqrt(1+dot(slope,slope));
+    return normalize(normalize(N)+float3(-slope,0));
+}
+
+// Virtual short grass: curved, tapering blades, directional blade normals and
+// a shallow height field. The historical function names keep saved materials valid.
+float2 ShrubCanopyRotate(float2 v) {
+    return float2(dot(v,float2(.857,.515)),dot(v,float2(-.515,.857)));
+}
+
+float3 ShrubCanopyTrace(Texture2D Relief,SamplerState S,float3 W,float3 Eye,float Density,float lod) {
+    float depth=8;
+    float2 ray=ShrubCanopyRotate(Eye.xy)/max(.38,abs(Eye.z))*depth/192;
+    float2 uv=ShrubCanopyRotate(W.xy)/192+ray;
+    float level=1;
+    float2 previous=uv;
+    float previousLevel=level;
+    [loop] for(int i=0;i<16;++i) {
+        float h=Texture2DSampleLevel(Relief,S,uv,lod).b;
+        if(h>=level) break;
+        previous=uv;previousLevel=level;
+        uv-=ray/16;level-=1.0/16;
+    }
+    [unroll] for(int j=0;j<3;++j) {
+        float2 middle=(previous+uv)*.5;
+        float middleLevel=(previousLevel+level)*.5;
+        if(Texture2DSampleLevel(Relief,S,middle,lod).b>=middleLevel) {uv=middle;level=middleLevel;}
+        else {previous=middle;previousLevel=middleLevel;}
+    }
+    return float3(uv,Texture2DSampleLevel(Relief,S,uv,lod).b);
+}
+
+float3 ShrubCanopyColor(Texture2D Leaves,SamplerState LS,Texture2D Relief,SamplerState RS,
+                        float3 W,float3 Eye,float Density) {
+    float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
+    float lod=max(0,log2(max(.001,footprint)*2048/192));
+    float3 hit=ShrubCanopyTrace(Relief,RS,W,Eye,Density,lod);
+    float3 leaves=Texture2DSampleLevel(Leaves,LS,hit.xy,lod).rgb;
+    float4 relief=Texture2DSampleLevel(Relief,RS,hit.xy,lod);
+    // Short blades and sparse pale heads carry the detail. Keep the ground tone
+    // even, so low grass does not become a mosaic of rounded shrub patches.
+    return leaves*lerp(.92,1,relief.a);
+}
+
+float3 ShrubCanopyNormal(Texture2D Relief,SamplerState RS,float3 W,float3 N,float3 Eye,float Density) {
+    float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
+    float lod=max(0,log2(max(.001,footprint)*2048/192));
+    float3 hit=ShrubCanopyTrace(Relief,RS,W,Eye,Density,lod);
+    float2 slope=Texture2DSampleLevel(Relief,RS,hit.xy,lod).rg*2-1;
+    slope*=.67*(1-smoothstep(5,14,footprint));
+    float3 localNormal=float3(slope,sqrt(max(.1,1-dot(slope,slope))));
+    float2 worldXY=float2(dot(localNormal.xy,float2(.857,-.515)),dot(localNormal.xy,float2(.515,.857)));
+    return normalize(normalize(N)+float3(worldXY,localNormal.z-1));
+}
+
+float3 LowGrassProjectColor(float3 Ground,float3 Blades,float Height) {
+    float luminance=dot(Blades,float3(.3,.6,.1));
+    float bladeLight=clamp(luminance/.215,.68,1.32);
+    float blossom=smoothstep(.34,.41,luminance)*smoothstep(.65,.88,Height);
+    return Ground*lerp(bladeLight,1.65,blossom);
+}
+#endif
