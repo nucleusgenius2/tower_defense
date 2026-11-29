@@ -217,30 +217,23 @@ void ASiegeGameMode::Verify() {
             &&!SandBedrockControl->SRGB&&SandBedrockControl->NeverStream&&SandBedrockControl->GetPlatformData()->Mips.Num()==12);
         Check(TEXT("concrete footings stay embedded in the ground"),EmbeddedPlatforms==18);
         Check(TEXT("platform bearing surfaces are continuous without bolt holes"),ConcretePlatforms==18&&ClearBearingSurfaces);
-        bool CanopyMaps=true;
-        for(const TCHAR* Name:{TEXT("CanopyLeaves"),TEXT("CanopyHeights")}) {
-            const auto* Map=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(Name));
-            CanopyMaps&=Map&&Map->GetSizeX()==2048&&Map->GetSizeY()==2048&&Map->NeverStream&&!Map->SRGB;
-        }
-        Check(TEXT("low grass shader uses resident linear 2048px blade and relief maps"),CanopyMaps);
         bool RaisedGrass=false;
         TInlineComponentArray<UInstancedStaticMeshComponent*> Volumes(this);
         for(const auto* Batch:Volumes) {
-            if(!Batch->ComponentHasTag(TEXT("LowGrassVolume"))||!Batch->GetStaticMesh()) continue;
-            RaisedGrass|=Batch->GetInstanceCount()>100&&Batch->GetStaticMesh()->GetBounds().BoxExtent.Z>=3.4f
-                &&Batch->GetCollisionEnabled()==ECollisionEnabled::NoCollision&&GrassVolumeMaterial->GetBlendMode()==BLEND_Masked;
+            RaisedGrass|=Batch->ComponentHasTag(TEXT("LowGrassVolume"))&&Batch->GetInstanceCount()>0;
         }
-        Check(TEXT("low grass has a real raised masked layer with collision disabled"),RaisedGrass);
-        Check(TEXT("low grass shader area reduced by 20 percent"),ShaderCoverBefore>0&&FMath::Abs(ShaderCoverAfter/float(ShaderCoverBefore)-.8f)<.001f);
+        Check(TEXT("shader grass volume and its material are disabled"),!RaisedGrass&&!GrassVolumeMaterial);
+        Check(TEXT("real grass expands into part of the former shader area while retaining open ground"),ExpandedRealGrassClumps>100&&OpenFormerShaderCells>100);
         const auto* StonyTexture=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(TEXT("GrassStones")));
         Check(TEXT("painted grass stones use an ordinary resident color texture within 2048px"),StonyTexture&&StonyTexture->SRGB&&StonyTexture->NeverStream&&StonyTexture->GetSizeX()<=2048&&StonyTexture->GetSizeY()<=2048);
         const auto* GrassMask=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(TEXT("CanopyMask")));
         const auto& GrassMaskMip=GrassMask->GetPlatformData()->Mips[0];
         const FColor* MaskPixels=static_cast<const FColor*>(GrassMaskMip.BulkData.LockReadOnly());
-        double PaintedArea=0;int32 PaintedOverlap=0,PaintedLowland=0;
+        double PaintedArea=0;int32 PaintedOverlap=0,PaintedLowland=0,ShaderSamples=0;
         float LowestPaintedGround=MAX_flt;
         for(int32 I=0;I<GrassMaskMip.SizeX*GrassMaskMip.SizeY;++I) {
             PaintedArea+=MaskPixels[I].A/255.0;
+            ShaderSamples+=MaskPixels[I].R>0?1:0;
             if(MaskPixels[I].A>0&&(MaskPixels[I].R>1||MaskPixels[I].B>8)) ++PaintedOverlap;
             if(MaskPixels[I].A>0) {
                 const float WX=-2400+(I%GrassMaskMip.SizeX+.5f)*9600/GrassMaskMip.SizeX;
@@ -250,6 +243,7 @@ void ASiegeGameMode::Verify() {
             }
         }
         GrassMaskMip.BulkData.Unlock();
+        Check(TEXT("shader grass terrain color and normals are disabled everywhere"),ShaderSamples==0);
         Check(TEXT("painted stone texture replaces 20 percent of ordinary highland grass by area"),PlainGrassSamples>0&&FMath::Abs(PaintedArea/PlainGrassSamples-.20)<.001&&FMath::Abs(StonyGrassCoverage-.20f)<.001f);
         Check(TEXT("painted stone texture stays out of the low grass canopy and sand"),PaintedOverlap==0);
         Check(TEXT("painted stone texture stays above the valley and out of the walkable mob route"),PaintedLowland==0&&LowestPaintedGround>150.f);
@@ -567,5 +561,25 @@ void ASiegeGameMode::Verify() {
         Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=65;Start=Now;return;
     }
     if(Stage==65&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("MountainContinuation.png"),true,false);Stage=66;Start=Now;return;}
-    if(Stage==66&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
+    if(Stage==66&&Now-Start>.8) {
+        const FVector Focus=ShrubCanopyReviewFocus,Eye=Focus+FVector(0,0,3600);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=67;Start=Now;return;
+    }
+    if(Stage==67&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("RealMeadowTopPlay.png"),true,false);Stage=68;Start=Now;return;}
+    if(Stage==68&&Now-Start>.8) {
+        const FVector Focus=ShrubCanopyReviewFocus,Eye=Focus+FVector(0,0,9200);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=69;Start=Now;return;
+    }
+    if(Stage==69&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("RealMeadowTopFar.png"),true,false);Stage=70;Start=Now;return;}
+    if(Stage==70&&Now-Start>.8) {
+        const FVector Focus=ShrubCanopyReviewFocus,Eye=Focus+FVector(280,1500,2400);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=71;Start=Now;return;
+    }
+    if(Stage==71&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("RealMeadowExpanded.png"),true,false);Stage=72;Start=Now;return;}
+    if(Stage==72&&Now-Start>.8) {
+        const FVector Focus=WorldAt(2850,2650,12),Eye=Focus+FVector(120,1500,1900);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=73;Start=Now;return;
+    }
+    if(Stage==73&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("LowerForestMountains.png"),true,false);Stage=74;Start=Now;return;}
+    if(Stage==74&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
 }

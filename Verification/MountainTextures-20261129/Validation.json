@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "module": "UnrealEditor-VerdantSiege-6381.dll",
+  "buildSucceeded": true,
+  "reportedChecks": 78,
+  "loggedChecks": 79,
+  "failedChecks": 0,
+  "shaderErrors": 0,
+  "engineExitCode": 0,
+  "surfaceShaderSHA256": "26C01E081FD4D9E05CB59E819B38BBF43786ABAA508E84B408ADF575D875B8A4",
+  "meanFpsWith8000Orcs": 62.28332671711157,
+  "p95FrameMs": 16.647499084472656,
+  "visualReview": [
+    "Lower forest mountain: irregular fractures without repeating diagonal rows",
+    "Upper sandstone mountain: varied scan orientation, scale and mineral tint",
+    "Color, normal and ARM share the same deterministic patch layout"
+  ],
+  "terrainGeometryChanged": false,
+  "newTextures": 0
+}

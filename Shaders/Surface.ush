@@ -146,6 +146,67 @@ struct VSSurface {
   float3 nz=float3(N.x+c.x,N.y+c.y,N.z*c.z);
   return normalize(nx*p.x+ny*p.y+nz*p.z);
  }
+ float3 rockPatch(Texture2D T,SamplerState S,float2 UV,float2 dx,float2 dy,float2 cell,bool normalMap) {
+  // Each triangular neighborhood selects a different part of the scan.
+  // Quarter turns preserve the original fractures instead of stretching them.
+  float turn=floor(hash(cell+float2(17,53))*4);
+  float2 axis=turn<.5?float2(1,0):turn<1.5?float2(0,1):turn<2.5?float2(-1,0):float2(0,-1);
+  float zoom=lerp(.82,1.21,hash(cell+float2(71,29)));
+  float2 offset=float2(hash(cell+float2(113,7)),hash(cell+float2(37,97)))*19;
+  float2 sampleUV=float2(dot(UV,axis),dot(UV,float2(-axis.y,axis.x)))*zoom+offset;
+  float2 sampleDX=float2(dot(dx,axis),dot(dx,float2(-axis.y,axis.x)))*zoom;
+  float2 sampleDY=float2(dot(dy,axis),dot(dy,float2(-axis.y,axis.x)))*zoom;
+  float3 value=Texture2DSampleGrad(T,S,sampleUV,sampleDX,sampleDY).rgb;
+  if(normalMap) {
+   value=value*2-1;
+   // Bring the rotated tangent-space normal back into the projection plane.
+   value.xy=float2(axis.x*value.x-axis.y*value.y,axis.y*value.x+axis.x*value.y);
+  }
+  return value;
+ }
+ float3 rockPlane(Texture2D T,SamplerState S,float2 UV,bool normalMap) {
+  // A shared continuous warp and triangular partition are used by color,
+  // normals and ARM. No square tiles or camera-dependent random offsets.
+  UV+=(float2(noise(UV/1.73+23),noise(UV.yx/2.19+61))-.5)*.16;
+  float2 dx=ddx(UV)*.785,dy=ddy(UV)*.785;
+  float2 grid=float2(UV.x*1.15470054,UV.y+UV.x*.57735027)*.86;
+  float2 cell=floor(grid),f=frac(grid);
+  float2 a,b,c;float3 weights;
+  if(f.x+f.y<1) {
+   a=cell;b=cell+float2(1,0);c=cell+float2(0,1);
+   weights=float3(1-f.x-f.y,f.x,f.y);
+  } else {
+   a=cell+1;b=cell+float2(0,1);c=cell+float2(1,0);
+   weights=float3(f.x+f.y-1,1-f.x,1-f.y);
+  }
+  // Narrow smooth overlaps keep the scanned joints crisp, while removing
+  // seams between independently oriented patches of different sizes.
+  weights*=weights;weights*=weights;weights/=max(.00001,dot(weights,1));
+  return rockPatch(T,S,UV,dx,dy,a,normalMap)*weights.x
+       + rockPatch(T,S,UV,dx,dy,b,normalMap)*weights.y
+       + rockPatch(T,S,UV,dx,dy,c,normalMap)*weights.z;
+ }
+ float3 rockColor(Texture2D T,SamplerState S,float3 W,float3 N,float scale) {
+  float3 p=projection(N);
+  return rockPlane(T,S,W.yz/scale,false)*p.x
+       + rockPlane(T,S,W.xz/scale,false)*p.y
+       + rockPlane(T,S,W.xy/scale,false)*p.z;
+ }
+ float3 rockNormal(Texture2D T,SamplerState S,float3 W,float3 N,float scale) {
+  float3 p=projection(N);
+  float3 a=rockPlane(T,S,W.yz/scale,true);
+  float3 b=rockPlane(T,S,W.xz/scale,true);
+  float3 c=rockPlane(T,S,W.xy/scale,true);
+  float3 nx=float3(N.x*a.z,N.y+a.x,N.z+a.y);
+  float3 ny=float3(N.x+b.x,N.y*b.z,N.z+b.y);
+  float3 nz=float3(N.x+c.x,N.y+c.y,N.z*c.z);
+  return normalize(nx*p.x+ny*p.y+nz*p.z);
+ }
+ float3 mineralTint(float3 W) {
+  float mineral=noise(W.xy/713+W.z/391+float2(19,43));
+  float weather=noise(W.xy/193+float2(73,11));
+  return lerp(float3(.89,.91,.92),float3(1.12,1.055,.96),smoothstep(.18,.82,mineral))*lerp(.95,1.05,weather);
+ }
  float sandBedrock(Texture2D Control,SamplerState S,float3 W,float Only=0) {
   if(Only>.5) return 0;
   float2 p=(W.xy-float2(-2400,-4000))/float2(9600,8000)*2047;
@@ -176,18 +237,18 @@ struct VSSurface {
  float3 forestColor(Texture2D Forest,SamplerState S,float3 W,float3 N,float sand,float3 base) {
   float weight=forestWeight(W,N,sand);
   if(weight<.001)return base;
-  float3 stone=tricolor(Forest,S,W,normalize(N),340);
+  float3 stone=rockColor(Forest,S,W,normalize(N),340)*mineralTint(W);
   return lerp(base,stone,weight);
  }
  float3 forestNormal(Texture2D Forest,SamplerState S,float3 W,float3 N,float sand,float3 base) {
   float weight=forestWeight(W,N,sand);
   if(weight<.001)return base;
-  return normalize(lerp(base,triNormal(Forest,S,W,normalize(N),340),weight));
+  return normalize(lerp(base,rockNormal(Forest,S,W,normalize(N),340),weight));
  }
  float2 forestFinish(Texture2D Forest,SamplerState S,float3 W,float3 N,float sand,float2 base) {
   float weight=forestWeight(W,N,sand);
   if(weight<.001)return base;
-  float3 arm=tricolor(Forest,S,W,normalize(N),340);
+  float3 arm=rockColor(Forest,S,W,normalize(N),340);
   return lerp(base,float2(clamp(arm.g,.65,.98),lerp(.72,1,arm.r)),weight);
  }
  float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float windblown=0,float bedrock=0) {
@@ -221,8 +282,8 @@ struct VSSurface {
   d=lerp(d,driftSand,saturate(windblown)*.86);
   // Exposed rock belongs to the terrain. Sand remains in the lower joints
   // and dusts the same mineral palette used by the surrounding cliff faces.
-  float3 strata=tricolor(Rock,S,W,N,310)*float3(1.06,.99,.88);
-  float3 fracture=tricolor(Rock,S,W+float3(71,193,37),N,112);
+  float3 strata=rockColor(Rock,S,W,N,310)*float3(1.06,.99,.88)*mineralTint(W);
+  float3 fracture=rockColor(Rock,S,W+float3(71,193,37),N,112);
   strata*=clamp(.84+dot(fracture,float3(.2126,.7152,.0722))*.73,.80,1.18);
   float bedding=noise(float2(W.x/190,W.z/7+W.y/210))*.08;
   strata*=.96+bedding;
@@ -231,8 +292,8 @@ struct VSSurface {
   float rut=1-smoothstep(8,24,abs(abs(W.y-roadCenter(W.x))-53));
   soil*=lerp(1.05,.88,rut);
   // Keep both large fractures and a smaller fracture scale readable.
-  float3 r=tricolor(Rock,S,W,N,560);
-  float3 detail=tricolor(Rock,S,W+float3(71,193,37),N,145);
+  float3 r=rockColor(Rock,S,W,N,560)*mineralTint(W);
+  float3 detail=rockColor(Rock,S,W+float3(71,193,37),N,145);
   r*=clamp(.82+dot(detail,float3(.2126,.7152,.0722))*.9,.78,1.26);
   float macro=.94+noise(W.xy/790)*.12;
   return float4(lerp(lerp(ground*macro,soil,path),r,stone),1);
@@ -264,13 +325,13 @@ struct VSSurface {
   float fineRelief=1-.48*smoothstep(.025,.18,length(duneGradient));
   float3 grains=flatNormal(Dry,S,uv(W,265),N);
   float3 sandNormal=normalize(lerp(N,grains,fineRelief)+float3((sand*fineRelief-duneGradient)*N.z,0));
-  float3 strata=triNormal(Rock,S,W,N,310);
-  strata=normalize(strata+(triNormal(Rock,S,W+float3(71,193,37),N,112)-N)*.22);
+  float3 strata=rockNormal(Rock,S,W,N,310);
+  strata=normalize(strata+(rockNormal(Rock,S,W+float3(71,193,37),N,112)-N)*.22);
   sandNormal=normalize(lerp(sandNormal,strata,saturate(bedrock)*.92));
   float3 ground=normalize(turfNormal*grassWeight+sandNormal*b.y);
   float3 soil=flatNormal(Dirt,S,uv(W,320),N);
-  float3 r=triNormal(Rock,S,W,N,560);
-  float3 fine=triNormal(Rock,S,W+float3(71,193,37),N,145);
+  float3 r=rockNormal(Rock,S,W,N,560);
+  float3 fine=rockNormal(Rock,S,W+float3(71,193,37),N,145);
   r=normalize(r+(fine-N)*.23);
   return normalize(lerp(lerp(ground,soil,path),r,rock(W,N,Only,section)));
  }
@@ -283,9 +344,9 @@ struct VSSurface {
   float3 g=coverSample(Grass,S,p,245);
   float3 l=coverSample(Leafy,S,p,220);
   float3 d=Texture2DSample(Dry,S,uv(W,265)).rgb;
-  d=lerp(d,tricolor(Rock,S,W,N,310),saturate(bedrock)*.9);
+  d=lerp(d,rockColor(Rock,S,W,N,310),saturate(bedrock)*.9);
   float3 soil=Texture2DSample(Dirt,S,uv(W,320)).rgb;
-  float3 r=tricolor(Rock,S,W,N,560);
+  float3 r=rockColor(Rock,S,W,N,560);
   float3 arm=lerp(lerp(g*b.x+d*b.y+l*b.z,soil,path),r,rock(W,N,Only,section));
   return float2(clamp(arm.g,.62,.98),lerp(.72,1,arm.r));
  }

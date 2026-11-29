@@ -1,0 +1,181 @@
+{
+  "passed": true,
+  "scene_checks": [
+    {
+      "name": "mouse drag keeps the grabbed terrain point under the cursor at every zoom orbit tilt and frame rate",
+      "passed": true
+    },
+    {
+      "name": "camera stops on mouse release with no residual movement",
+      "passed": true
+    },
+    {
+      "name": "all four mouse edges move the camera on the first frame without capture",
+      "passed": true
+    },
+    {
+      "name": "leaving the mouse edge stops the camera on the first frame",
+      "passed": true
+    },
+    {
+      "name": "keyboard pan and wheel zoom respond immediately and stop without easing",
+      "passed": true
+    },
+    {
+      "name": "camera pan and zoom retain map bounds",
+      "passed": true
+    },
+    {
+      "name": "all plant mesh vertices stay off sand",
+      "passed": true
+    },
+    {
+      "name": "foliage leaves the road and foundations clear",
+      "passed": true
+    },
+    {
+      "name": "no vegetation below the mountain foot in the mob valley",
+      "passed": true
+    },
+    {
+      "name": "dense cover occupies 60 percent of eligible green cells",
+      "passed": true
+    },
+    {
+      "name": "spaced meadow trees are present",
+      "passed": true
+    },
+    {
+      "name": "six distinct meadow rock meshes are present",
+      "passed": true
+    },
+    {
+      "name": "all six terrain surfaces including mossy forest rock use resident 2048px PBR maps",
+      "passed": true
+    },
+    {
+      "name": "concrete uses full 2K PBR maps with linear normals ARM and complete mips",
+      "passed": true
+    },
+    {
+      "name": "18 concrete platforms keep their approved geometry and original build locations",
+      "passed": true
+    },
+    {
+      "name": "large separate sand boulders remain removed",
+      "passed": true
+    },
+    {
+      "name": "four original small scan shapes are restored on sand with no large stones",
+      "passed": true
+    },
+    {
+      "name": "restored sand pebbles are half buried and leave platforms and navigation clear",
+      "passed": true
+    },
+    {
+      "name": "inlays outside new slopes retain their samples and overlapping inlays are retired",
+      "passed": true
+    },
+    {
+      "name": "Content contains exactly the map assets and required provenance files",
+      "passed": true
+    },
+    {
+      "name": "obsolete loose rock generator and importer are removed from the project",
+      "passed": true
+    },
+    {
+      "name": "larger mountain rock surfaces grow outward while retaining sandy corridors",
+      "passed": true
+    },
+    {
+      "name": "mountain surfaces follow their sand and green biomes and leave platforms and the valley clear",
+      "passed": true
+    },
+    {
+      "name": "both outer slopes stay at least three times lower than the rejected 10m mountains",
+      "passed": true
+    },
+    {
+      "name": "new mountain relief has gentle slopes without vertical blocks",
+      "passed": true
+    },
+    {
+      "name": "restored sand mountain field retains the pre-change coverage slopes and inlay layout",
+      "passed": true
+    },
+    {
+      "name": "forest rock mountains have raised strata on both sides within the approved height and slope limits",
+      "passed": true
+    },
+    {
+      "name": "forest relief only raises green terrain and leaves sand the valley and all platforms unchanged",
+      "passed": true
+    },
+    {
+      "name": "terrain tile boundaries share identical area-weighted normals without a seam",
+      "passed": true
+    },
+    {
+      "name": "sand bedrock control is linear resident 2048px with complete mip levels",
+      "passed": true
+    },
+    {
+      "name": "concrete footings stay embedded in the ground",
+      "passed": true
+    },
+    {
+      "name": "platform bearing surfaces are continuous without bolt holes",
+      "passed": true
+    },
+    {
+      "name": "low grass shader uses resident linear 2048px blade and relief maps",
+      "passed": true
+    },
+    {
+      "name": "low grass has a real raised masked layer with collision disabled",
+      "passed": true
+    },
+    {
+      "name": "low grass shader area reduced by 20 percent",
+      "passed": true
+    },
+    {
+      "name": "painted grass stones use an ordinary resident color texture within 2048px",
+      "passed": true
+    },
+    {
+      "name": "painted stone texture replaces 20 percent of ordinary highland grass by area",
+      "passed": true
+    },
+    {
+      "name": "painted stone texture stays out of the low grass canopy and sand",
+      "passed": true
+    },
+    {
+      "name": "painted stone texture stays above the valley and out of the walkable mob route",
+      "passed": true
+    },
+    {
+      "name": "native resolution and FXAA without temporal history motion blur or depth of field",
+      "passed": true
+    }
+  ],
+  "build": "Succeeded: UnrealEditor-VerdantSiege-6331.dll",
+  "asset_inventory": {
+    "kept_files": 75,
+    "unused_files": 0
+  },
+  "top_view_distances_cm": [
+    900,
+    3600,
+    9200
+  ],
+  "screenshots": [
+    "GrassVolumeTop.png",
+    "ShaderGrassTopPlay.png",
+    "ShaderGrassTopFar.png",
+    "ShaderGrassRaised.png"
+  ]
+}

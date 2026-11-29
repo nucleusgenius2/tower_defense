@@ -68,13 +68,13 @@ float Fields(FVector2f At, float Period, FVector2D Offset) {
 }
 
 bool RealGrassPatchAt(FVector2f At) {
-    return Fields(At,480.f,FVector2D(7.4,25.3))>.13f;
+    return Fields(At,480.f,FVector2D(7.4,25.3))>.015f;
 }
 
 float RealGrassDensityAt(FVector2f At) {
     // Keep the existing stands, but feather their silhouettes from scattered
     // low tufts into a fuller core instead of filling a binary patch mask.
-    return FMath::SmoothStep(.13f,.36f,Fields(At,480.f,FVector2D(7.4,25.3)));
+    return FMath::SmoothStep(.015f,.36f,Fields(At,480.f,FVector2D(7.4,25.3)));
 }
 
 FLinearColor CoverTint(uint8 Cell) {
@@ -226,12 +226,15 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
 void LowGrassVolumeMesh(FMeshDescription& Description,int32 LOD) {
     FPlantGeometry Geometry(Description);
     FRandomStream Random(319071);
-    const int32 Count=LOD==0?40:LOD==1?20:8;
+    const int32 Count=LOD==0?40:LOD==1?24:16;
     for(int32 I=0;I<Count;++I) {
         const float RootAngle=Random.FRandRange(0,2*PI),Radius=FMath::Sqrt(Random.FRand())*17;
         const FVector3f Root(FMath::Cos(RootAngle)*Radius,FMath::Sin(RootAngle)*Radius,.25f);
         const float Angle=Random.FRandRange(0,2*PI),Height=Random.FRandRange(8.f,14.f);
-        const float Reach=Random.FRandRange(8.f,15.f),Width=Random.FRandRange(.65f,1.05f)*(LOD==2?1.25f:1.f);
+        // The distant LOD retains a broad bent tip, so a top view sees the
+        // blade's length instead of only a subpixel upright edge.
+        const float Reach=LOD==2?Random.FRandRange(12.f,21.f):Random.FRandRange(8.f,15.f);
+        const float Width=Random.FRandRange(.65f,1.05f)*(LOD==2?1.65f:1.f);
         const FVector3f Along(FMath::Cos(Angle),FMath::Sin(Angle),0),Across(-Along.Y,Along.X,0);
         const FVector3f Mid=Root+Along*(Reach*.30f)+FVector3f(0,0,Height*.66f);
         const FVector3f Tip=Root+Along*Reach+FVector3f(0,0,Height*Random.FRandRange(.78f,.96f));
@@ -783,6 +786,7 @@ void ASiegeGameMode::CreateVegetation() {
     TArray<FStandAccent> Accents;
     Accents.SetNum(VegetationColumns*VegetationRows);
     int32 StandClumps=0,StandAccents=0;
+    ExpandedRealGrassClumps=0;OpenFormerShaderCells=0;
     int32 DensityCandidates[3]={},DensityClumps[3]={},AccentSpecies[PlantCount]={};
     for(int32 Cell=0;Cell<Accents.Num();++Cell) {
         FRandomStream Species(870113+Cell*733);
@@ -805,6 +809,7 @@ void ASiegeGameMode::CreateVegetation() {
     float BestReview=MAX_flt;
     for(int32 Cell=0;Cell<VegetationColumns*VegetationRows;++Cell) {
         const FVector2f At=VegetationCellCenter(Cell);
+        if(!RealGrassPatchAt(At)&&HighlandFootprint(At,90.f)&&CanGrowAt(At,90.f)) ++OpenFormerShaderCells;
         // Sample at each root: a cell center outside a stand must not cut off
         // the sparse tufts that fall just inside its feathered edge.
         FRandomStream Stands(702319+Cell*397);
@@ -838,6 +843,7 @@ void ASiegeGameMode::CreateVegetation() {
             const float HeightScale=FMath::Lerp(.58f,.98f,Density)*FMath::Lerp(.68f,1.f,AccentSpace);
             Plants[Grass].Emplace(Rotation,WorldAt(Root.X,Root.Y,-1.6f),FVector(Scale,Scale,Scale*HeightScale*Stands.FRandRange(.90f,1.10f)));
             PlantShade[Grass].Add(Shade);++StandClumps;++DensityClumps[Band];Planted=true;
+            if(Fields(Root,480.f,FVector2D(7.4,25.3))<=.13f) ++ExpandedRealGrassClumps;
         }
         const FStandAccent& Accent=Accents[Cell];
         if(Accent.Plant!=Bare) {
@@ -851,6 +857,7 @@ void ASiegeGameMode::CreateVegetation() {
         }
     }
     UE_LOG(LogTemp,Display,TEXT("Real vegetation stands: %d grass clumps, %d spaced accents; sparse edges and fuller cores."),StandClumps,StandAccents);
+    UE_LOG(LogTemp,Display,TEXT("Real meadow expansion: %d tufts in former shader areas, %d eligible cells remain open; shader canopy disabled."),ExpandedRealGrassClumps,OpenFormerShaderCells);
     UE_LOG(LogTemp,Display,TEXT("Real grass density edge/middle/core: %d/%d, %d/%d, %d/%d roots; accents forb/seed/flower/clover: %d/%d/%d/%d."),
         DensityClumps[0],DensityCandidates[0],DensityClumps[1],DensityCandidates[1],DensityClumps[2],DensityCandidates[2],
         AccentSpecies[MeadowForbs],AccentSpecies[SeedGrass],AccentSpecies[Wildflower],AccentSpecies[Clover]);
@@ -876,7 +883,7 @@ void ASiegeGameMode::CreateVegetation() {
     }
     UE_LOG(LogTemp,Display,TEXT("Meadow structure: %d separated shrubs, %d spaced trees; the 60 percent field contains grass only."),ShrubPositions.Num(),TreePositions.Num());
 
-    CreateShaderMeadow();
+    CreateMeadowCoverage();
 
     for (uint8 Plant = ShortGrass; Plant < PlantCount; ++Plant) {
         if(Plant==ShaderMeadow) continue;
@@ -966,7 +973,7 @@ void ASiegeGameMode::CreateVegetation() {
     GroundCoverCells.Reset();
 }
 
-void ASiegeGameMode::CreateShaderMeadow() {
+void ASiegeGameMode::CreateMeadowCoverage() {
     constexpr int32 Size=512;
     auto* Mask=UTexture2D::CreateTransient(Size,Size,PF_B8G8R8A8);
     check(Mask);Resources.Add(Mask);
@@ -974,8 +981,6 @@ void ASiegeGameMode::CreateShaderMeadow() {
     Mask->AddressX=Mask->AddressY=TA_Clamp;
     auto* Pixels=static_cast<FColor*>(Mask->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
     TArray<FColor> GroundColors;GroundColors.SetNumUninitialized(Size*Size);
-    TArray<float> ClearingScores;ClearingScores.SetNumUninitialized(Size*Size);
-    int32 Covered=0;
     float BestReview=MAX_flt;
     for(int32 Y=0;Y<Size;++Y) for(int32 X=0;X<Size;++X) {
         const float WX=VegetationMinX+(X+.5f)*VegetationColumns*CoverCell/Size;
@@ -983,48 +988,15 @@ void ASiegeGameMode::CreateShaderMeadow() {
         const FVector2f At(WX,WY);
         const FLinearColor GroundColor=GroundCoverAt(WX,WY);
         GroundColors[Y*Size+X]=GroundColor.ToFColor(false);
-        float Coverage=1-FMath::SmoothStep(.04f,.13f,Fields(At,480.f,FVector2D(7.4,25.3)));
-        if(Coverage>0&&(!HighlandFootprint(At,120.f)||!CanGrowAt(At,20.f))) Coverage=0;
-        const int32 CX=FMath::Clamp(FMath::FloorToInt((WX-VegetationMinX)/CoverCell),0,VegetationColumns-1);
-        const int32 CY=FMath::Clamp(FMath::FloorToInt((WY-VegetationMinY)/CoverCell),0,VegetationRows-1);
-        const float Density=(GroundCoverCells[CY*VegetationColumns+CX]&PlantMask)==ShaderMeadow?1.f:.22f;
-        Pixels[Y*Size+X]=FColor(FMath::RoundToInt(Coverage*255),FMath::RoundToInt(Density*255),
-            FMath::RoundToInt(GroundColor.A*255),0);
-        ClearingScores[Y*Size+X]=Fields(At,410.f,FVector2D(63.1,-27.4))
-            +.18f*Fields(At,130.f,FVector2D(-17.6,48.3));
-        Covered+=Pixels[Y*Size+X].R>=128?1:0;
-    }
-    ShaderCoverBefore=Covered;
-    const int32 Target=FMath::RoundToInt(Covered*.8f);
-    float Low=-1,High=1;
-    constexpr float Feather=.025f;
-    // Choose a coherent clearing threshold by area, not by dimming every pixel.
-    // The uncovered pockets use all channels of the original grass material.
-    for(int32 Iteration=0;Iteration<23;++Iteration) {
-        const float Threshold=(Low+High)*.5f;
-        int32 Remaining=0;
-        for(int32 I=0;I<Size*Size;++I) {
-            const float Keep=FMath::SmoothStep(Threshold-Feather,Threshold+Feather,ClearingScores[I]);
-            Remaining+=Pixels[I].R*Keep>=127.5f?1:0;
-        }
-        if(Remaining>Target) Low=Threshold;else High=Threshold;
-    }
-    const float Threshold=(Low+High)*.5f;
-    Covered=0;
-    for(int32 Y=0;Y<Size;++Y) for(int32 X=0;X<Size;++X) {
-        const int32 I=Y*Size+X;
-        const float Keep=FMath::SmoothStep(Threshold-Feather,Threshold+Feather,ClearingScores[I]);
-        Pixels[I].R=FMath::RoundToInt(Pixels[I].R*Keep);
-        Covered+=Pixels[I].R>=128?1:0;
-        const float WX=VegetationMinX+(X+.5f)*VegetationColumns*CoverCell/Size;
-        const float WY=VegetationMinY+(Y+.5f)*VegetationRows*CoverCell/Size;
-        const FVector2f At(WX,WY);
-        if(Pixels[I].R>250&&Pixels[I].G>128&&At.Y>1000&&At.Y<2200&&At.X>1700&&At.X<3300&&CanGrowAt(At,180.f)) {
+        // R is the historical canopy weight. Keep it zero everywhere: only
+        // the ordinary terrain and real plant meshes are rendered now.
+        Pixels[Y*Size+X]=FColor(0,0,FMath::RoundToInt(GroundColor.A*255),0);
+        if(RealGrassDensityAt(At)>.05f&&Fields(At,480.f,FVector2D(7.4,25.3))<=.13f
+            &&At.Y>1000&&At.Y<2200&&At.X>1700&&At.X<3300&&CanGrowAt(At,180.f)) {
             const float Score=FVector2f::DistSquared(At,FVector2f(2450,1550));
             if(Score<BestReview){BestReview=Score;ShrubCanopyReviewFocus=WorldAt(WX,WY,8);}
         }
     }
-    ShaderCoverAfter=Covered;
     // Painted stones belong only to ordinary grass on elevated terraces.
     // Keep a full footprint above the valley rim and preserve the canopy RGB.
     TArray<int32> PlainGrass;
@@ -1064,19 +1036,9 @@ void ASiegeGameMode::CreateShaderMeadow() {
     StonyGrassCoverage=StoneArea/FMath::Max(1,PlainGrassSamples);
     UE_LOG(LogTemp,Display,TEXT("Painted grass stones: %.3f percent of %d ordinary highland grass samples; lowlands, canopy, real grass, sand, roads and foundations excluded."),
         StonyGrassCoverage*100,PlainGrassSamples);
-    TArray<FColor> CoverageData;CoverageData.Append(Pixels,Size*Size);
     Mask->GetPlatformData()->Mips[0].BulkData.Unlock();Mask->UpdateResource();
     GroundMaterial->SetTextureParameterValue(TEXT("CanopyMask"),Mask);
-    GrassVolumeMaterial->SetTextureParameterValue(TEXT("Mask"),Mask);
-    auto* Control=UTexture2D::CreateTransient(Size,Size,PF_B8G8R8A8);Resources.Add(Control);
-    Control->SRGB=false;Control->NeverStream=true;Control->Filter=TF_Bilinear;Control->AddressX=Control->AddressY=TA_Clamp;
-    auto& ControlMip=Control->GetPlatformData()->Mips[0];
-    FMemory::Memcpy(ControlMip.BulkData.Lock(LOCK_READ_WRITE),GroundColors.GetData(),GroundColors.Num()*sizeof(FColor));
-    ControlMip.BulkData.Unlock();Control->UpdateResource();
-    GrassVolumeMaterial->SetTextureParameterValue(TEXT("Control"),Control);
-    CreateGrassVolume(CoverageData);
-    UE_LOG(LogTemp,Display,TEXT("Low grass shader area: %d -> %d samples, %.3f percent retained; clearings use the original grass texture."),
-        ShaderCoverBefore,ShaderCoverAfter,100.f*ShaderCoverAfter/FMath::Max(1,ShaderCoverBefore));
+    UE_LOG(LogTemp,Display,TEXT("Shader meadow disabled: zero canopy mask, no volume mesh or generated canopy maps; ordinary terrain retained."));
 }
 
 void ASiegeGameMode::CreateGrassVolume(TConstArrayView<FColor> Coverage) {
@@ -1114,7 +1076,7 @@ void ASiegeGameMode::CreateGrassVolume(TConstArrayView<FColor> Coverage) {
     Batch->ComponentTags.Add(TEXT("LowGrassVolume"));Batch->SetStaticMesh(Mesh);
     Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);Batch->SetCanEverAffectNavigation(false);
     Batch->SetCastShadow(true);Batch->SetReceivesDecals(false);
-    Batch->SetCullDistances(9000,11500);Batch->SetWorldPositionOffsetDisableDistance(7600);
+    Batch->SetCullDistances(13500,15500);Batch->SetWorldPositionOffsetDisableDistance(13800);
     Batch->bAutoRebuildTreeOnInstanceChanges=false;Batch->RegisterComponent();
     Batch->AddInstances(Instances,false,true,false);Batch->BuildTreeIfOutdated(false,true);Batch->MarkRenderStateDirty();
     UE_LOG(LogTemp,Display,TEXT("Low grass volume: %d terrain-aligned low curved tufts, %d/%d/%d triangles per tuft LOD; terrain unchanged."),

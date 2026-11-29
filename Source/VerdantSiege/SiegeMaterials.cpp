@@ -37,7 +37,7 @@ FLowGrassCanopyMaps BuildLowGrassCanopyMaps() {
     constexpr int32 Size=2048;
     constexpr float WorldSize=192.f,PixelsPerCm=Size/WorldSize,MaxHeight=8.f;
     TArray<float> Heights;Heights.Init(.25f,Size*Size);
-    TArray<FColor> Colors;Colors.Init(FLinearColor(.172f,.174f,.065f).ToFColor(false),Size*Size);
+    TArray<FColor> Colors;Colors.Init(FLinearColor(.083f,.108f,.031f).ToFColor(false),Size*Size);
     TArray<FColor> Relief;Relief.Init(FColor(128,128,0,255),Size*Size);
     FRandomStream Random(938217);
     auto Byte=[](float V){return uint8(FMath::RoundToInt(FMath::Clamp(V,0.f,1.f)*255));};
@@ -69,7 +69,7 @@ FLowGrassCanopyMaps BuildLowGrassCanopyMaps() {
             const float EdgeShade=.80f+.20f*(1-V*V);
             const float Rib=FMath::Exp(-V*12)*.06f;
             const FLinearColor Tint=Blossom?FLinearColor(.45f,.446f,.32f):
-                FMath::Lerp(FLinearColor(.132f,.150f,.049f),FLinearColor(.288f,.270f,.102f),FMath::SmoothStep(.05f,.94f,T));
+                FMath::Lerp(FLinearColor(.080f,.116f,.030f),FLinearColor(.300f,.322f,.104f),FMath::SmoothStep(.05f,.94f,T));
             Colors[At]=(Tint*(Tone*(EdgeShade+Rib))).ToFColor(false);
             // A folded, bending blade has a directional normal, not the round
             // normal of a shrub crown or the vertical wall of a height jump.
@@ -81,7 +81,7 @@ FLowGrassCanopyMaps BuildLowGrassCanopyMaps() {
         }
     };
     // Fine interwoven grass closes the spaces between small fans of blades.
-    for(int32 I=0;I<14000;++I) {
+    for(int32 I=0;I<7500;++I) {
         Blade(FVector2f(Random.FRand()*WorldSize,Random.FRand()*WorldSize),Random.FRand()*2*PI,
             Random.FRandRange(2.5f,6.5f),Random.FRandRange(.16f,.28f),Random.FRandRange(1.1f,3.1f),
             Random.FRandRange(.94f,1.06f));
@@ -90,10 +90,11 @@ FLowGrassCanopyMaps BuildLowGrassCanopyMaps() {
         const FVector2f Center((Col+Random.FRandRange(.10f,.90f))*WorldSize/13,
             (Row+Random.FRandRange(.10f,.90f))*WorldSize/13);
         const float Crown=Random.FRandRange(3.7f,6.8f),Tone=Random.FRandRange(.98f,1.02f);
-        for(int32 I=0;I<140;++I) {
-            const float Angle=Random.FRand()*2*PI;
+        const float Lean=Random.FRand()*2*PI;
+        for(int32 I=0;I<56;++I) {
+            const float Angle=Lean+Random.FRandRange(-1.5f,1.5f);
             const FVector2f Root=Center+FVector2f(Random.FRandRange(-3.8f,3.8f),Random.FRandRange(-3.8f,3.8f));
-            Blade(Root,Angle,Random.FRandRange(5.5f,11.5f),Random.FRandRange(.35f,.65f),
+            Blade(Root,Angle,Random.FRandRange(7.f,16.f),Random.FRandRange(.48f,.90f),
                 Crown*Random.FRandRange(.65f,1.f),Tone*Random.FRandRange(.94f,1.06f));
         }
     }
@@ -149,7 +150,7 @@ FLowGrassCanopyMaps BuildLowGrassCanopyMaps() {
             const float Neighbor=Heights[Index(X-Step*8,Y-Step*11)];
             Obscured+=FMath::Clamp((Neighbor-H-Step*.8f)*.075f,0.f,1.f);
         }
-        const float AO=1-Obscured*.125f;
+        const float AO=1-Obscured*.24f;
         const float MicroHeight=.5f+FMath::Clamp((FineLeaves[At]-Envelope[At])/MaxHeight,-.22f,.22f)*.6f;
         Relief[At]=FColor(Byte(Normal.X*.5f+.5f),Byte(Normal.Y*.5f+.5f),Byte(MicroHeight),Byte(AO));
     }
@@ -463,21 +464,12 @@ void ASiegeGameMode::CreateMaterials() {
             GroundMaterial->SetTextureParameterValue(FName(*(Set.Key+(Color?TEXT(""):Channel))),T);
         }
     }
-    const FLowGrassCanopyMaps CanopyMaps=BuildLowGrassCanopyMaps();
     auto* GrassStones=LoadArt(TEXT("PBR/GrassStonesColor.png"),true,true,TF_Default);Resources.Add(GrassStones);
     GroundMaterial->SetTextureParameterValue(TEXT("GrassStones"),GrassStones);
-    Resources.Add(CanopyMaps.Leaves);Resources.Add(CanopyMaps.Relief);
-    GroundMaterial->SetTextureParameterValue(TEXT("CanopyLeaves"),CanopyMaps.Leaves);
-    GroundMaterial->SetTextureParameterValue(TEXT("CanopyHeights"),CanopyMaps.Relief);
-    GrassVolumeMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_LowGrassVolume_Stable_R8"),13),this);Resources.Add(GrassVolumeMaterial);
-    GrassVolumeMaterial->SetTextureParameterValue(TEXT("Relief"),CanopyMaps.Relief);
     auto MakeTint=[&](FLinearColor Color){auto* M=UMaterialInstanceDynamic::Create(Solid,this);M->SetVectorParameterValue(TEXT("Tint"),Color);Resources.Add(M);return M;};
     auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
     Resources.Add(DuneField);
     GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
-    GrassVolumeMaterial->SetTextureParameterValue(TEXT("Dunes"),DuneField);
-    for(const TCHAR* Surface:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dry"),TEXT("Dirt"),TEXT("Rock")})
-        GrassVolumeMaterial->SetTextureParameterValue(Surface,GroundMaterial->K2_GetTextureParameterValue(Surface));
     RockMaterial=UMaterialInstanceDynamic::Create(Ground,this);RockMaterial->CopyInterpParameters(GroundMaterial);RockMaterial->SetScalarParameterValue(TEXT("RockOnly"),1);Resources.Add(RockMaterial);
     StoneMaterial=MakeTint(FLinearColor(.29f,.32f,.27f));
     MetalMaterial=MakeTint(FLinearColor(.075f,.11f,.13f));BrassMaterial=MakeTint(FLinearColor(.57f,.35f,.105f));BlueMaterial=MakeTint(FLinearColor(.055f,.40f,.54f));

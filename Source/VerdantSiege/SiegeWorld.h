@@ -146,7 +146,7 @@ private:
     void PrepareGroundCover();
     bool CanGrowAt(FVector2f Position, float Radius) const;
     void CreateMeadowTrees(TArray<FVector2f>& Positions);
-    void CreateShaderMeadow();
+    void CreateMeadowCoverage();
     void CreateGrassVolume(TConstArrayView<FColor> Coverage);
     void CheckVegetation(int32& SandOverlaps, int32& BlockedOverlaps, int32& LowlandOverlaps, int32& Trees, int32& RockVariants) const;
     FLinearColor GroundCoverAt(float X, float Y) const;
@@ -170,6 +170,7 @@ private:
     TArray<uint8> GroundCoverCells;
     int32 EligibleCoverCells=0, DenseCoverCells=0;
     int32 ShaderCoverBefore=0, ShaderCoverAfter=0;
+    int32 ExpandedRealGrassClumps=0,OpenFormerShaderCells=0;
     int32 PlainGrassSamples=0;
     float StonyGrassCoverage=0;
     FVector StonyGrassReviewFocus=FVector(2400,1200,300);
