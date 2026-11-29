@@ -1,5 +1,6 @@
 #ifndef VERDANT_MEADOW_CANOPY
 #define VERDANT_MEADOW_CANOPY
+#include "/VerdantSiege/VegetationFiltering.ush"
 
 // Dense low vegetation uses virtual height and shading in the grass material.
 // Real grass meshes are retained in separate, spatially coherent stands.
@@ -52,17 +53,8 @@ float2 MeadowMaskCoverage(Texture2D Mask,SamplerState S,float3 W) {
 float3 MeadowVirtualPoint(float3 W,float3 Eye,float Density) {
     VSMeadowCanopy f;
     float kind=f.kind(W.xy);
-    float depth=lerp(3.5,10,Density);
-    float2 ray=Eye.xy/max(.35,abs(Eye.z))*depth;
-    float2 pos=W.xy+ray;
-    float level=1;
-    [unroll] for(int i=0;i<4;++i) {
-        float h=f.fieldHeight(f.coordinates(float3(pos,W.z),0,kind),kind);
-        if(h>=level) break;
-        pos-=ray*.25;level-=.25;
-    }
-    float height=f.fieldHeight(f.coordinates(float3(pos,W.z),0,kind),kind);
-    return float3(pos,height);
+    float height=f.fieldHeight(f.coordinates(W,0,kind),kind);
+    return float3(W.xy,height);
 }
 
 float3 MeadowTerrainColor(Texture2D Scan,SamplerState S,float3 W,float3 Eye,float Density) {
@@ -112,16 +104,7 @@ float MeadowScannedHeight(Texture2D Heights,SamplerState S,float2 W,float kind,f
 float3 MeadowScannedPoint(Texture2D Heights,SamplerState S,float3 W,float3 Eye,float Density,float lod) {
     VSMeadowCanopy f;
     float kind=f.kind(W.xy);
-    float depth=lerp(1.7,5.5,Density);
-    float2 ray=Eye.xy/max(.38,abs(Eye.z))*depth;
-    float2 pos=W.xy+ray;
-    float level=1;
-    [unroll] for(int i=0;i<5;++i) {
-        float h=MeadowScannedHeight(Heights,S,pos,kind,lod);
-        if(h>=level) break;
-        pos-=ray*.20;level-=.20;
-    }
-    return float3(pos,MeadowScannedHeight(Heights,S,pos,kind,lod));
+    return float3(W.xy,MeadowScannedHeight(Heights,S,W.xy,kind,lod));
 }
 
 float3 MeadowScannedColor(Texture2D Scan,SamplerState S,Texture2D Heights,SamplerState HS,
@@ -164,46 +147,24 @@ float2 ShrubCanopyRotate(float2 v) {
     return float2(dot(v,float2(.857,.515)),dot(v,float2(-.515,.857)));
 }
 
-float3 ShrubCanopyTrace(Texture2D Relief,SamplerState S,float3 W,float3 Eye,float Density,float lod) {
-    float depth=8;
-    float2 ray=ShrubCanopyRotate(Eye.xy)/max(.38,abs(Eye.z))*depth/192;
-    float2 uv=ShrubCanopyRotate(W.xy)/192+ray;
-    float level=1;
-    float2 previous=uv;
-    float previousLevel=level;
-    [loop] for(int i=0;i<16;++i) {
-        float h=Texture2DSampleLevel(Relief,S,uv,lod).b;
-        if(h>=level) break;
-        previous=uv;previousLevel=level;
-        uv-=ray/16;level-=1.0/16;
-    }
-    [unroll] for(int j=0;j<3;++j) {
-        float2 middle=(previous+uv)*.5;
-        float middleLevel=(previousLevel+level)*.5;
-        if(Texture2DSampleLevel(Relief,S,middle,lod).b>=middleLevel) {uv=middle;level=middleLevel;}
-        else {previous=middle;previousLevel=middleLevel;}
-    }
-    return float3(uv,Texture2DSampleLevel(Relief,S,uv,lod).b);
-}
-
 float3 ShrubCanopyColor(Texture2D Leaves,SamplerState LS,Texture2D Relief,SamplerState RS,
                         float3 W,float3 Eye,float Density) {
-    float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
-    float lod=max(0,log2(max(.001,footprint)*2048/192));
-    float3 hit=ShrubCanopyTrace(Relief,RS,W,Eye,Density,lod);
-    float3 leaves=Texture2DSampleLevel(Leaves,LS,hit.xy,lod).rgb;
-    float4 relief=Texture2DSampleLevel(Relief,RS,hit.xy,lod);
+    float2 uv=ShrubCanopyRotate(W.xy)/192;
+    float mip=VegetationMipLevel(VegetationPixelSpan(uv)*2048*1.35,11);
+    float3 leaves=SampleVegetationMip(Leaves,LS,uv,mip).rgb;
+    float occlusion=SampleVegetationMip(Relief,RS,uv,mip).a;
     // Short blades and sparse pale heads carry the detail. Keep the ground tone
     // even, so low grass does not become a mosaic of rounded shrub patches.
-    return leaves*lerp(.92,1,relief.a);
+    return leaves*lerp(.92,1,occlusion);
 }
 
 float3 ShrubCanopyNormal(Texture2D Relief,SamplerState RS,float3 W,float3 N,float3 Eye,float Density) {
-    float footprint=max(length(ddx(W.xy)),length(ddy(W.xy)));
-    float lod=max(0,log2(max(.001,footprint)*2048/192));
-    float3 hit=ShrubCanopyTrace(Relief,RS,W,Eye,Density,lod);
-    float2 slope=Texture2DSampleLevel(Relief,RS,hit.xy,lod).rg*2-1;
-    slope*=.67*(1-smoothstep(5,14,footprint));
+    float2 uv=ShrubCanopyRotate(W.xy)/192;
+    float footprint=VegetationPixelSpan(uv);
+    // High contrast lighting from blades needs more filtering than their color.
+    float mip=VegetationMipLevel(footprint*2048*1.9,11);
+    float2 slope=SampleVegetationMip(Relief,RS,uv,mip).rg*2-1;
+    slope*=.67*(1-smoothstep(2,8,footprint*192));
     float3 localNormal=float3(slope,sqrt(max(.1,1-dot(slope,slope))));
     float2 worldXY=float2(dot(localNormal.xy,float2(.857,-.515)),dot(localNormal.xy,float2(.515,.857)));
     return normalize(normalize(N)+float3(worldXY,localNormal.z-1));

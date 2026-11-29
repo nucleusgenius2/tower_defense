@@ -41,9 +41,8 @@ ASiegeGameMode::ASiegeGameMode() {
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
     // Apply the scene settings after user scalability settings.
-    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),2),
+    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),1),
         {TEXT("r.ScreenPercentage"),100},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
-        {TEXT("r.TemporalAACurrentFrameWeight"),.22f},{TEXT("r.TemporalAAFilterSize"),.8f},
         {TEXT("r.DynamicRes.OperationMode"),0},{TEXT("r.MaxAnisotropy"),16},
         {TEXT("r.MotionBlurQuality"),0},{TEXT("r.DepthOfFieldQuality"),0},
         {TEXT("r.SceneColorFringeQuality"),0}}) {
@@ -52,7 +51,7 @@ void ASiegeGameMode::BeginPlay() {
     SetActorHiddenInGame(false);
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);
     CreateMaterials();CreateTerrain();CreateScenery();CreateVegetation();
-    CreateSandOutcrops();
+    CreateSandPebbles();
     RebuildNavigation();
     auto* Sun=GetWorld()->SpawnActor<ADirectionalLight>();Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);Sun->SetActorRotation(FRotator(-41,-37,0));
     auto* SunC=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());SunC->SetMobility(EComponentMobility::Movable);SunC->SetIntensity(3.5f);SunC->SetLightColor(FLinearColor(1,.96f,.87f));SunC->DynamicShadowDistanceMovableLight=11000;SunC->DynamicShadowCascades=4;SunC->ShadowBias=.22f;
@@ -62,7 +61,7 @@ void ASiegeGameMode::BeginPlay() {
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
     const FVector Eye(3150,4000,5700),Offset=Eye-CameraFocus;
     CameraOrbit=Offset.Rotation();
-    CameraZoom=CameraViewZoom=Offset.Size();
+    CameraZoom=Offset.Size();
     Camera->SetWorldLocationAndRotation(Eye,(-Offset).Rotation());
     Camera->PostProcessSettings.bOverride_AutoExposureMethod=true;Camera->PostProcessSettings.AutoExposureMethod=EAutoExposureMethod::AEM_Manual;
     Camera->PostProcessSettings.bOverride_AutoExposureBias=true;Camera->PostProcessSettings.AutoExposureBias=0;
@@ -84,12 +83,10 @@ void ASiegeGameMode::BeginPlay() {
         if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(0.f,ECVF_SetByCode);
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeStress"))) {Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);}
-    int32 ConcretePads=0,Outcrops=0;
+    int32 ConcretePads=0;
     TInlineComponentArray<UProceduralMeshComponent*> Foundations(this);
     for(const auto* Mesh:Foundations)ConcretePads+=Mesh->ComponentHasTag(TEXT("ConcreteFoundation"))?1:0;
-    TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(this);
-    for(const auto* Batch:Batches)if(Batch->ComponentHasTag(TEXT("SandOutcrop")))Outcrops+=Batch->GetInstanceCount();
-    UE_LOG(LogTemp,Display,TEXT("Verdant Siege ready: %d concrete platforms, %d decorative sand outcrops, %d navigation cells."),ConcretePads,Outcrops,NX*NY);
+    UE_LOG(LogTemp,Display,TEXT("Verdant Siege ready: %d concrete platforms, continuous sandy rock terrain, %d navigation cells."),ConcretePads,NX*NY);
 }
 
 int32 ASiegeGameMode::Cell(FVector2f P) const {
@@ -293,74 +290,78 @@ void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
     const UGameViewportClient* Client=GetWorld()->GetGameViewport();
     const FViewport* Viewport=Client?Client->Viewport:nullptr;
     if(!Viewport||!Viewport->IsForegroundWindow()) {
-        CameraEdge=FIntPoint::ZeroValue;
-        CameraEdgeTime=0;
-        CameraFocus=CameraViewFocus;
-        CameraZoom=CameraViewZoom;
+        CameraDragging=false;
         return;
     }
 
+    FSiegeCameraInput Input;
+    Input.Size=Viewport->GetSizeXY();
+    Input.HasCursor=Client->GetMousePosition(Input.Cursor);
+    Input.Dragging=Viewport->KeyState(EKeys::MiddleMouseButton);
+    Input.OtherMouseButton=Viewport->KeyState(EKeys::LeftMouseButton)||Viewport->KeyState(EKeys::RightMouseButton);
+    Input.Keys=FVector2D(
+        int32(PC.IsInputKeyDown(EKeys::Right))-int32(PC.IsInputKeyDown(EKeys::Left)),
+        int32(PC.IsInputKeyDown(EKeys::Up))-int32(PC.IsInputKeyDown(EKeys::Down)));
+    Input.Wheel=PC.GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+    Input.Orbit=int32(PC.IsInputKeyDown(EKeys::E))-int32(PC.IsInputKeyDown(EKeys::Q));
+    Input.Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
+    ApplyCameraInput(Input,Dt);
+}
+
+FVector ASiegeGameMode::CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,double Z) const {
+    // Use the component's current transform and full pixel precision, rather
+    // than last frame's camera-manager cache or captured MouseX/MouseY axes.
+    const double PixelScale=2*FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5))/Size.X;
+    const FVector Ray=Camera->GetForwardVector()+
+        Camera->GetRightVector()*((Cursor.X-Size.X*.5)*PixelScale)-
+        Camera->GetUpVector()*((Cursor.Y-Size.Y*.5)*PixelScale);
+    const FVector Eye=Camera->GetComponentLocation();
+    return Eye+Ray*((Z-Eye.Z)/FMath::Min(-.01,Ray.Z));
+}
+
+void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
+    const FIntPoint Size=Input.Size;
+    if(Size.X<=0||Size.Y<=0) {CameraDragging=false;return;}
     const float Step=FMath::Clamp(Dt,0.f,.05f);
-    const FIntPoint Size=Viewport->GetSizeXY();
-    if(Size.X<=0||Size.Y<=0) return;
-
-    FVector2D Pan=FVector2D::ZeroVector;
-    FVector2D EdgeDirection=FVector2D::ZeroVector;
-    const bool Dragging=Viewport->KeyState(EKeys::MiddleMouseButton);
-    FVector2D Cursor;
-    if(!Dragging&&!Viewport->KeyState(EKeys::LeftMouseButton)&&!Viewport->KeyState(EKeys::RightMouseButton)&&
-        Client->GetMousePosition(Cursor)&&Cursor.X>=0&&Cursor.Y>=0&&Cursor.X<Size.X&&Cursor.Y<Size.Y) {
-        const double Edge=FMath::Min(22.,FMath::Min(Size.X,Size.Y)*.025);
-        const auto EdgeSpeed=[Edge](double Position,double Length) {
-            return FMath::Clamp((Position-Length+Edge)/Edge,0.,1.)-
-                FMath::Clamp((Edge-Position)/Edge,0.,1.);
-        };
-        EdgeDirection=FVector2D(EdgeSpeed(Cursor.X,Size.X),-EdgeSpeed(Cursor.Y,Size.Y));
-    }
-    const FIntPoint CurrentEdge(FMath::Sign(EdgeDirection.X),FMath::Sign(EdgeDirection.Y));
-    CameraEdgeTime=CurrentEdge!=FIntPoint::ZeroValue&&CurrentEdge==CameraEdge?
-        FMath::Min(CameraEdgeTime+Step,.35f):0.f;
-    CameraEdge=CurrentEdge;
-
-    if(Dragging) {
-        if(Viewport->HasMouseCapture()&&!PC.WasInputKeyJustPressed(EKeys::MiddleMouseButton)) {
-            FVector2D Delta;
-            PC.GetInputMouseDelta(Delta.X,Delta.Y);
-            const double UnitsPerPixel=2*CameraViewZoom*FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5))/Size.X;
-            const double GroundProjection=FMath::Max(.5,FMath::Abs(Camera->GetForwardVector().Z));
-            Pan=-UnitsPerPixel*FVector2D(Delta.X,Delta.Y/GroundProjection);
+    const bool Inside=Input.HasCursor&&Input.Cursor.X>=0&&Input.Cursor.Y>=0&&Input.Cursor.X<Size.X&&Input.Cursor.Y<Size.Y;
+    if(Input.Dragging&&Inside) {
+        if(!CameraDragging||CameraDragSize!=Size) {
+            FVector2D Ground;
+            const double Z=ScreenToWorld(Input.Cursor,Ground)?Height(Ground.X,Ground.Y)+8:CameraFocus.Z;
+            CameraDragAnchor=CameraPointOnPlane(Input.Cursor,Size,Z);
+        } else {
+            const FVector UnderCursor=CameraPointOnPlane(Input.Cursor,Size,CameraDragAnchor.Z);
+            CameraFocus+=FVector(CameraDragAnchor.X-UnderCursor.X,CameraDragAnchor.Y-UnderCursor.Y,0);
         }
+        CameraDragging=true;
+        CameraDragSize=Size;
     } else {
-        FVector2D Direction(
-            int32(PC.IsInputKeyDown(EKeys::Right))-int32(PC.IsInputKeyDown(EKeys::Left)),
-            int32(PC.IsInputKeyDown(EKeys::Up))-int32(PC.IsInputKeyDown(EKeys::Down)));
-        const float EdgeWeight=FMath::SmoothStep(.16f,.32f,CameraEdgeTime);
-        Direction+=EdgeDirection*EdgeWeight;
-        Pan=Direction/FMath::Max(1.,Direction.Size())*(850.*CameraViewZoom/7000.)*Step;
+        CameraDragging=false;
+        FVector2D Direction=Input.Keys;
+        if(Inside&&!Input.Dragging&&!Input.OtherMouseButton) {
+            const double Edge=FMath::Min(22.,FMath::Min(Size.X,Size.Y)*.025);
+            const auto EdgeSpeed=[Edge](double Position,double Length) {
+                return FMath::Clamp((Position-Length+Edge)/Edge,0.,1.)-
+                    FMath::Clamp((Edge-Position)/Edge,0.,1.);
+            };
+            Direction+=FVector2D(EdgeSpeed(Input.Cursor.X,Size.X),-EdgeSpeed(Input.Cursor.Y,Size.Y));
+        }
+        const FVector2D Pan=Direction/FMath::Max(1.,Direction.Size())*(850.*CameraZoom/7000.)*Step;
+        CameraFocus+=Camera->GetRightVector().GetSafeNormal2D()*Pan.X+
+            Camera->GetForwardVector().GetSafeNormal2D()*Pan.Y;
     }
 
-    CameraFocus+=Camera->GetRightVector().GetSafeNormal2D()*Pan.X+
-        Camera->GetForwardVector().GetSafeNormal2D()*Pan.Y;
     CameraFocus.X=FMath::Clamp(CameraFocus.X,TerrainCenterX-900.,TerrainCenterX+900.);
     CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-650.,650.);
-
-    const float Wheel=PC.GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-    CameraZoom=FMath::Clamp(CameraZoom-Wheel*420,3600.,9200.);
-    const int32 Orbit=int32(PC.IsInputKeyDown(EKeys::E))-int32(PC.IsInputKeyDown(EKeys::Q));
-    const int32 Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
-    if(Orbit!=0) CameraOrbit.Yaw=FRotator::NormalizeAxis(CameraOrbit.Yaw+Orbit*Step*32);
-    if(Tilt!=0) CameraOrbit.Pitch=FMath::Clamp(CameraOrbit.Pitch+Tilt*Step*22,30.,76.);
-
-    const double Follow=1.-FMath::Exp(-18.*Step);
-    // Limit how far a delivered frame can move after a stall or a large mouse delta.
-    CameraViewFocus+=((CameraFocus-CameraViewFocus)*Follow).GetClampedToMaxSize(1800.*Step);
-    if(CameraViewFocus.Equals(CameraFocus,.05)) CameraViewFocus=CameraFocus;
-    CameraViewZoom=FMath::Lerp(CameraViewZoom,CameraZoom,Follow);
-    if(FMath::IsNearlyEqual(CameraViewZoom,CameraZoom,.05)) CameraViewZoom=CameraZoom;
-    const FVector Offset=CameraOrbit.Vector()*CameraViewZoom;
-    const FVector Location=CameraViewFocus+Offset;
-    if(Orbit!=0||Tilt!=0) Camera->SetWorldLocationAndRotation(Location,(-Offset).Rotation());
+    CameraZoom=FMath::Clamp(CameraZoom-Input.Wheel*420,3600.,9200.);
+    if(Input.Orbit!=0) CameraOrbit.Yaw=FRotator::NormalizeAxis(CameraOrbit.Yaw+Input.Orbit*Step*32);
+    if(Input.Tilt!=0) CameraOrbit.Pitch=FMath::Clamp(CameraOrbit.Pitch+Input.Tilt*Step*22,30.,76.);
+    // No delayed target: releasing a key or mouse button stops on this frame.
+    const FVector Offset=CameraOrbit.Vector()*CameraZoom;
+    const FVector Location=CameraFocus+Offset;
+    if(Input.Orbit!=0||Input.Tilt!=0) Camera->SetWorldLocationAndRotation(Location,(-Offset).Rotation());
     else if(!Location.Equals(Camera->GetComponentLocation())) Camera->SetWorldLocation(Location);
+    if(CameraDragging) CameraDragAnchor=CameraPointOnPlane(Input.Cursor,Size,CameraDragAnchor.Z);
 }
 
 void ASiegeGameMode::Tick(float Dt) {

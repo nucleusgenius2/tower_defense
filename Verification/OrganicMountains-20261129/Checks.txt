@@ -1,0 +1,77 @@
+PASS mouse drag keeps the grabbed terrain point under the cursor at every zoom orbit tilt and frame rate
+PASS camera stops on mouse release with no residual movement
+PASS all four mouse edges move the camera on the first frame without capture
+PASS leaving the mouse edge stops the camera on the first frame
+PASS keyboard pan and wheel zoom respond immediately and stop without easing
+PASS camera pan and zoom retain map bounds
+PASS all plant mesh vertices stay off sand
+PASS foliage leaves the road and foundations clear
+PASS no vegetation below the mountain foot in the mob valley
+PASS dense cover occupies 60 percent of eligible green cells
+PASS spaced meadow trees are present
+PASS six distinct meadow rock meshes are present
+PASS all six terrain surfaces including mossy forest rock use resident 2048px PBR maps
+PASS concrete uses full 2K PBR maps with linear normals ARM and complete mips
+PASS 18 concrete platforms keep their approved geometry and original build locations
+PASS large separate sand boulders remain removed
+PASS four original small scan shapes are restored on sand with no large stones
+PASS restored sand pebbles are half buried and leave platforms and navigation clear
+PASS inlays outside new slopes retain their samples and overlapping inlays are retired
+PASS Content contains exactly the map assets and required provenance files
+PASS obsolete loose rock generator and importer are removed from the project
+PASS larger mountain rock surfaces grow outward while retaining sandy corridors
+PASS mountain surfaces follow their sand and green biomes and leave platforms and the valley clear
+PASS both outer slopes stay at least three times lower than the rejected 10m mountains
+PASS new mountain relief has gentle slopes without vertical blocks
+PASS mountains begin beyond the open sandy foothills
+PASS mountains grow outward without a descending back or a cut at the old map boundary
+PASS terrain tile boundaries share identical area-weighted normals without a seam
+PASS sand bedrock control is linear resident 2048px with complete mip levels
+PASS concrete footings stay embedded in the ground
+PASS platform bearing surfaces are continuous without bolt holes
+PASS low grass shader uses resident linear 2048px blade and relief maps
+PASS low grass has a real raised masked layer with collision disabled
+PASS low grass shader area reduced by 20 percent
+PASS painted grass stones use an ordinary resident color texture within 2048px
+PASS painted stone texture replaces 20 percent of ordinary highland grass by area
+PASS painted stone texture stays out of the low grass canopy and sand
+PASS painted stone texture stays above the valley and out of the walkable mob route
+PASS native resolution and FXAA without temporal history motion blur or depth of field
+PASS all walkable cells reach exit
+PASS exactly 18 terrace foundations
+PASS placement starts inactive
+PASS menu selection starts preview without building or charging
+PASS road shows invalid ghost and rejects construction
+PASS invalid ghost tracks terrain under cursor within one pixel
+PASS preview uses translucent tower geometry without shadows
+PASS cursor outside platform snaps ghost to its exact center
+PASS preview tint is green on valid platform
+PASS UI hides preview and cannot place a tower
+PASS one click constructs snapped tower and charges once
+PASS occupied platform is red and cannot charge twice
+PASS all tower types can be placed from their previews
+PASS insufficient gold makes preview invalid without constructing
+PASS platform snapping follows camera orbit and zoom
+PASS cancel removes ghost and disarms construction
+PASS finished game blocks preview and construction
+PASS restart clears placement state
+PASS resource widget frame is loaded within the 2048px texture limit
+PASS breach removes one base HP without giving kill resources
+PASS escaped enemy cannot damage base or award resources twice
+PASS multiple breaches clamp base HP at zero
+PASS build all three tower types
+PASS reject occupied and invalid foundations
+PASS reject unaffordable build
+PASS upgrade capped at level 3
+PASS sell clears foundation and returns investment fraction
+PASS first wave starts once
+PASS reject simultaneous wave
+PASS nonlethal damage does not award resources
+PASS kill awards exactly two resources and creates corpse without losing HP
+PASS dead enemy cannot award resources twice
+PASS CPU GPU index counts agree after swap removal
+PASS towers damage moving horde
+PASS 8000 simultaneous visible orcs
+PASS orcs stay outside rocks and cliffs
+PASS horde stays alive and indices synchronized
+PASS horde continues moving around obstacles

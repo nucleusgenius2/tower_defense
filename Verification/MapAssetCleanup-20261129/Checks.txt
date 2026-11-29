@@ -1,0 +1,78 @@
+[2026.11.29-11.20.43:471][  0]LogTemp: Display: Sand rock sections: 6 inlays retained, 10 overlapping inlays retired, 0/43719 retained samples altered; foothills 8.89%, outer slopes 70.53% rock; 279.7cm relief; slope 0.663, no loose scan props or protective holes.
+[2026.11.29-11.20.48:247][  5]LogTemp: Display: SIEGE CHECK mouse drag keeps the grabbed terrain point under the cursor at every zoom orbit tilt and frame rate: PASS
+[2026.11.29-11.20.48:247][  5]LogTemp: Display: SIEGE CHECK camera stops on mouse release with no residual movement: PASS
+[2026.11.29-11.20.48:247][  5]LogTemp: Display: SIEGE CHECK all four mouse edges move the camera on the first frame without capture: PASS
+[2026.11.29-11.20.48:247][  5]LogTemp: Display: SIEGE CHECK leaving the mouse edge stops the camera on the first frame: PASS
+[2026.11.29-11.20.48:247][  5]LogTemp: Display: SIEGE CHECK keyboard pan and wheel zoom respond immediately and stop without easing: PASS
+[2026.11.29-11.20.48:247][  5]LogTemp: Display: SIEGE CHECK camera pan and zoom retain map bounds: PASS
+[2026.11.29-11.20.49:015][  5]LogTemp: Display: SIEGE CHECK all plant mesh vertices stay off sand: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK foliage leaves the road and foundations clear: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK no vegetation below the mountain foot in the mob valley: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK dense cover occupies 60 percent of eligible green cells: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK spaced meadow trees are present: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK six distinct meadow rock meshes are present: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK all five terrain surfaces use full resident 2048px PBR maps: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK concrete uses full 2K PBR maps with linear normals ARM and complete mips: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK 18 concrete platforms keep their approved geometry and original build locations: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK sandy rock surfaces have no separate scanned boulder props: PASS
+[2026.11.29-11.20.49:016][  5]LogTemp: Display: SIEGE CHECK inlays outside new slopes retain their samples and overlapping inlays are retired: PASS
+[2026.11.29-11.20.49:017][  5]LogTemp: Display: SIEGE CHECK Content contains exactly the map assets and required provenance files: PASS
+[2026.11.29-11.20.49:017][  5]LogTemp: Display: SIEGE CHECK obsolete loose rock generator and importer are removed from the project: PASS
+[2026.11.29-11.20.49:017][  5]LogTemp: Display: SIEGE CHECK larger mountain rock surfaces grow outward while retaining sandy corridors: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: Sand bedrock audit: 0 sand-boundary leaks, 0 valley overlaps, 0 pad overlaps; interior 8.89%, perimeter 70.53%.
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK raised bedrock stays on sand and leaves all concrete pads and the mob valley clear: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK both outer slopes stay at least three times lower than the rejected 10m mountains: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK new mountain relief has gentle slopes without vertical blocks: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: Sand mountain audit: 42.4cm foothill maximum, 231.3cm south rim, 279.0cm north rim; 0 loose scan props.
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK sand bedrock control is linear resident 2048px with complete mip levels: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK concrete footings stay embedded in the ground: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK platform bearing surfaces are continuous without bolt holes: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK low grass shader uses resident linear 2048px blade and relief maps: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK low grass has a real raised masked layer with collision disabled: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK low grass shader area reduced by 20 percent: PASS
+[2026.11.29-11.20.49:019][  5]LogTemp: Display: SIEGE CHECK painted grass stones use an ordinary resident color texture within 2048px: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK painted stone texture replaces 20 percent of ordinary highland grass by area: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK painted stone texture stays out of the low grass canopy and sand: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK painted stone texture stays above the valley and out of the walkable mob route: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK native resolution and FXAA without temporal history motion blur or depth of field: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK all walkable cells reach exit: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK exactly 18 terrace foundations: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK placement starts inactive: PASS
+[2026.11.29-11.20.49:020][  5]LogTemp: Display: SIEGE CHECK menu selection starts preview without building or charging: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK road shows invalid ghost and rejects construction: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK invalid ghost tracks terrain under cursor within one pixel: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK preview uses translucent tower geometry without shadows: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK cursor outside platform snaps ghost to its exact center: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK preview tint is green on valid platform: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK UI hides preview and cannot place a tower: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK one click constructs snapped tower and charges once: PASS
+[2026.11.29-11.20.49:021][  5]LogTemp: Display: SIEGE CHECK occupied platform is red and cannot charge twice: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK all tower types can be placed from their previews: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK insufficient gold makes preview invalid without constructing: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK platform snapping follows camera orbit and zoom: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK cancel removes ghost and disarms construction: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK finished game blocks preview and construction: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK restart clears placement state: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK resource widget frame is loaded within the 2048px texture limit: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK breach removes one base HP without giving kill resources: PASS
+[2026.11.29-11.20.49:022][  5]LogTemp: Display: SIEGE CHECK escaped enemy cannot damage base or award resources twice: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK multiple breaches clamp base HP at zero: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK build all three tower types: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK reject occupied and invalid foundations: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK reject unaffordable build: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK upgrade capped at level 3: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK sell clears foundation and returns investment fraction: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK first wave starts once: PASS
+[2026.11.29-11.20.49:023][  5]LogTemp: Display: SIEGE CHECK reject simultaneous wave: PASS
+[2026.11.29-11.20.49:024][  5]LogTemp: Display: SIEGE CHECK nonlethal damage does not award resources: PASS
+[2026.11.29-11.20.49:024][  5]LogTemp: Display: SIEGE CHECK kill awards exactly two resources and creates corpse without losing HP: PASS
+[2026.11.29-11.20.49:024][  5]LogTemp: Display: SIEGE CHECK dead enemy cannot award resources twice: PASS
+[2026.11.29-11.20.49:025][  5]LogTemp: Display: SIEGE CHECK CPU GPU index counts agree after swap removal: PASS
+[2026.11.29-11.20.55:248][563]LogTemp: Display: SIEGE CHECK towers damage moving horde: PASS
+[2026.11.29-11.20.55:254][563]LogTemp: Display: SIEGE CHECK 8000 simultaneous visible orcs: PASS
+[2026.11.29-11.21.06:251][515]LogTemp: Display: SIEGE CHECK orcs stay outside rocks and cliffs: PASS
+[2026.11.29-11.21.06:251][515]LogTemp: Display: SIEGE CHECK horde stays alive and indices synchronized: PASS
+[2026.11.29-11.21.06:251][515]LogTemp: Display: SIEGE CHECK horde continues moving around obstacles: PASS
+[2026.11.29-11.21.07:255][560]LogTemp: Display: SIEGE VERIFY PASS: 8000 orcs, 86.8 FPS, sim 0.409 ms
+[2026.11.29-11.21.12:798][983]LogTemp: Display: SIEGE CHECK resource widget state follows real breaches and a rewarded kill: PASS
+[2026.11.29-11.21.33:428][367]LogWindows: FPlatformMisc::RequestExitWithStatus(0, 0, <NoCallSiteInfo>)

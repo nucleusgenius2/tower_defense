@@ -1,11 +1,12 @@
 #ifndef VERDANT_GROUND_COVER
 #define VERDANT_GROUND_COVER
+#include "/VerdantSiege/VegetationFiltering.ush"
 
 float LeafGrain(float2 WorldUV)
 {
     // Stagger and rotate the leaves. Fade the relief once individual leaves
     // would be smaller than a pixel. The silhouette still comes from the mesh.
-    float footprint = max(length(ddx(WorldUV)), length(ddy(WorldUV)));
+    float footprint = VegetationPixelSpan(WorldUV);
     float2 staggered = WorldUV + float2(frac(floor(WorldUV.y) * .5), 0);
     float2 cell = floor(staggered);
     float seed = frac(dot(frac(cell * float2(.1031, .11369)), float2(17.17, 29.61)));
@@ -15,9 +16,18 @@ float LeafGrain(float2 WorldUV)
     float slant = lerp(-.83, .83, seed);
     float2 leaf = float2(local.x + local.y * slant, local.y - local.x * slant);
     float shape = abs(leaf.x) * 1.75 + abs(leaf.y) * 4.1;
-    float coverage = 1 - smoothstep(.66, 1.04, shape);
+    float edgeWidth = max(.19, footprint * 1.3);
+    float coverage = 1 - smoothstep(.85 - edgeWidth, .85 + edgeWidth, shape);
     float relief = coverage * (.28 + saturate(.50 - leaf.y * 2.6) * .63) - .26;
-    return relief * (1 - smoothstep(.32, 1.18, footprint));
+    return relief * (1 - smoothstep(.12, .42, footprint));
+}
+
+float3 SampleLeafAtlasMip(Texture2D Leaves, SamplerState S, float2 TileUV, float Mip)
+{
+    // Keep both mip samples inside the leafy tile, including on a tile seam.
+    float inset=exp2(Mip)*.5/2048;
+    float2 uv=clamp(TileUV*.5,inset,.5-inset);
+    return Texture2DSampleLevel(Leaves,S,uv,Mip).rgb;
 }
 
 float4 ShadeGroundCover(Texture2D Leaves, SamplerState LeafSampler, float3 World,
@@ -27,8 +37,10 @@ float4 ShadeGroundCover(Texture2D Leaves, SamplerState LeafSampler, float3 World
     float2 leafUV = surfaceUV / 525;
     // The first tile in the terrain atlas is leafy grass. Reusing it avoids
     // keeping a separate 2K texture resident for the cover shader.
-    float2 atlasUV = .5 / 2048 + frac(leafUV) * (1023.0 / 2048);
-    float3 leaf = Texture2DSampleGrad(Leaves, LeafSampler, atlasUV, ddx(leafUV) * .5, ddy(leafUV) * .5).rgb;
+    float mip = VegetationMipLevel(VegetationPixelSpan(leafUV)*1024*1.35,10);
+    float2 tileUV = frac(leafUV);
+    float3 leaf = lerp(SampleLeafAtlasMip(Leaves,LeafSampler,tileUV,floor(mip)),
+        SampleLeafAtlasMip(Leaves,LeafSampler,tileUV,ceil(mip)),frac(mip));
     float leafTone = saturate(dot(leaf, float3(.28, .59, .13)) * 3.25);
     float height = smoothstep(.04, .92, CrownData.r);
     float3 baseTint = lerp(float3(.028, .056, .013), float3(.018, .038, .009), Shrub);
@@ -72,9 +84,16 @@ float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World
     if(Tree<-2.5&&Tree>-3.5) plant.rgb*=float3(.96,1.02,.85);
     if(Tree<-3.5&&Tree>-4.5) plant.rgb*=float3(.75,1.02,1.30);
     if(Tree<-4.5) {
+        // A wide pixel covers several thin blades and the ground between them.
+        // Filter the blade-to-blade lighting and tip contrast at that scale.
+        float footprint=VegetationPixelSpan(World.xy);
+        float resolved=1-smoothstep(1.4,5.6,footprint);
         float bladeLight=lerp(.68,1.08,CrownData.g);
-        plant.rgb=lerp(float3(.034,.069,.012),float3(.105,.185,.035),smoothstep(.04,.92,CrownData.r))*bladeLight;
-        plant.rgb*=lerp(.94,1.06,frac(shade));
+        float height=smoothstep(.04,.92,CrownData.r);
+        float3 blade=lerp(float3(.034,.069,.012),float3(.105,.185,.035),height)*bladeLight;
+        blade*=lerp(.94,1.06,frac(shade));
+        float3 averagedGrass=float3(.104,.136,.042)*lerp(.94,1.06,height);
+        plant.rgb=lerp(averagedGrass,blade,resolved);
     }
     plant.rgb = lerp(plant.rgb, bark * lerp(.57, 1, CrownData.g), twig);
     // Vertex tags distinguish pale clover flowers and warm seed heads from

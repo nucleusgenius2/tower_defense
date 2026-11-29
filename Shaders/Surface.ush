@@ -1,5 +1,6 @@
 #ifndef VS_SURFACE
 #define VS_SURFACE
+#include "/VerdantSiege/MountainProfile.ush"
 // Every surface has its own full 2048px maps. No atlas cells on the terrain.
 struct VSCoverProjection {
  float2 primary;
@@ -147,9 +148,47 @@ struct VSSurface {
  }
  float sandBedrock(Texture2D Control,SamplerState S,float3 W,float Only=0) {
   if(Only>.5) return 0;
-  // Matches the CPU height field, including pixel centers at both endpoints.
-  float2 uv=((W.xy-float2(-2400,-4000))/float2(9600,8000)*1023+.5)/1024;
-  return Texture2DSample(Control,S,uv).r;
+  float2 p=(W.xy-float2(-2400,-4000))/float2(9600,8000)*2047;
+  float2 uv=(p+.5)/2048;
+  // Four bilinear taps reproduce the CPU's positive cubic B-spline. Explicit
+  // gradients keep mip selection continuous as the control cell changes.
+  float2 f=frac(p),f2=f*f,f3=f2*f;
+  float2 w0=(1-3*f+3*f2-f3)/6,w1=(4-6*f2+3*f3)/6;
+  float2 w2=(1+3*f+3*f2-3*f3)/6,w3=f3/6;
+  float2 g0=w0+w1,g1=w2+w3;
+  float2 a=(floor(p)-1+w1/g0+.5)/2048,b=(floor(p)+1+w3/g1+.5)/2048;
+  float2 dx=ddx(uv),dy=ddy(uv);
+  float low=Texture2DSampleGrad(Control,S,a,dx,dy).r*g0.x
+           +Texture2DSampleGrad(Control,S,float2(b.x,a.y),dx,dy).r*g1.x;
+  float high=Texture2DSampleGrad(Control,S,float2(a.x,b.y),dx,dy).r*g0.x
+            +Texture2DSampleGrad(Control,S,b,dx,dy).r*g1.x;
+  float exposed=low*g0.y+high*g1.y;
+  // Small broken mineral edges share the exact mask in color, normals and
+  // roughness. The broad CPU field provides the actual shelf silhouette.
+  float chips=(noise(W.xy/43+31)-.5)*.10+(noise(W.xy/17+73)-.5)*.035;
+  float inlay=smoothstep(.055,.91,saturate(exposed+chips*4*exposed*(1-exposed)));
+  return inlay;
+ }
+ float forestWeight(float3 W,float3 N,float sand) {
+  VSMountainProfile mountain;
+  return mountain.sample(W.xy).w*(1-smoothstep(.015,.06,sand))*lerp(.72,1,smoothstep(.02,.14,1-normalize(N).z));
+ }
+ float3 forestColor(Texture2D Forest,SamplerState S,float3 W,float3 N,float sand,float3 base) {
+  float weight=forestWeight(W,N,sand);
+  if(weight<.001)return base;
+  float3 stone=tricolor(Forest,S,W,normalize(N),340);
+  return lerp(base,stone,weight);
+ }
+ float3 forestNormal(Texture2D Forest,SamplerState S,float3 W,float3 N,float sand,float3 base) {
+  float weight=forestWeight(W,N,sand);
+  if(weight<.001)return base;
+  return normalize(lerp(base,triNormal(Forest,S,W,normalize(N),340),weight));
+ }
+ float2 forestFinish(Texture2D Forest,SamplerState S,float3 W,float3 N,float sand,float2 base) {
+  float weight=forestWeight(W,N,sand);
+  if(weight<.001)return base;
+  float3 arm=tricolor(Forest,S,W,normalize(N),340);
+  return lerp(base,float2(clamp(arm.g,.65,.98),lerp(.72,1,arm.r)),weight);
  }
  float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float windblown=0,float bedrock=0) {
   N=normalize(N);
@@ -182,10 +221,12 @@ struct VSSurface {
   d=lerp(d,driftSand,saturate(windblown)*.86);
   // Exposed rock belongs to the terrain. Sand remains in the lower joints
   // and dusts the same mineral palette used by the surrounding cliff faces.
-  float3 strata=tricolor(Rock,S,W,N,310)*float3(.98,.91,.78);
+  float3 strata=tricolor(Rock,S,W,N,310)*float3(1.06,.99,.88);
   float3 fracture=tricolor(Rock,S,W+float3(71,193,37),N,112);
   strata*=clamp(.84+dot(fracture,float3(.2126,.7152,.0722))*.73,.80,1.18);
-  d=lerp(d,lerp(strata,d,.13),saturate(bedrock)*.93);
+  float bedding=noise(float2(W.x/190,W.z/7+W.y/210))*.08;
+  strata*=.96+bedding;
+  d=lerp(d,lerp(strata,d,.23),saturate(bedrock)*.96);
   float3 ground=(g*b.x+l*b.z)*turfTone+d*b.y;
   float rut=1-smoothstep(8,24,abs(abs(W.y-roadCenter(W.x))-53));
   soil*=lerp(1.05,.88,rut);

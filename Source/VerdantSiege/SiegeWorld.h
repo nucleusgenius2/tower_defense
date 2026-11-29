@@ -32,6 +32,13 @@ struct FSiegeEffect {
 };
 struct FSiegeNumber { FVector Position; float Life; int32 Damage; };
 
+struct FSiegeCameraInput {
+    FIntPoint Size=FIntPoint::ZeroValue;
+    FVector2D Cursor=FVector2D::ZeroVector, Keys=FVector2D::ZeroVector;
+    bool HasCursor=false, Dragging=false, OtherMouseButton=false;
+    float Wheel=0, Orbit=0, Tilt=0;
+};
+
 UCLASS()
 class ASiegeGameMode : public AGameModeBase {
     GENERATED_BODY()
@@ -93,7 +100,6 @@ public:
     UPROPERTY() TArray<TObjectPtr<UObject>> Resources;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMaterial;
-    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SandOutcropMaterials;
     UPROPERTY() TObjectPtr<UTexture2D> SandBedrockControl;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MeadowRockMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StoneMaterial;
@@ -118,8 +124,6 @@ private:
     static constexpr float TerrainCenterX=2400.f;
     static constexpr float TerrainRadius=20000.f;
     void CreateTerrain();
-    static constexpr int32 SandOutcropVariants = 4;
-    void CreateSandOutcrops();
     void CreateFoundation(FVector Position);
     void CreateScenery();
     void CreateMaterials();
@@ -130,12 +134,15 @@ private:
     void UpdateTowers(float Dt);
     void UpdateWeaponFX(float Dt);
     void UpdateCamera(APlayerController& PC,float Dt);
+    void ApplyCameraInput(const FSiegeCameraInput& Input,float Dt);
+    FVector CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,double Z) const;
+    void VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check);
     FVector CameraFocus{TerrainCenterX,0,0};
-    FVector CameraViewFocus{TerrainCenterX,0,0};
     FRotator CameraOrbit=FRotator::ZeroRotator;
-    double CameraZoom=0,CameraViewZoom=0;
-    FIntPoint CameraEdge=FIntPoint::ZeroValue;
-    float CameraEdgeTime=0;
+    double CameraZoom=0;
+    bool CameraDragging=false;
+    FVector CameraDragAnchor=FVector::ZeroVector;
+    FIntPoint CameraDragSize=FIntPoint::ZeroValue;
     void PrepareGroundCover();
     bool CanGrowAt(FVector2f Position, float Radius) const;
     void CreateMeadowTrees(TArray<FVector2f>& Positions);
@@ -144,9 +151,15 @@ private:
     void CheckVegetation(int32& SandOverlaps, int32& BlockedOverlaps, int32& LowlandOverlaps, int32& Trees, int32& RockVariants) const;
     FLinearColor GroundCoverAt(float X, float Y) const;
     static float SandCoverageAt(float X, float Y, const FLinearColor& Cover);
+    static float OriginalSandCoverageAt(float X,float Y,const FLinearColor& Cover);
+    void PrepareForestMountains();
+    static FVector2f ForestMountainAt(float X,float Y);
+    float ForestMountainMaxHeight=0,ForestMountainMaxSlope=0;
     void PrepareTerrainControl();
     void PrepareSandBedrock();
     static FVector2f SandBedrockAt(float X,float Y);
+    static float SandRockEdgeWeight(float X,float Y);
+    static float SandMountainProgressAt(float X,float Y);
     void CreateVegetation();
     void RenderBuildIcons();
     UStaticMeshComponent* Piece(FName Mesh,FVector Position,FVector Scale,UMaterialInstanceDynamic* Material,FRotator Rotation=FRotator::ZeroRotator);
@@ -163,9 +176,19 @@ private:
     FVector DenseStandReviewFocus=FVector(2450,1650,300);
     FVector ShrubCanopyReviewFocus=FVector(2450,1550,300);
     FVector PadReviewFocus=FVector(3600,-1650,300);
-    FVector SandOutcropReviewFocus=FVector(3650,-1740,300);
+    FVector SandInlayReviewFocus=FVector(3650,-1740,300);
     FVector BedrockReviewFocus=FVector(3900,-1650,300);
+    FVector FarSandRockReviewFocus=FVector(6000,-3000,500);
+    FVector NearSideMountainReviewFocus=FVector(3000,3000,500);
+    FVector SandPebbleReviewFocus=FVector(1500,1650,300);
+    FVector GreenMountainReviewFocus=FVector(5200,-3000,500);
     FVector2f BedrockZoneFractions=FVector2f::ZeroVector;
+    TArray<FVector2f> SandRockSites;
+    int32 ApprovedInlaySamples=0,ChangedApprovedInlaySamples=0;
+    int32 AbsorbedSandInlays=0;
+    float SandMountainMaxSlope=0;
+    void CreateSandPebbles();
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SandPebbleMaterials;
     TArray<float> Samples;
 };
 

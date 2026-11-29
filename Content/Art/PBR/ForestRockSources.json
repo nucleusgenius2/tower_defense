@@ -1,0 +1,22 @@
+{
+  "asset": "mossy_rock",
+  "source": "https://polyhaven.com/a/mossy_rock",
+  "license": "CC0-1.0",
+  "maps": {
+    "Diffuse": {
+      "size": 4535360,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/mossy_rock/mossy_rock_diff_2k.jpg",
+      "md5": "8e55bbeeef1db0d2d0cae85515812c46"
+    },
+    "nor_dx": {
+      "size": 4030316,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/mossy_rock/mossy_rock_nor_dx_2k.jpg",
+      "md5": "81add85cd2c93ee7dd4c33c522f0b5be"
+    },
+    "arm": {
+      "size": 3799947,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/mossy_rock/mossy_rock_arm_2k.jpg",
+      "md5": "7aa8634ba2202439a413113c9e617b83"
+    }
+  }
+}

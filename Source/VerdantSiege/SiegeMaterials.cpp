@@ -230,7 +230,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     auto* W=Expr<UMaterialExpressionWorldPosition>(M);
     auto* VN=Expr<UMaterialExpressionVertexNormalWS>(M);auto* N=Expr<UMaterialExpressionVertexInterpolator>(M);N->Input.Expression=VN;
     if(Kind==0) {
-        Tex(TEXT("Grass"));Tex(TEXT("Rock"));Tex(TEXT("Dirt"));Tex(TEXT("Leafy"));Tex(TEXT("Dry"));Tex(TEXT("GrassStones"));Add(TEXT("W"),W);Add(TEXT("N"),N);
+        Tex(TEXT("Grass"));Tex(TEXT("Rock"));Tex(TEXT("Dirt"));Tex(TEXT("Leafy"));Tex(TEXT("Dry"));Tex(TEXT("GrassStones"));Tex(TEXT("ForestRock"));Add(TEXT("W"),W);Add(TEXT("N"),N);
         auto* Canopy=Expr<UMaterialExpressionTextureObjectParameter>(M);Canopy->ParameterName=TEXT("CanopyMask");
         Canopy->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
         auto* CanopyHeights=Expr<UMaterialExpressionTextureObjectParameter>(M);CanopyHeights->ParameterName=TEXT("CanopyHeights");
@@ -262,8 +262,10 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         C->IncludeFilePaths.Add(TEXT("/VerdantSiege/Surface.ush"));
         C->IncludeFilePaths.Add(TEXT("/VerdantSiege/MeadowCanopy.ush"));
         C->Code=TEXT("VSSurface f;float rock=f.sandBedrock(Bedrock,BedrockSampler,W,RockOnly);float3 wave=f.sandWaveField(Dunes,DunesSampler,W,N,Sand,RockOnly)*(1-rock);float4 base=f.color(Grass,Leafy,Dry,Dirt,Rock,GrassSampler,W,N,RockOnly,Cover,Sand,wave.z,rock);float stones=f.grassStonesWeight(Canopy,CanopySampler,W,N,RockOnly,Sand);if(stones>.001)base.rgb=lerp(base.rgb,f.grassStonesColor(GrassStones,GrassStonesSampler,W,base.rgb),stones);float2 canopy=MeadowMaskCoverage(Canopy,CanopySampler,W);float weight=canopy.x*(1-smoothstep(.12,.38,Sand))*(1-f.road(W))*(1-saturate(f.rock(W,N,RockOnly,f.cliffSection(W))));if(weight>.001)base.rgb=lerp(base.rgb,LowGrassProjectColor(base.rgb,ShrubCanopyColor(Foliage,FoliageSampler,Heights,HeightsSampler,W,Eye,canopy.y),1),weight*.96);return base;");
+        C->Code.ReplaceInline(TEXT("return base;"),TEXT("base.rgb=f.forestColor(ForestRock,ForestRockSampler,W,N,Sand,base.rgb);return base;"));
         auto* Micro=Expr<UMaterialExpressionCustom>(M);Micro->Inputs.Reset();Micro->OutputType=CMOT_Float3;
         auto MI=[&](FName Name,UMaterialExpression* E){FCustomInput I;I.InputName=Name;I.Input.Expression=E;Micro->Inputs.Add(I);};
+        auto* ForestNormal=Expr<UMaterialExpressionTextureObjectParameter>(M);ForestNormal->ParameterName=TEXT("ForestRockNormal");ForestNormal->Texture=Canopy->Texture;MI(TEXT("ForestRockNormal"),ForestNormal);
         for(const TCHAR* NormalName:{TEXT("GrassNormal"),TEXT("RockNormal"),TEXT("DirtNormal"),TEXT("LeafyNormal"),TEXT("DryNormal")}){auto* TX=Expr<UMaterialExpressionTextureObjectParameter>(M);TX->ParameterName=NormalName;TX->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));MI(NormalName,TX);}
         MI(TEXT("W"),W);MI(TEXT("N"),N);MI(TEXT("RockOnly"),R);MI(TEXT("Cover"),Cover);
         MI(TEXT("Canopy"),Canopy);MI(TEXT("Heights"),CanopyHeights);MI(TEXT("Eye"),View);
@@ -272,14 +274,17 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Micro->IncludeFilePaths.Add(TEXT("/VerdantSiege/MeadowCanopy.ush"));
         Micro->Code=TEXT("VSSurface f;float rock=f.sandBedrock(Bedrock,BedrockSampler,W,RockOnly);float3 wave=f.sandWaveField(Dunes,DunesSampler,W,N,Sand,RockOnly)*(1-rock);float3 base=f.normal(GrassNormal,LeafyNormal,DryNormal,DirtNormal,RockNormal,GrassNormalSampler,W,N,RockOnly,Cover,Sand,wave.xy,rock);float2 canopy=MeadowMaskCoverage(Canopy,CanopySampler,W);float weight=canopy.x*(1-smoothstep(.12,.38,Sand))*(1-f.road(W))*(1-saturate(f.rock(W,N,RockOnly,f.cliffSection(W))));if(weight>.001)base=normalize(lerp(base,ShrubCanopyNormal(Heights,HeightsSampler,W,N,Eye,canopy.y),weight*.96));return base;");
         M->GetEditorOnlyData()->Normal.Expression=Micro;
+        Micro->Code.ReplaceInline(TEXT("return base;"),TEXT("return f.forestNormal(ForestRockNormal,ForestRockNormalSampler,W,N,Sand,base);"));
         M->bTangentSpaceNormal=false;
         auto* Finish=Expr<UMaterialExpressionCustom>(M);Finish->OutputType=CMOT_Float2;Finish->Inputs.Reset();
         auto FI=[&](FName Name,UMaterialExpression* E){FCustomInput I;I.InputName=Name;I.Input.Expression=E;Finish->Inputs.Add(I);};
+        auto* ForestARM=Expr<UMaterialExpressionTextureObjectParameter>(M);ForestARM->ParameterName=TEXT("ForestRockARM");ForestARM->Texture=Canopy->Texture;FI(TEXT("ForestRockARM"),ForestARM);
         for(const TCHAR* MapName:{TEXT("GrassARM"),TEXT("RockARM"),TEXT("DirtARM"),TEXT("LeafyARM"),TEXT("DryARM")}){auto* TX=Expr<UMaterialExpressionTextureObjectParameter>(M);TX->ParameterName=MapName;TX->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));FI(MapName,TX);}
         FI(TEXT("W"),W);FI(TEXT("N"),N);FI(TEXT("RockOnly"),R);FI(TEXT("Cover"),Cover);FI(TEXT("Canopy"),Canopy);Finish->IncludeFilePaths.Add(TEXT("/VerdantSiege/Surface.ush"));
         Finish->IncludeFilePaths.Add(TEXT("/VerdantSiege/MeadowCanopy.ush"));
         AddSand(Finish,false);
         Finish->Code=TEXT("VSSurface f;float rock=f.sandBedrock(Bedrock,BedrockSampler,W,RockOnly);float2 base=f.finish(GrassARM,LeafyARM,DryARM,DirtARM,RockARM,GrassARMSampler,W,N,RockOnly,Cover,Sand,rock);float weight=MeadowMaskCoverage(Canopy,CanopySampler,W).x*(1-smoothstep(.12,.38,Sand))*(1-f.road(W))*(1-saturate(f.rock(W,N,RockOnly,f.cliffSection(W))));return lerp(base,float2(.89,.87),weight*.96);");
+        Finish->Code.ReplaceInline(TEXT("return lerp(base,float2(.89,.87),weight*.96);"),TEXT("base=lerp(base,float2(.89,.87),weight*.96);return f.forestFinish(ForestRockARM,ForestRockARMSampler,W,N,Sand,base);"));
         auto* Rough=Expr<UMaterialExpressionComponentMask>(M);Rough->Input.Expression=Finish;Rough->R=true;Rough->G=Rough->B=Rough->A=false;M->GetEditorOnlyData()->Roughness.Expression=Rough;
         auto* AO=Expr<UMaterialExpressionComponentMask>(M);AO->Input.Expression=Finish;AO->G=true;AO->R=AO->B=AO->A=false;M->GetEditorOnlyData()->AmbientOcclusion.Expression=AO;
     } else if(Kind==9) {
@@ -302,29 +307,16 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     } else if(Kind==14) {
         Tex(TEXT("ScanColor"));Tex(TEXT("ScanNormal"));Tex(TEXT("ScanARM"));Tex(TEXT("SandColor"));
         Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
-        auto* Height = Expr<UMaterialExpressionTextureCoordinate>(M);
-        Height->CoordinateIndex = 1;
-        Add(TEXT("LocalHeight"), Height);
-        Add(TEXT("W"), W);
-        C->IncludeFilePaths.Add(TEXT("/VerdantSiege/Surface.ush"));
-        C->Code = TEXT(R"(
-            VSSurface surface;
-            float3 rock = Texture2DSample(ScanColor, ScanColorSampler, UV).rgb;
-            float gray = dot(rock, float3(.2126,.7152,.0722));
-            rock = lerp(rock, gray * float3(1.13, 1, .80), .24);
-            float3 sand = Texture2DSample(SandColor, SandColorSampler, surface.uv(W, 265)).rgb * float3(.88,.87,.74);
-            float irregularity = surface.noise(W.xy / 23) * .13 + surface.noise(W.xy / 69) * .11;
-            float dust = 1 - smoothstep(.43, .68, LocalHeight.x + irregularity - .12);
-            return float4(lerp(rock, sand, .10 + .55 * dust), 1);
-        )");
+        auto* LocalHeight=Expr<UMaterialExpressionTextureCoordinate>(M);LocalHeight->CoordinateIndex=1;
+        Add(TEXT("LocalHeight"),LocalHeight);Add(TEXT("W"),W);
+        C->Code=TEXT("float3 rock=Texture2DSample(ScanColor,ScanColorSampler,UV).rgb;float3 sand=Texture2DSample(SandColor,SandColorSampler,W.xy/265).rgb*float3(.88,.87,.74);float dust=1-smoothstep(.48,.78,LocalHeight.x);return float4(lerp(rock,sand,.18+dust*.42),1);");
         auto* Normal=Expr<UMaterialExpressionCustom>(M);Normal->OutputType=CMOT_Float3;Normal->Inputs=C->Inputs;
         Normal->Code=TEXT("float3 n=Texture2DSample(ScanNormal,ScanNormalSampler,UV).rgb*2-1;return normalize(float3(n.x,-n.y,n.z));");
         M->GetEditorOnlyData()->Normal.Expression=Normal;M->bTangentSpaceNormal=true;
         for(int32 I=0;I<2;++I) {
             auto* Finish=Expr<UMaterialExpressionCustom>(M);Finish->OutputType=CMOT_Float1;Finish->Inputs=C->Inputs;
             Finish->Code=I?TEXT("return Texture2DSample(ScanARM,ScanARMSampler,UV).r;"):TEXT("return clamp(Texture2DSample(ScanARM,ScanARMSampler,UV).g,.66,.99);");
-            if(I) M->GetEditorOnlyData()->AmbientOcclusion.Expression=Finish;
-            else M->GetEditorOnlyData()->Roughness.Expression=Finish;
+            if(I)M->GetEditorOnlyData()->AmbientOcclusion.Expression=Finish;else M->GetEditorOnlyData()->Roughness.Expression=Finish;
         }
     } else if(Kind==13) {
         Tex(TEXT("Relief"));Tex(TEXT("Mask"));
@@ -444,20 +436,11 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     else M->GetEditorOnlyData()->EmissiveColor.Expression=RGB;
     if(Kind==5||Kind==7||Kind==11){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
     else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->OpacityMask.Expression=A;}
-    if(Kind==13) {
-        auto* Dither=Expr<UMaterialExpressionMaterialFunctionCall>(M);
-        auto* Function=LoadObject<UMaterialFunctionInterface>(nullptr,TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA"));
-        const bool Ready=Function&&Dither->SetMaterialFunction(Function);check(Ready);
-        for(int32 I=0;I<Dither->FunctionInputs.Num();++I) if(Dither->GetInputName(I).ToString().Contains(TEXT("Alpha"))) {
-            Dither->FunctionInputs[I].Input.Expression=M->GetEditorOnlyData()->OpacityMask.Expression;break;
-        }
-        M->GetEditorOnlyData()->OpacityMask.Expression=Dither;
-    }
     M->PostEditChange();
-    FString File=FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension());
+    FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
     IFileManager::Get().MakeDirectory(*FPaths::GetPath(File),true);
     FSavePackageArgs Save;Save.TopLevelFlags=RF_Public|RF_Standalone;Save.SaveFlags=SAVE_NoError;
-    UPackage::SavePackage(Package,M,*File,Save);
+    checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
     return M;
 }
 #endif
@@ -471,9 +454,9 @@ void ASiegeGameMode::CreateMaterials() {
         return LoadObject<UMaterial>(nullptr,*(FString(TEXT("/Game/Materials/"))+Name+TEXT(".")+Name));
 #endif
     };
-    auto* Ground=Get(TEXT("M_SurfaceTerrain_StoneFoundations_R1"),0);auto* Sprite=Get(TEXT("M_GreenOrcs_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
+    auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_GreenOrcs_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
-    for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass"))}) {
+    for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
             const bool Color=FCString::Strcmp(Channel,TEXT("Color"))==0;
             auto* T=LoadArt(TEXT("PBR/")+Set.Value+Channel+TEXT(".jpg"),true,Color,TF_Default);Resources.Add(T);
@@ -486,7 +469,7 @@ void ASiegeGameMode::CreateMaterials() {
     Resources.Add(CanopyMaps.Leaves);Resources.Add(CanopyMaps.Relief);
     GroundMaterial->SetTextureParameterValue(TEXT("CanopyLeaves"),CanopyMaps.Leaves);
     GroundMaterial->SetTextureParameterValue(TEXT("CanopyHeights"),CanopyMaps.Relief);
-    GrassVolumeMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_LowGrassVolume_R7"),13),this);Resources.Add(GrassVolumeMaterial);
+    GrassVolumeMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_LowGrassVolume_Stable_R8"),13),this);Resources.Add(GrassVolumeMaterial);
     GrassVolumeMaterial->SetTextureParameterValue(TEXT("Relief"),CanopyMaps.Relief);
     auto MakeTint=[&](FLinearColor Color){auto* M=UMaterialInstanceDynamic::Create(Solid,this);M->SetVectorParameterValue(TEXT("Tint"),Color);Resources.Add(M);return M;};
     auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
@@ -509,16 +492,13 @@ void ASiegeGameMode::CreateMaterials() {
     auto* ConcreteTop = LoadArt(TEXT("Platforms/ConcreteTopColor.jpg"), true, true, TF_Default);
     Resources.Add(ConcreteTop);
     ConcreteMaterial->SetTextureParameterValue(TEXT("ConcreteTop"), ConcreteTop);
-    auto* OutcropMaterial = Get(TEXT("M_SandOutcrop_R1"), 14);
-    for (int32 Variant = 0; Variant < SandOutcropVariants; ++Variant) {
-        auto* Material = UMaterialInstanceDynamic::Create(OutcropMaterial, this);
-        SandOutcropMaterials.Add(Material);
-        Material->SetTextureParameterValue(TEXT("SandColor"), GroundMaterial->K2_GetTextureParameterValue(TEXT("Dry")));
-        for (const TCHAR* Channel : {TEXT("Color"), TEXT("Normal"), TEXT("ARM")}) {
-            const bool IsColor = FCString::Strcmp(Channel, TEXT("Color")) == 0;
-            auto* Map = LoadArt(FString::Printf(TEXT("SandOutcrops/Rock%d%s.jpg"), Variant, Channel), true, IsColor, TF_Default);
-            Resources.Add(Map);
-            Material->SetTextureParameterValue(FName(*(FString(TEXT("Scan")) + Channel)), Map);
+    auto* PebbleMaterial=Get(TEXT("M_SandPebbles_R1"),14);
+    for(int32 Variant=0;Variant<4;++Variant) {
+        auto* Material=UMaterialInstanceDynamic::Create(PebbleMaterial,this);SandPebbleMaterials.Add(Material);
+        Material->SetTextureParameterValue(TEXT("SandColor"),GroundMaterial->K2_GetTextureParameterValue(TEXT("Dry")));
+        for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
+            auto* Map=LoadArt(FString::Printf(TEXT("SandPebbles/Rock%d%s.jpg"),Variant,Channel),true,FCString::Strcmp(Channel,TEXT("Color"))==0,TF_Default);
+            Resources.Add(Map);Material->SetTextureParameterValue(FName(*(FString(TEXT("Scan"))+Channel)),Map);
         }
     }
     auto* InfantryAtlas=LoadArt(TEXT("Units/InfantryRun.png"),false,true,TF_Bilinear);

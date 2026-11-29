@@ -1,0 +1,241 @@
+{
+  "Date": "2026-11-28",
+  "Build": "Succeeded",
+  "Module": "UnrealEditor-VerdantSiege-58405.dll",
+  "TurfBladesBefore": [
+    240,
+    165,
+    110
+  ],
+  "TurfBladesAfter": [
+    72,
+    48,
+    30
+  ],
+  "TurfBladeHalfWidthBefore": [
+    0.95,
+    1.65
+  ],
+  "TurfBladeHalfWidthAfter": [
+    0.55,
+    0.95
+  ],
+  "OtherGrassBladesBefore": [
+    64,
+    43,
+    27
+  ],
+  "OtherGrassBladesAfter": [
+    32,
+    22,
+    14
+  ],
+  "PlantInstanceCountsUnchanged": true,
+  "PlantMeshes": [
+    {
+      "Species": 1,
+      "Instances": 0,
+      "TrianglesBefore": [
+        320,
+        215,
+        81
+      ],
+      "TrianglesAfter": [
+        160,
+        110,
+        42
+      ]
+    },
+    {
+      "Species": 2,
+      "Instances": 232,
+      "TrianglesBefore": [
+        320,
+        215,
+        81
+      ],
+      "TrianglesAfter": [
+        160,
+        110,
+        42
+      ]
+    },
+    {
+      "Species": 3,
+      "Instances": 0,
+      "TrianglesBefore": [
+        320,
+        215,
+        81
+      ],
+      "TrianglesAfter": [
+        160,
+        110,
+        42
+      ]
+    },
+    {
+      "Species": 4,
+      "Instances": 54,
+      "TrianglesBefore": [
+        1246,
+        644,
+        408
+      ],
+      "TrianglesAfter": [
+        1246,
+        644,
+        408
+      ]
+    },
+    {
+      "Species": 5,
+      "Instances": 99,
+      "TrianglesBefore": [
+        1188,
+        630,
+        270
+      ],
+      "TrianglesAfter": [
+        1188,
+        630,
+        270
+      ]
+    },
+    {
+      "Species": 6,
+      "Instances": 75,
+      "TrianglesBefore": [
+        383,
+        257,
+        123
+      ],
+      "TrianglesAfter": [
+        223,
+        152,
+        84
+      ]
+    },
+    {
+      "Species": 7,
+      "Instances": 2915,
+      "TrianglesBefore": [
+        1200,
+        825,
+        330
+      ],
+      "TrianglesAfter": [
+        360,
+        240,
+        90
+      ]
+    },
+    {
+      "Species": 8,
+      "Instances": 61,
+      "TrianglesBefore": [
+        162,
+        138,
+        92
+      ],
+      "TrianglesAfter": [
+        162,
+        138,
+        92
+      ]
+    },
+    {
+      "Species": 10,
+      "Instances": 19,
+      "TrianglesBefore": [
+        1596,
+        1120,
+        672
+      ],
+      "TrianglesAfter": [
+        1596,
+        1120,
+        672
+      ]
+    },
+    {
+      "Species": 11,
+      "Instances": 11,
+      "TrianglesBefore": [
+        1824,
+        1280,
+        768
+      ],
+      "TrianglesAfter": [
+        1824,
+        1280,
+        768
+      ]
+    },
+    {
+      "Species": 12,
+      "Instances": 10,
+      "TrianglesBefore": [
+        1596,
+        1120,
+        672
+      ],
+      "TrianglesAfter": [
+        1596,
+        1120,
+        672
+      ]
+    },
+    {
+      "Species": 13,
+      "Instances": 11,
+      "TrianglesBefore": [
+        2680,
+        1900,
+        1160
+      ],
+      "TrianglesAfter": [
+        2680,
+        1900,
+        1160
+      ]
+    },
+    {
+      "Species": 14,
+      "Instances": 9,
+      "TrianglesBefore": [
+        2508,
+        1760,
+        1056
+      ],
+      "TrianglesAfter": [
+        2508,
+        1760,
+        1056
+      ]
+    }
+  ],
+  "Checks": [
+    "all plant mesh vertices stay off sand: PASS",
+    "foliage leaves the road and foundations clear: PASS",
+    "no vegetation below the mountain foot in the mob valley: PASS",
+    "dense cover occupies 60 percent of eligible green cells: PASS",
+    "spaced meadow trees are present: PASS",
+    "six distinct meadow rock meshes are present: PASS",
+    "all five terrain surfaces use full resident 2048px PBR maps: PASS",
+    "low grass shader uses resident linear 2048px blade and relief maps: PASS",
+    "low grass has a real raised masked layer with collision disabled: PASS",
+    "low grass shader area reduced by 20 percent: PASS",
+    "sand deposits contain larger chunks and partly buried slabs: FAIL",
+    "sand stone vertices stay on sand and clear of the road and foundations: PASS",
+    "sand stones do not change collision or navigation: PASS",
+    "native resolution and temporal AA with motion blur and depth of field disabled: PASS"
+  ],
+  "KnownConcurrentFailure": "Large sand stones were replaced by the pebble generator in concurrent source changes; the large-stone presence check fails. All vegetation checks pass.",
+  "VerificationExitCode": 1,
+  "Images": [
+    "Before.png",
+    "After.png",
+    "MeadowDetail.png"
+  ]
+}

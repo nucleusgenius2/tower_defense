@@ -1,0 +1,138 @@
+[
+  {
+    "asset": "namaqualand_boulder_02",
+    "model": "Rock0",
+    "source": "https://polyhaven.com/a/namaqualand_boulder_02",
+    "license": "CC0-1.0",
+    "sourceFiles": {
+      "include": {
+        "namaqualand_boulder_02.bin": {
+          "size": 2297768,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_02/namaqualand_boulder_02.bin",
+          "md5": "aa8f2212633a07a7e9a805e90977f4fd"
+        },
+        "textures/namaqualand_boulder_02_diff_2k.jpg": {
+          "size": 3867934,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_diff_2k.jpg",
+          "md5": "0f37f02ceb397383a0d0bddfaef4441d"
+        },
+        "textures/namaqualand_boulder_02_arm_2k.jpg": {
+          "size": 2914937,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_arm_2k.jpg",
+          "md5": "732a68f2aeb07223278987dfcafe83ac"
+        },
+        "textures/namaqualand_boulder_02_nor_gl_2k.jpg": {
+          "size": 3919158,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_nor_gl_2k.jpg",
+          "md5": "9591cab5cf9658a9eb23da834856a661"
+        }
+      },
+      "size": 2818,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf",
+      "md5": "9193646b820fdbc76cb9c3c77f0c5c38"
+    },
+    "use": "Small half-buried sand stones only, 18\u201378 cm wide; no large boulders"
+  },
+  {
+    "asset": "namaqualand_boulder_03",
+    "model": "Rock1",
+    "source": "https://polyhaven.com/a/namaqualand_boulder_03",
+    "license": "CC0-1.0",
+    "sourceFiles": {
+      "include": {
+        "textures/namaqualand_boulder_03_arm_2k.jpg": {
+          "size": 2441884,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_03/namaqualand_boulder_03_arm_2k.jpg",
+          "md5": "3c5421ec927e1f25d62c75ae69474402"
+        },
+        "namaqualand_boulder_03.bin": {
+          "size": 1450268,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_03/namaqualand_boulder_03.bin",
+          "md5": "ded61ea310a66144546eac2a891b6dba"
+        },
+        "textures/namaqualand_boulder_03_nor_gl_2k.jpg": {
+          "size": 2919390,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_03/namaqualand_boulder_03_nor_gl_2k.jpg",
+          "md5": "28de2b985022f5329bc5ff47b8648e20"
+        },
+        "textures/namaqualand_boulder_03_diff_2k.jpg": {
+          "size": 3341422,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_03/namaqualand_boulder_03_diff_2k.jpg",
+          "md5": "15932af831e44b675c18c3ef54398dc8"
+        }
+      },
+      "size": 2823,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/namaqualand_boulder_03/namaqualand_boulder_03_2k.gltf",
+      "md5": "51e9fe01b1b5420b955488ba907497c8"
+    },
+    "use": "Small half-buried sand stones only, 18\u201378 cm wide; no large boulders"
+  },
+  {
+    "asset": "namaqualand_boulder_04",
+    "model": "Rock2",
+    "source": "https://polyhaven.com/a/namaqualand_boulder_04",
+    "license": "CC0-1.0",
+    "sourceFiles": {
+      "include": {
+        "textures/namaqualand_boulder_04_nor_gl_2k.jpg": {
+          "size": 3152936,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_04/namaqualand_boulder_04_nor_gl_2k.jpg",
+          "md5": "889dbf0a767d24e54ac47b98a6beab73"
+        },
+        "textures/namaqualand_boulder_04_arm_2k.jpg": {
+          "size": 2312195,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_04/namaqualand_boulder_04_arm_2k.jpg",
+          "md5": "96359f20e2193209100c7ae3a8e41720"
+        },
+        "textures/namaqualand_boulder_04_diff_2k.jpg": {
+          "size": 3338065,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_04/namaqualand_boulder_04_diff_2k.jpg",
+          "md5": "9de0d9fe68a7567c23a40600cd0c1d04"
+        },
+        "namaqualand_boulder_04.bin": {
+          "size": 1319676,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_04/namaqualand_boulder_04.bin",
+          "md5": "bd83376dfe39432568dc13a8fb738953"
+        }
+      },
+      "size": 2818,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/namaqualand_boulder_04/namaqualand_boulder_04_2k.gltf",
+      "md5": "ea9a944e115a14b01a56d010d0b25e62"
+    },
+    "use": "Small half-buried sand stones only, 18\u201378 cm wide; no large boulders"
+  },
+  {
+    "asset": "namaqualand_boulder_06",
+    "model": "Rock3",
+    "source": "https://polyhaven.com/a/namaqualand_boulder_06",
+    "license": "CC0-1.0",
+    "sourceFiles": {
+      "include": {
+        "textures/namaqualand_boulder_06_nor_gl_2k.jpg": {
+          "size": 4366385,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_06/namaqualand_boulder_06_nor_gl_2k.jpg",
+          "md5": "a44dff0ded5430f4d19a94d850d3a4af"
+        },
+        "textures/namaqualand_boulder_06_diff_2k.jpg": {
+          "size": 3735726,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_06/namaqualand_boulder_06_diff_2k.jpg",
+          "md5": "fb5a616f9ee20a2a3cd9b92198673058"
+        },
+        "textures/namaqualand_boulder_06_arm_2k.jpg": {
+          "size": 2673250,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_06/namaqualand_boulder_06_arm_2k.jpg",
+          "md5": "25da5def4ce1325cb46c10ab824da32a"
+        },
+        "namaqualand_boulder_06.bin": {
+          "size": 2463356,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_06/namaqualand_boulder_06.bin",
+          "md5": "1643b528fa072dc3bf5bc5ad6add1933"
+        }
+      },
+      "size": 2880,
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/namaqualand_boulder_06/namaqualand_boulder_06_2k.gltf",
+      "md5": "2e782a3c6f9e84d5204d85b034cab502"
+    },
+    "use": "Small half-buried sand stones only, 18\u201378 cm wide; no large boulders"
+  }
+]

@@ -1,0 +1,55 @@
+{
+  "Date": "2026-11-28",
+  "Module": "UnrealEditor-VerdantSiege-58406.dll",
+  "Build": "Succeeded",
+  "TurfBladesDense": [
+    240,
+    165,
+    110
+  ],
+  "TurfBladesSparse": [
+    72,
+    48,
+    30
+  ],
+  "TurfBladesBalanced": [
+    144,
+    96,
+    60
+  ],
+  "TurfBladeHalfWidthBalanced": [
+    0.75,
+    1.25
+  ],
+  "OtherGrassBladesBalanced": [
+    48,
+    32,
+    20
+  ],
+  "PlantInstanceCountsUnchanged": true,
+  "StandCounts": "3147 grass clumps, 289 spaced accents; sparse edges and fuller cores.",
+  "Checks": [
+    "all plant mesh vertices stay off sand: PASS",
+    "foliage leaves the road and foundations clear: PASS",
+    "no vegetation below the mountain foot in the mob valley: PASS",
+    "dense cover occupies 60 percent of eligible green cells: PASS",
+    "spaced meadow trees are present: PASS",
+    "six distinct meadow rock meshes are present: PASS",
+    "all five terrain surfaces use full resident 2048px PBR maps: PASS",
+    "low grass shader uses resident linear 2048px blade and relief maps: PASS",
+    "low grass has a real raised masked layer with collision disabled: PASS",
+    "low grass shader area reduced by 20 percent: PASS",
+    "sand uses scanned layered blocks and integrated rocky outcrops: PASS",
+    "sand stone vertices stay on sand and clear of the road and foundations: PASS",
+    "sand stones do not change collision or navigation: PASS",
+    "scanned sand assets use resident 2048px color normal and ARM maps: PASS",
+    "native resolution and temporal AA with motion blur and depth of field disabled: PASS"
+  ],
+  "ExitCode": 0,
+  "Images": [
+    "RealVegetation.png",
+    "MeadowDetail.png",
+    "Dense.png",
+    "Sparse.png"
+  ]
+}

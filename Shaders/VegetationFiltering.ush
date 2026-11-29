@@ -1,0 +1,27 @@
+#ifndef VERDANT_VEGETATION_FILTERING
+#define VERDANT_VEGETATION_FILTERING
+
+float VegetationPixelSpan(float2 UV)
+{
+    float2 dx=ddx(UV);
+    float2 dy=ddy(UV);
+    // Include both pixel diagonals so the mip covers the entire pixel on slopes.
+    return sqrt(max(dot(dx+dy,dx+dy),dot(dx-dy,dx-dy)));
+}
+
+float VegetationMipLevel(float FootprintInTexels, float MaxMip)
+{
+    return min(log2(max(1.0,FootprintInTexels)),MaxMip);
+}
+
+float4 SampleVegetationMip(Texture2D Map, SamplerState S, float2 UV, float Mip)
+{
+    // The world texture group uses point mip selection. Blend explicitly so
+    // the detail does not flicker as the projected size crosses a mip boundary.
+    float lo=floor(Mip);
+    float4 fine=Texture2DSampleLevel(Map,S,UV,lo);
+    float4 coarse=Texture2DSampleLevel(Map,S,UV,ceil(Mip));
+    return lerp(fine,coarse,frac(Mip));
+}
+
+#endif

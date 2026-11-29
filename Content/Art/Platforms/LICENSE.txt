@@ -1,0 +1,6 @@
+Concrete Layers 02 by Rob Tuytel / Poly Haven
+https://polyhaven.com/a/concrete_layers_02
+Scuffed Cement by Dimitrios Savva and Dario Barresi / Poly Haven
+https://polyhaven.com/a/scuffed_cement
+CC0 1.0 Universal: https://polyhaven.com/license
+Original 2048x2048 maps. DirectX normal map; ARM = ambient occlusion, roughness, metallic.

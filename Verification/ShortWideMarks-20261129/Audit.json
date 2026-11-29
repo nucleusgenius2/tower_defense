@@ -1,0 +1,36 @@
+{
+  "buildSucceeded": true,
+  "platformChecksPassed": true,
+  "platformChecks": [
+    {
+      "name": "concrete uses full 2K PBR maps with linear normals ARM and complete mips",
+      "passed": true
+    },
+    {
+      "name": "18 concrete platforms keep their approved geometry and original build locations",
+      "passed": true
+    },
+    {
+      "name": "all sand outcrops are half buried and leave build platforms and navigation clear",
+      "passed": true
+    },
+    {
+      "name": "concrete footings stay embedded in the ground",
+      "passed": true
+    },
+    {
+      "name": "platform bearing surfaces are continuous without bolt holes",
+      "passed": true
+    }
+  ],
+  "otherReviewFailures": [
+    {
+      "name": "sand outcrops have four distinct shapes and varied sizes",
+      "passed": false
+    }
+  ],
+  "currentGameSessionPreserved": true,
+  "module": "UnrealEditor-VerdantSiege-6295.dll",
+  "approvedPreview": "Design/ConcretePlatform-Proposal/ShortWideMarks-Proposal.png",
+  "stripeWidthCm": 18
+}

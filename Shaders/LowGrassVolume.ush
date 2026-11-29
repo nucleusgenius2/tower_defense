@@ -2,21 +2,31 @@
 #define VERDANT_LOW_GRASS_VOLUME
 #include "/VerdantSiege/MeadowCanopy.ush"
 
+float LowGrassViewDistance(float3 WorldPosition) {
+    return length(DFDemote(ResolvedView.WorldCameraOrigin)-WorldPosition);
+}
+
 float4 ShadeLowGrassVolume(Texture2D Mask,SamplerState MS,float3 W,float3 Crown,float3 GroundColor) {
     float4 mask=Texture2DSampleLevel(Mask,MS,(W.xy-float2(-2400,-3960))/float2(9600,7920),0);
     float fade=smoothstep(.035,.96,mask.r)*(1-step(.28,mask.b));
+    // Beyond the buried range, also mask the blades when the instance stops
+    // running WPO. The terrain canopy continues to provide the grass detail.
+    fade*=step(LowGrassViewDistance(W),6600);
     float light=lerp(.70,1.16,smoothstep(.02,.88,Crown.r))*lerp(.93,1.05,Crown.g);
     return float4(GroundColor*light,fade);
 }
 
 float3 LowGrassVolumeNormal(Texture2D Relief,SamplerState RS,float3 RootW,float3 N,float3 Crown) {
     float2 uv=ShrubCanopyRotate(RootW.xy)/192;
-    float2 slope=Texture2DSampleGrad(Relief,RS,uv,ddx(uv),ddy(uv)).rg*2-1;
+    float footprint=VegetationPixelSpan(uv);
+    float mip=VegetationMipLevel(footprint*2048*1.9,11);
+    float2 slope=SampleVegetationMip(Relief,RS,uv,mip).rg*2-1;
     float2 worldXY=float2(dot(slope,float2(.857,-.515)),dot(slope,float2(.515,.857)))*.55;
     float3 blade=normalize(cross(ddx(RootW),ddy(RootW)));
     if(dot(blade,N)<0) blade=-blade;
-    float3 bent=normalize(lerp(normalize(N),blade,Crown.b>.25&&Crown.b<.75?.58:0));
-    return normalize(bent+float3(worldXY*.2,0));
+    float resolved=1-smoothstep(1,6,footprint*192);
+    float3 bent=normalize(lerp(normalize(N),blade,Crown.b>.25&&Crown.b<.75?.58*resolved:0));
+    return normalize(bent+float3(worldXY*.2*resolved,0));
 }
 
 float3 LowGrassVolumeWind(Texture2D Mask,SamplerState MS,float3 RootW,float3 Up,float Height,float T) {
@@ -24,6 +34,10 @@ float3 LowGrassVolumeWind(Texture2D Mask,SamplerState MS,float3 RootW,float3 Up,
     float fade=smoothstep(.035,.96,Texture2DSampleLevel(Mask,MS,uv,0).r);
     float bend=(sin(T*1.6+RootW.x*.035+RootW.y*.023)*.38
         +sin(T*2.7+RootW.x*.091-RootW.y*.06)*.09)*Height*Height;
-    return Up*(Height*15*(fade-1))+float3(bend,bend*.38,-abs(bend)*.025)*fade;
+    // As blades become subpixel, lower them and their shadows gradually into
+    // the filtered ground canopy. The displacement stays within the 16 cm bound.
+    float detail=1-smoothstep(2900,6200,LowGrassViewDistance(RootW));
+    float burial=lerp(15.5,Height*15*(1-fade),detail);
+    return -Up*burial+float3(bend,bend*.38,-abs(bend)*.025)*fade*detail;
 }
 #endif

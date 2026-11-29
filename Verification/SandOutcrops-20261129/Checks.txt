@@ -1,0 +1,23 @@
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK all plant mesh vertices stay off sand: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK foliage leaves the road and foundations clear: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK no vegetation below the mountain foot in the mob valley: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK dense cover occupies 60 percent of eligible green cells: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK spaced meadow trees are present: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK six distinct meadow rock meshes are present: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK all five terrain surfaces use full resident 2048px PBR maps: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK concrete uses full 2K PBR maps with linear normals ARM and complete mips: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK 18 concrete platforms keep their approved geometry and original build locations: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK sand outcrops have four distinct shapes and varied sizes: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK all sand outcrops are half buried and leave build platforms and navigation clear: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: Sand outcrop audit: 16 rocks, 4 shapes, 48-372 cm wide, 0.00000 cm maximum burial error.
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK concrete footings stay embedded in the ground: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK platform bearing surfaces are continuous without bolt holes: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK low grass shader uses resident linear 2048px blade and relief maps: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK low grass has a real raised masked layer with collision disabled: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK low grass shader area reduced by 20 percent: PASS
+[2026.11.28-22.00.55:125][  5]LogTemp: Display: SIEGE CHECK painted grass stones use an ordinary resident color texture within 2048px: PASS
+[2026.11.28-22.00.55:126][  5]LogTemp: Display: SIEGE CHECK painted stone texture replaces 20 percent of ordinary highland grass by area: PASS
+[2026.11.28-22.00.55:126][  5]LogTemp: Display: SIEGE CHECK painted stone texture stays out of the low grass canopy and sand: PASS
+[2026.11.28-22.00.55:126][  5]LogTemp: Display: SIEGE CHECK painted stone texture stays above the valley and out of the walkable mob route: PASS
+[2026.11.28-22.00.55:126][  5]LogTemp: Display: SIEGE CHECK native resolution and temporal AA with motion blur and depth of field disabled: PASS
+[2026.11.28-22.01.25:187][315]LogWindows: FPlatformMisc::RequestExitWithStatus(0, 0, <NoCallSiteInfo>)

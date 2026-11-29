@@ -1,0 +1,15 @@
+{
+  "module": "UnrealEditor-VerdantSiege-6304.dll",
+  "restoredSandGeneratorSHA256": "BDB875BA6AED9FCFD6D880F8C373563EA019C498FDC5480C95C15B0509D9C67F",
+  "restoredSandGeneratorMatchesRecoveredSource": true,
+  "retainedInlayCount": 6,
+  "retiredOverlappingInlayCount": 10,
+  "unchangedInlaySampleCount": 43719,
+  "sandRockFoothillFraction": 0.08886957913637161,
+  "sandRockPerimeterFraction": 0.7053202390670776,
+  "sandMaximumSlope": 0.662554144859314,
+  "forestMaximumHeightCm": 279.133056640625,
+  "forestMaximumSlope": 0.6625522375106812,
+  "checks": 78,
+  "failed": 0
+}

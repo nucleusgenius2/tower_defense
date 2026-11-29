@@ -183,7 +183,9 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
     const bool Meadow = Plant == DryGrass;
     const bool Turf = Plant == MeadowTurf;
     const int32 Count[] = {48, 32, 20};
-    const int32 TurfCount[]={144,96,60};
+    const int32 TurfCount[]={144,80,40};
+    // Keep each tuft's footprint as its blades become too narrow to sample.
+    const float TurfWidth[]={1.f,1.53f,2.85f};
     const float SpreadRadius = Turf ? 43.f : Tall ? 39.f : Meadow ? 40.f : 33.f;
     for (int32 I = 0; I < (Turf?TurfCount[LOD]:Count[LOD]); ++I) {
         const float Angle = Random.FRandRange(0, 2 * PI);
@@ -193,7 +195,8 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
         const float RootAngle=Random.FRandRange(0,2*PI);
         const FVector3f Root(FMath::Cos(RootAngle)*Spread,FMath::Sin(RootAngle)*Spread,0);
         const float Z = Turf?Random.FRandRange(19.f,40.f):Random.FRandRange(23.f, 42.f) - Spread * .42f + (Tall ? 8.f : Meadow ? -3.f : 0.f);
-        const float Width = (Turf?Random.FRandRange(.75f,1.25f):Random.FRandRange(1.2f,2.1f)) * (LOD == 2 ? 1.12f : 1.f);
+        const float Width = Turf ? Random.FRandRange(.75f,1.25f)*TurfWidth[LOD] :
+            Random.FRandRange(1.2f,2.1f)*(LOD==2?1.12f:1.f);
         const float Lean=Random.FRandRange(.58f,.94f)*(Tall?.56f:1.f);
         const FVector3f Mid = Root + Along * (Z * Lean * .16f) + FVector3f(0, 0, Z * .55f);
         const FVector3f Crown = Root + Along * (Z * Lean * .49f) + FVector3f(0,0,Z*.89f);
@@ -897,8 +900,9 @@ void ASiegeGameMode::CreateVegetation() {
         Params.bAllowCpuAccess = true;
         if (!Mesh->BuildFromMeshDescriptions({&Near, &Play, &Far}, Params)) continue;
         Mesh->GetRenderData()->ScreenSize[0].Default = 1.f;
-        Mesh->GetRenderData()->ScreenSize[1].Default = .043f;
-        Mesh->GetRenderData()->ScreenSize[2].Default = .019f;
+        // Pick the wider turf blades before the fine silhouettes become subpixel.
+        Mesh->GetRenderData()->ScreenSize[1].Default = Plant==MeadowTurf ? .090f : .043f;
+        Mesh->GetRenderData()->ScreenSize[2].Default = Plant==MeadowTurf ? .055f : .019f;
 
         auto* Batch = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
         Batch->ComponentTags.Add(TEXT("MeadowPlant"));
@@ -1122,7 +1126,8 @@ void ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied) {
     FRandomStream Random(621409);
     auto PlaceTree=[&](FVector2f At) {
         if(!HighlandFootprint(At,230.f)||!CanGrowAt(At,230.f)) return false;
-        if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Other,At)<FMath::Square(710.f);})) return false;
+        const float Spacing=FMath::Abs(At.Y)-Edge(At.X,At.Y>0?1:-1)>1100?440.f:710.f;
+        if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Other,At)<FMath::Square(Spacing);})) return false;
         const float Scale=Random.FRandRange(.84f,1.06f);
         const int32 Species=Occupied.Num()%Variants;
         Trees[Species].Emplace(FRotator(0,Random.FRandRange(0.f,360.f),0),
@@ -1140,11 +1145,11 @@ void ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied) {
             if(PlaceTree(FVector2f(X,Y))) break;
         }
     }
-    for(int32 Row=7;Row<VegetationRows-6;Row+=15) for(int32 Col=7;Col<VegetationColumns-6;Col+=15) {
+    for(int32 Row=5;Row<VegetationRows-4;Row+=8) for(int32 Col=5;Col<VegetationColumns-4;Col+=8) {
         FVector2f At=VegetationCellCenter(Row*VegetationColumns+Col);
         At+=FVector2f(Random.FRandRange(-255.f,255.f),Random.FRandRange(-255.f,255.f));
-        if(At.X>-400&&At.X<5400&&FMath::Abs(At.Y)<2400) continue;
-        if(Random.FRand()>.68f) continue;
+        if(FMath::Abs(At.Y)-Edge(At.X,At.Y>0?1:-1)<1050)continue;
+        if(Random.FRand()>.88f) continue;
         PlaceTree(At);
     }
     for(int32 Variant=0;Variant<Variants;++Variant) {

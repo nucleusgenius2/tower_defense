@@ -37,6 +37,7 @@ void ASiegeGameMode::Verify() {
     FString OutputDir=FPaths::ProjectDir()/TEXT(".task/verification");
     bool CustomOutput=FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),OutputDir);
     if(Stage==0) {
+        VerifyCamera(Check);
         int32 SandPlants=0,BlockedPlants=0,LowlandPlants=0,Trees=0,RockVariants=0;
         CheckVegetation(SandPlants,BlockedPlants,LowlandPlants,Trees,RockVariants);
         Check(TEXT("all plant mesh vertices stay off sand"),SandPlants==0);
@@ -48,13 +49,13 @@ void ASiegeGameMode::Verify() {
         UE_LOG(LogTemp,Display,TEXT("Vegetation audit: %d sand overlaps, %d blocked overlaps, %d lowland overlaps, %d trees, %d rock variants, %d/%d dense cells."),
             SandPlants,BlockedPlants,LowlandPlants,Trees,RockVariants,DenseCoverCells,EligibleCoverCells);
         bool FullResolution=true;
-        for(const TCHAR* Surface:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dry"),TEXT("Dirt"),TEXT("Rock")}) {
+        for(const TCHAR* Surface:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dry"),TEXT("Dirt"),TEXT("Rock"),TEXT("ForestRock")}) {
             for(const TCHAR* Channel:{TEXT(""),TEXT("Normal"),TEXT("ARM")}) {
                 auto* Texture=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(FName(*(FString(Surface)+Channel))));
                 FullResolution&=Texture&&Texture->GetSizeX()==2048&&Texture->GetSizeY()==2048&&Texture->NeverStream;
             }
         }
-        Check(TEXT("all five terrain surfaces use full resident 2048px PBR maps"),FullResolution);
+        Check(TEXT("all six terrain surfaces including mossy forest rock use resident 2048px PBR maps"),FullResolution);
         bool PlatformMaps=true;
         for(const TCHAR* Channel:{TEXT(""),TEXT("Normal"),TEXT("ARM"),TEXT("Top")}) {
             const auto* Map=Cast<UTexture2D>(ConcreteMaterial->K2_GetTextureParameterValue(FName(*(FString(TEXT("Concrete"))+Channel))));
@@ -96,43 +97,124 @@ void ASiegeGameMode::Verify() {
         }
         int32 RockBuildPads = 0;
         int32 Outcrops = 0;
-        double BurialError = 0.0;
-        double MinWidth = MAX_dbl;
-        double MaxWidth = 0.0;
-        bool OnlyOnSand = true;
-        bool PadsClear = true;
-        TSet<const UStaticMesh*> OutcropShapes;
         TInlineComponentArray<UInstancedStaticMeshComponent*> RockBatches(this);
         for (const auto* Batch : RockBatches) {
             if (Batch->ComponentHasTag(TEXT("NaturalStonePlatform"))) RockBuildPads += Batch->GetInstanceCount();
-            if (!Batch->ComponentHasTag(TEXT("SandOutcrop"))) continue;
-            const auto* Mesh = Batch->GetStaticMesh().Get();
-            OutcropShapes.Add(Mesh);
-            const FBox Box = Mesh->GetBoundingBox();
-            for (int32 I = 0; I < Batch->GetInstanceCount(); ++I) {
-                FTransform Instance;
-                if (!Batch->GetInstanceTransform(I, Instance, true)) continue;
-                ++Outcrops;
-                const FVector Center = Instance.TransformPosition(Box.GetCenter());
-                const FVector Size = Box.GetSize() * Instance.GetScale3D();
-                const double Radius = FVector2D(Size).Size() * .5;
-                BurialError = FMath::Max(BurialError, FMath::Abs(Center.Z - Height(Center.X, Center.Y)));
-                MinWidth = FMath::Min(MinWidth, FMath::Max(Size.X, Size.Y));
-                MaxWidth = FMath::Max(MaxWidth, FMath::Max(Size.X, Size.Y));
-                OnlyOnSand &= GroundCoverAt(Center.X, Center.Y).A >= .78f && !Walkable(Center.X, Center.Y, 0);
-                for (const FSiegePad& Pad : Pads) {
-                    PadsClear &= FVector::DistSquaredXY(Pad.Position, Center) >= FMath::Square(Radius + 155.0);
-                }
-            }
+            if (Batch->ComponentHasTag(TEXT("SandOutcrop"))) Outcrops += Batch->GetInstanceCount();
         }
         Check(TEXT("18 concrete platforms keep their approved geometry and original build locations"),
             ConcretePlatforms==18&&StonePlatforms==0&&RockBuildPads==0&&PlatformGeometry&&PadPositionsPreserved);
-        Check(TEXT("sand outcrops have four distinct shapes and varied sizes"),
-            Outcrops>=12&&OutcropShapes.Num()==SandOutcropVariants&&MinWidth<100&&MaxWidth>=290);
-        Check(TEXT("all sand outcrops are half buried and leave build platforms and navigation clear"),
-            Outcrops>0&&BurialError<.01&&OnlyOnSand&&PadsClear);
-        UE_LOG(LogTemp, Display, TEXT("Sand outcrop audit: %d rocks, %d shapes, %.0f-%.0f cm wide, %.5f cm maximum burial error."),
-            Outcrops, OutcropShapes.Num(), MinWidth, MaxWidth, BurialError);
+        Check(TEXT("large separate sand boulders remain removed"),Outcrops==0);
+        int32 Pebbles=0;TSet<const UStaticMesh*> PebbleShapes;
+        double PebbleMin=MAX_dbl,PebbleMax=0,PebbleBurialError=0;bool PebblesClear=true;
+        for(const auto* Batch:RockBatches) {
+            if(!Batch->ComponentHasTag(TEXT("SandPebble")))continue;
+            const auto* Mesh=Batch->GetStaticMesh().Get();PebbleShapes.Add(Mesh);
+            const FBox Box=Mesh->GetBoundingBox();
+            for(int32 I=0;I<Batch->GetInstanceCount();++I) {
+                FTransform Instance;Batch->GetInstanceTransform(I,Instance,true);++Pebbles;
+                const FVector Center=Instance.TransformPosition(Box.GetCenter()),Size=Box.GetSize()*Instance.GetScale3D();
+                const double Width=FMath::Max(Size.X,Size.Y),Radius=FVector2D(Size).Size()*.5;
+                PebbleMin=FMath::Min(PebbleMin,Width);PebbleMax=FMath::Max(PebbleMax,Width);
+                PebbleBurialError=FMath::Max(PebbleBurialError,FMath::Abs(Center.Z-Height(Center.X,Center.Y)));
+                PebblesClear&=GroundCoverAt(Center.X,Center.Y).A>=.85f&&!Walkable(Center.X,Center.Y,0);
+                for(const FSiegePad& Pad:Pads)PebblesClear&=FVector::DistSquaredXY(Pad.Position,Center)>FMath::Square(Radius+150);
+            }
+        }
+        Check(TEXT("four original small scan shapes are restored on sand with no large stones"),Pebbles>=30&&PebbleShapes.Num()==4&&PebbleMin<30&&PebbleMax<=78.01);
+        Check(TEXT("restored sand pebbles are half buried and leave platforms and navigation clear"),PebblesClear&&PebbleBurialError<.01);
+        UE_LOG(LogTemp,Display,TEXT("Restored pebbles: %d, %d shapes, %.1f-%.1fcm wide, burial error %.6fcm."),Pebbles,PebbleShapes.Num(),PebbleMin,PebbleMax,PebbleBurialError);
+        Check(TEXT("inlays outside new slopes retain their samples and overlapping inlays are retired"),
+            SandRockSites.Num()+AbsorbedSandInlays==16&&SandRockSites.Num()>0&&ApprovedInlaySamples>0&&ChangedApprovedInlaySamples==0);
+        FString InventoryText;
+        TSharedPtr<FJsonObject> Inventory;
+        bool InventoryValid=FFileHelper::LoadFileToString(InventoryText,*(FPaths::ProjectConfigDir()/TEXT("MapAssets.json")));
+        if(InventoryValid)InventoryValid=FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InventoryText),Inventory)&&Inventory.IsValid();
+        TSet<FString> ExpectedFiles;
+        const TArray<TSharedPtr<FJsonValue>>* InventoryFiles=nullptr;
+        InventoryValid&=Inventory.IsValid()&&Inventory->TryGetArrayField(TEXT("files"),InventoryFiles);
+        if(InventoryFiles) for(const auto& Entry:*InventoryFiles) {
+            const FString Relative=Entry->AsString();ExpectedFiles.Add(Relative);
+            InventoryValid&=FPaths::FileExists(FPaths::ProjectDir()/Relative);
+        }
+        TArray<FString> ContentFiles;
+        IFileManager::Get().FindFilesRecursive(ContentFiles,*FPaths::ProjectContentDir(),TEXT("*"),true,false);
+        const FString ProjectRoot=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+        for(FString File:ContentFiles) {
+            File=FPaths::ConvertRelativePathToFull(File);FPaths::MakePathRelativeTo(File,*ProjectRoot);File.ReplaceInline(TEXT("\\"),TEXT("/"));
+            InventoryValid&=ExpectedFiles.Contains(File);
+        }
+        Check(TEXT("Content contains exactly the map assets and required provenance files"),
+            InventoryValid&&ExpectedFiles.Num()>0&&ContentFiles.Num()==ExpectedFiles.Num());
+        Check(TEXT("obsolete loose rock generator and importer are removed from the project"),
+            !FPaths::FileExists(FPaths::ProjectDir()/TEXT("Source/VerdantSiege/SiegeSandOutcrops.cpp"))
+            &&!FPaths::FileExists(FPaths::ProjectDir()/TEXT("Tools/Import-SandOutcrops.py")));
+        Check(TEXT("larger mountain rock surfaces grow outward while retaining sandy corridors"),
+            BedrockZoneFractions.X>=0&&BedrockZoneFractions.X<.25f&&BedrockZoneFractions.Y>.20f&&BedrockZoneFractions.Y<.80f
+            &&BedrockZoneFractions.Y>BedrockZoneFractions.X+.15f);
+        bool BedrockClear=true;
+        float RimMax[2]={},FootMax=0;
+        int32 BedrockSandLeaks=0,BedrockPadLeaks=0,BedrockValleyLeaks=0;
+        for(float Y=-3800;Y<3900;Y+=53) for(float X=-2200;X<7000;X+=53) {
+            const FVector2f Sample=SandBedrockAt(X,Y);
+            if(Sample.Y<.05f) continue;
+            const float Progress=SandMountainProgressAt(X,Y);
+            if(Progress>.75f) RimMax[Y>0?1:0]=FMath::Max(RimMax[Y>0?1:0],Sample.Y);
+            if(Progress<.20f) FootMax=FMath::Max(FootMax,Sample.Y);
+            BedrockSandLeaks+=GroundCoverAt(X,Y).A<=.66f?1:0;
+            BedrockValleyLeaks+=Walkable(X,Y,0)?1:0;
+            for(const FSiegePad& Pad:Pads)
+                BedrockPadLeaks+=FVector::DistSquaredXY(Pad.Position,FVector(X,Y,0))<=FMath::Square(175.0)?1:0;
+        }
+        BedrockClear=BedrockSandLeaks==0&&BedrockValleyLeaks==0&&BedrockPadLeaks==0;
+        UE_LOG(LogTemp,Display,TEXT("Sand bedrock audit: %d sand-boundary leaks, %d valley overlaps, %d pad overlaps; interior %.2f%%, perimeter %.2f%%."),
+            BedrockSandLeaks,BedrockValleyLeaks,BedrockPadLeaks,BedrockZoneFractions.X*100,BedrockZoneFractions.Y*100);
+        Check(TEXT("mountain surfaces follow their sand and green biomes and leave platforms and the valley clear"),BedrockClear);
+        Check(TEXT("both outer slopes stay at least three times lower than the rejected 10m mountains"),
+            FootMax<140&&RimMax[0]>80&&RimMax[1]>80&&RimMax[0]<=300.01f&&RimMax[1]<=300.01f);
+        Check(TEXT("new mountain relief has gentle slopes without vertical blocks"),SandMountainMaxSlope<=.90f);
+        Check(TEXT("restored sand mountain field retains the pre-change coverage slopes and inlay layout"),
+            FMath::Abs(BedrockZoneFractions.X-.0888695791f)<.000002f&&FMath::Abs(BedrockZoneFractions.Y-.7053202391f)<.000002f
+            &&FMath::Abs(SandMountainMaxSlope-.662554145f)<.00001f&&SandRockSites.Num()==6&&AbsorbedSandInlays==10
+            &&ApprovedInlaySamples==43719&&ChangedApprovedInlaySamples==0);
+        int32 ForestSandLeaks=0,ForestValleyLeaks=0,ForestNegativeHeights=0,ForestPadLeaks=0;
+        float ForestRim[2]={};
+        for(float Y=-3800;Y<3900;Y+=53)for(float X=-2200;X<7000;X+=53) {
+            const FVector2f Rock=ForestMountainAt(X,Y);
+            ForestNegativeHeights+=Rock.Y<0?1:0;
+            if(Rock.Y<.05f)continue;
+            ForestRim[Y>0?1:0]=FMath::Max(ForestRim[Y>0?1:0],Rock.Y);
+            if(GroundCoverAt(X,Y).A>.06f) {
+                ++ForestSandLeaks;
+                UE_LOG(LogTemp,Warning,TEXT("Forest boundary overlap at %.1f, %.1f: sand %.5f, relief %.5fcm."),X,Y,GroundCoverAt(X,Y).A,Rock.Y);
+            }
+            ForestValleyLeaks+=Walkable(X,Y,0)?1:0;
+            for(const FSiegePad& Pad:Pads)ForestPadLeaks+=FVector::DistSquaredXY(Pad.Position,FVector(X,Y,0))<=FMath::Square(175.0)?1:0;
+        }
+        Check(TEXT("forest rock mountains have raised strata on both sides within the approved height and slope limits"),
+            ForestRim[0]>150&&ForestRim[1]>150&&ForestMountainMaxHeight<=300.01f&&ForestMountainMaxSlope<=.90f);
+        Check(TEXT("forest relief only raises green terrain and leaves sand the valley and all platforms unchanged"),
+            ForestNegativeHeights==0&&ForestSandLeaks==0&&ForestValleyLeaks==0&&ForestPadLeaks==0);
+        TMap<FVector,FVector> TileEdgeNormals;int32 SharedEdges=0,NormalSeams=0;
+        for(auto* Mesh:FoundationMeshes) {
+            if(!Mesh->ComponentHasTag(TEXT("TerrainSurface")))continue;
+            const auto* Section=Mesh->GetProcMeshSection(0);if(!Section)continue;
+            const FBox Bounds=Section->SectionLocalBox;
+            for(const auto& Vertex:Section->ProcVertexBuffer) {
+                const FVector P=Vertex.Position;
+                if(!FMath::IsNearlyEqual(P.X,Bounds.Min.X)&&!FMath::IsNearlyEqual(P.X,Bounds.Max.X)&&!FMath::IsNearlyEqual(P.Y,Bounds.Min.Y)&&!FMath::IsNearlyEqual(P.Y,Bounds.Max.Y))continue;
+                if(const FVector* Normal=TileEdgeNormals.Find(P)){++SharedEdges;NormalSeams+=Normal->Equals(Vertex.Normal,1.e-5)?0:1;}
+                else TileEdgeNormals.Add(P,Vertex.Normal);
+            }
+        }
+        Check(TEXT("terrain tile boundaries share identical area-weighted normals without a seam"),SharedEdges>1000&&NormalSeams==0);
+        UE_LOG(LogTemp,Display,TEXT("Restored mountain seams: %d/%d; forest %.1f/%.1fcm rims, %d sand leaks, %d valley leaks, %d pad leaks, %d negative heights."),
+            NormalSeams,SharedEdges,ForestRim[0],ForestRim[1],ForestSandLeaks,ForestValleyLeaks,ForestPadLeaks,ForestNegativeHeights);
+        UE_LOG(LogTemp,Display,TEXT("Sand mountain audit: %.1fcm foothill maximum, %.1fcm south rim, %.1fcm north rim; %d loose scan props."),
+            FootMax,RimMax[0],RimMax[1],Outcrops);
+        Check(TEXT("sand bedrock control is linear resident 2048px with complete mip levels"),
+            SandBedrockControl&&SandBedrockControl->GetSizeX()==2048&&SandBedrockControl->GetSizeY()==2048
+            &&!SandBedrockControl->SRGB&&SandBedrockControl->NeverStream&&SandBedrockControl->GetPlatformData()->Mips.Num()==12);
         Check(TEXT("concrete footings stay embedded in the ground"),EmbeddedPlatforms==18);
         Check(TEXT("platform bearing surfaces are continuous without bolt holes"),ConcretePlatforms==18&&ClearBearingSurfaces);
         bool CanopyMaps=true;
@@ -172,9 +254,9 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("painted stone texture stays out of the low grass canopy and sand"),PaintedOverlap==0);
         Check(TEXT("painted stone texture stays above the valley and out of the walkable mob route"),PaintedLowland==0&&LowestPaintedGround>150.f);
         UE_LOG(LogTemp,Display,TEXT("Painted highland audit: %d valley overlaps, %.1fcm lowest painted ground."),PaintedLowland,LowestPaintedGround);
-        Check(TEXT("native resolution and temporal AA with motion blur and depth of field disabled"),
+        Check(TEXT("native resolution and FXAA without temporal history motion blur or depth of field"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==2&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==1&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality"))->GetInt()==0&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.DepthOfFieldQuality"))->GetInt()==0);
         if(FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))) {
@@ -284,6 +366,14 @@ void ASiegeGameMode::Verify() {
         auto Report=MakeShared<FJsonObject>();Report->SetBoolField(TEXT("passed"),All);Report->SetArrayField(TEXT("checks"),Checks);
         Report->SetNumberField(TEXT("ordinary_grass_stone_fraction"),StonyGrassCoverage);
         Report->SetNumberField(TEXT("ordinary_grass_samples"),PlainGrassSamples);
+        Report->SetNumberField(TEXT("sand_foothill_rock_fraction"),BedrockZoneFractions.X);
+        Report->SetNumberField(TEXT("sand_outer_mountain_rock_fraction"),BedrockZoneFractions.Y);
+        Report->SetNumberField(TEXT("agreed_sand_inlays"),SandRockSites.Num());
+        Report->SetNumberField(TEXT("overlapping_inlays_retired"),AbsorbedSandInlays);
+        Report->SetNumberField(TEXT("changed_agreed_inlay_samples"),ChangedApprovedInlaySamples);
+        Report->SetNumberField(TEXT("new_mountain_max_slope"),SandMountainMaxSlope);
+        Report->SetNumberField(TEXT("forest_mountain_max_slope"),ForestMountainMaxSlope);
+        Report->SetNumberField(TEXT("forest_mountain_max_height_cm"),ForestMountainMaxHeight);
         Report->SetNumberField(TEXT("simultaneous_orcs"),8000);Report->SetNumberField(TEXT("sample_frames"),Samples.Num());
         Report->SetNumberField(TEXT("active_towers"),Pads.Num());
         TArray<int32> Histogram;Histogram.Init(0,10);float MinX=10000,MaxX=-10000;
@@ -344,7 +434,7 @@ void ASiegeGameMode::Verify() {
     }
     if(Stage==21&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("MeadowDetail.png"),true,false);Stage=22;Start=Now;return;}
     if(Stage==22&&Now-Start>.8) {
-        const FVector Focus=SandOutcropReviewFocus+FVector(0,200,0),Eye=Focus+FVector(-350,-1140,1240);
+        const FVector Focus=SandInlayReviewFocus+FVector(0,200,0),Eye=Focus+FVector(-350,-1140,1240);
         Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=23;Start=Now;return;
     }
     if(Stage==23&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandBoundary.png"),true,false);Stage=24;Start=Now;return;}
@@ -417,9 +507,65 @@ void ASiegeGameMode::Verify() {
     }
     if(Stage==43&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlatformTop.png"),true,false);Stage=44;Start=Now;return;}
     if(Stage==44&&Now-Start>.8) {
-        const FVector Focus=SandOutcropReviewFocus,Eye=Focus+FVector(-450,-780,270);
+        const FVector Focus=SandInlayReviewFocus,Eye=Focus+FVector(-450,-780,270);
         Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=45;Start=Now;return;
     }
-    if(Stage==45&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandOutcropDetail.png"),true,false);Stage=46;Start=Now;return;}
-    if(Stage==46&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
+    if(Stage==45&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandInlayDetail.png"),true,false);Stage=46;Start=Now;return;}
+    if(Stage==46&&Now-Start>.8) {
+        const FVector Focus=SandInlayReviewFocus,Eye=Focus+FVector(-400,-1250,1500);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=47;Start=Now;return;
+    }
+    if(Stage==47&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandRockSections.png"),true,false);Stage=48;Start=Now;return;}
+    if(Stage==48&&Now-Start>.8) {
+        const FVector Focus=SandInlayReviewFocus,Eye=Focus+FVector(-200,-1150,600);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=49;Start=Now;return;
+    }
+    if(Stage==49&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandRockLowAngle.png"),true,false);Stage=50;Start=Now;return;}
+    if(Stage==50&&Now-Start>.8) {
+        const FVector Focus=BedrockReviewFocus,Eye=Focus+FVector(0,0,2200);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=51;Start=Now;return;
+    }
+    if(Stage==51&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandRockTop.png"),true,false);Stage=52;Start=Now;return;}
+    if(Stage==52&&Now-Start>.8) {
+        const FVector Focus=FarSandRockReviewFocus,Eye=Focus+FVector(-500,-1450,1600);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=53;Start=Now;return;
+    }
+    if(Stage==53&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("FarSandRockSections.png"),true,false);Stage=54;Start=Now;return;}
+    if(Stage==54&&Now-Start>.8) {
+        FVector Focus=FarSandRockReviewFocus;
+        Focus.Z-=SandBedrockAt(Focus.X,Focus.Y).Y*.40f;
+        const FVector Eye=Focus+FVector(600,2400,2600);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=55;Start=Now;return;
+    }
+    if(Stage==55&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("UpperSandMountains.png"),true,false);Stage=56;Start=Now;return;}
+    if(Stage==56&&Now-Start>.8) {
+        FVector Focus=NearSideMountainReviewFocus;
+        Focus.Z-=SandBedrockAt(Focus.X,Focus.Y).Y*.40f;
+        const FVector Eye=Focus+FVector(-600,-2400,2600);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=57;Start=Now;return;
+    }
+    if(Stage==57&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("LowerSandMountains.png"),true,false);Stage=58;Start=Now;return;}
+    if(Stage==58&&Now-Start>.8) {
+        FVector Focus=FarSandRockReviewFocus;
+        Focus.Z-=SandBedrockAt(Focus.X,Focus.Y).Y*.40f;
+        const FVector Eye=Focus+FVector(900,1800,950);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=59;Start=Now;return;
+    }
+    if(Stage==59&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandMountainLowAngle.png"),true,false);Stage=60;Start=Now;return;}
+    if(Stage==60&&Now-Start>.8) {
+        const FVector Focus=SandPebbleReviewFocus,Eye=Focus+FVector(250,800,1150);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=61;Start=Now;return;
+    }
+    if(Stage==61&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandPebbles.png"),true,false);Stage=62;Start=Now;return;}
+    if(Stage==62&&Now-Start>.8) {
+        const FVector Focus=GreenMountainReviewFocus,Eye=Focus+FVector(800,1800,1800);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=63;Start=Now;return;
+    }
+    if(Stage==63&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("GreenMountains.png"),true,false);Stage=64;Start=Now;return;}
+    if(Stage==64&&Now-Start>.8) {
+        const FVector Focus=WorldAt(3800,-4650,12),Eye=Focus+FVector(-450,1500,1700);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=65;Start=Now;return;
+    }
+    if(Stage==65&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("MountainContinuation.png"),true,false);Stage=66;Start=Now;return;}
+    if(Stage==66&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
 }

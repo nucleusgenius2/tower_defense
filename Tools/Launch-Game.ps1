@@ -27,6 +27,7 @@ $arguments=@(
     ('-abslog="{0}/{1}.log"' -f $launchRoot,$logName)
 )
 if($Verify){$arguments+='-SiegeVerify'}
+if($Hidden){$arguments+=@('-RenderOffScreen','-ForceRes')}
 if($Stress) { $arguments+='-SiegeStress' }
 if($Review) { $arguments+='-SiegeReview' }
 if($CaptureStartup) {

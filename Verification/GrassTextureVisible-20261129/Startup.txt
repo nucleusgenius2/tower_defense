@@ -1,0 +1,5 @@
+Outdated running game module: UnrealEditor-VerdantSiege-58410.dll (process 95976, closed).
+Current running game module: UnrealEditor-VerdantSiege-6292.dll (process 47884).
+Verified runtime log: F:/TOWER_defense/Saved/Runtime/Game_2.log
+[2026.11.28-21.25.56:247][  0]LogTemp: Display: Painted grass stones: 20.000 percent of 26587 ordinary grass samples; canopy, real grass, sand, roads and foundations excluded.
+[2026.11.28-21.25.56:375][  0]LogTemp: Display: Verdant Siege ready: 18 concrete platforms, 12288 navigation cells, continuous eroded terrain.

@@ -1,0 +1,400 @@
+{
+  "deletedFiles": 77,
+  "deletedContentFiles": 75,
+  "deletedAssets": 70,
+  "freedBytes": 89024057.0,
+  "allDeletedPathsAbsent": true,
+  "retainedMapAssets": 44,
+  "provenanceFiles": 8,
+  "checksPassed": true,
+  "checkCount": 72,
+  "retiredOverlappingInlays": 10,
+  "remainingInlays": 6,
+  "files": [
+    {
+      "path": "Content/Art/Generation.txt",
+      "bytes": 1517,
+      "sha256": "0116C2C0DD38BC650E2AD820BFF7995E1864D25C28C888F47196FC46CEDC02CA"
+    },
+    {
+      "path": "Content/Art/Foliage/Grass0.mesh",
+      "bytes": 38420,
+      "sha256": "60B02681A82BC543B64A52794B960AA36B3C4C8E170FE615BE599369E8994713"
+    },
+    {
+      "path": "Content/Art/Foliage/Grass1.mesh",
+      "bytes": 30244,
+      "sha256": "44C3521AE2E306490277474F14AE733142FA3F89BA2628768AD8869E18BC26A7"
+    },
+    {
+      "path": "Content/Art/Foliage/Grass2.mesh",
+      "bytes": 3740,
+      "sha256": "1CBE9344F0FDAEF9CF978ACB668A1D742CCF4B0EC2A308D07FF36E1ACCF962FD"
+    },
+    {
+      "path": "Content/Art/Foliage/Shrub0.mesh",
+      "bytes": 6008,
+      "sha256": "3FA661FE00729E0F531FFA861CAB010995B0ACCE7BCB975616F4B48BDCF34A94"
+    },
+    {
+      "path": "Content/Art/Foliage/Shrub1.mesh",
+      "bytes": 14036,
+      "sha256": "041EFAB03967F2BB72D9301C036401079EF96976D4BA2BF757E83C4F0C0A40EA"
+    },
+    {
+      "path": "Content/Art/Foliage/Shrub2.mesh",
+      "bytes": 13868,
+      "sha256": "891A3DD8D6129C5176187DA13613F7ABA8D8B777200A15FDEAEDE34E2F4927D3"
+    },
+    {
+      "path": "Content/Art/Foliage/Sources.txt",
+      "bytes": 158,
+      "sha256": "338CBDEDF2BD19F988C20758C38D064E82EBF4D73C146D2E2931453C2A49574D"
+    },
+    {
+      "path": "Content/Art/PBR/CliffGeometry.json",
+      "bytes": 170,
+      "sha256": "BD2E2F9733E814A271D9CF1604019D371CFE10FD439F765954B4DC4D576C6505"
+    },
+    {
+      "path": "Content/Art/PBR/GrassAltHeight.bin",
+      "bytes": 262144,
+      "sha256": "40335FDA005564D06096E101B3B808E0D5793C840B5193CC7B045AEE879E2614"
+    },
+    {
+      "path": "Content/Art/PBR/GrassHeight.bin",
+      "bytes": 262144,
+      "sha256": "9DBD5F03D0C9A5300B37BC0ADA36C54D66B4DEFBF1E917A676B51187C4C63CA1"
+    },
+    {
+      "path": "Content/Art/PBR/LayersARM.png",
+      "bytes": 8087136,
+      "sha256": "25318AD65B17A2B4264C549004735A80EF36D7B5E22C7240C5FDD61476163E00"
+    },
+    {
+      "path": "Content/Art/PBR/LayersNormal.png",
+      "bytes": 9520200,
+      "sha256": "2295A9FB114F0FF19644835CBDE079392D4F154ABCEAA0D0DBA31DB4944D3067"
+    },
+    {
+      "path": "Content/Art/PBR/MeadowColor.jpg",
+      "bytes": 2624635,
+      "sha256": "1A2DDFA4652ADBE00447B940C40019D46F4B88245BC1B341CDF622C2110B7BC5"
+    },
+    {
+      "path": "Content/Art/PBR/RoadARM.jpg",
+      "bytes": 3472069,
+      "sha256": "6B8DCF5C01623D83A0E4902E398367C0CD37193ABA4593007D7201606959BD00"
+    },
+    {
+      "path": "Content/Art/PBR/RoadColor.jpg",
+      "bytes": 4722246,
+      "sha256": "9C35B98628C17382B3A494AE15F17F95410EDCAAAC2E5922E50E5878F98D4A20"
+    },
+    {
+      "path": "Content/Art/PBR/RoadHeight.bin",
+      "bytes": 262144,
+      "sha256": "0A1D411B014C851C1B3E6833A01FD9F300922A10445060274CBD1AC153FD0D48"
+    },
+    {
+      "path": "Content/Art/PBR/RoadNormal.jpg",
+      "bytes": 5851004,
+      "sha256": "8AFAC071A3C94296EB17B2037716F900F97E40B2679AAD4C5603B2A6670B6D9F"
+    },
+    {
+      "path": "Content/Art/PBR/ScannedCliff.mesh",
+      "bytes": 597488,
+      "sha256": "FE42B8E4E825F60727F94467105E703F185965B6946D531DED8592953565A55B"
+    },
+    {
+      "path": "Content/Art/PBR/ScannedCliffSealed.mesh",
+      "bytes": 1305080,
+      "sha256": "24B2B929717C334321DAC08C7F25E45CFAF2A699FFC8D92C3D31088B18100032"
+    },
+    {
+      "path": "Content/Art/PBR/SoilAltHeight.bin",
+      "bytes": 262144,
+      "sha256": "577A6789DF43BD52F5A1FE773CFD670C8B4CDEF077567414571ADC38FB6554D6"
+    },
+    {
+      "path": "Content/Art/PBR/StoneAltHeight.bin",
+      "bytes": 262144,
+      "sha256": "DC261A8CC1C47702B8352AB9AE2A67733CADA2CAB1873A94FFF5D4F40A69C97B"
+    },
+    {
+      "path": "Content/Art/Rocks/Rock.uasset",
+      "bytes": 72111,
+      "sha256": "FB2655A986565F210C413147504BCE973E0D3511F47B262440205190D15F8DAE"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/LICENSE.txt",
+      "bytes": 166,
+      "sha256": "27221E7CC8576E4364EEC32801AA2AC8582D624E4B57C16B9937B78EF003F33B"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock0.mesh",
+      "bytes": 2885564,
+      "sha256": "BDE6C8B5185A9906EA612FC4FEAD00C443FAB63653EE430BBF67EE8D89752DAD"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock0ARM.jpg",
+      "bytes": 2914937,
+      "sha256": "2314BC882E140ADBA4EE2EAE2873F11458B359208B59240A04AE85F2E5766014"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock0Color.jpg",
+      "bytes": 3867934,
+      "sha256": "0F81C51224DEB025079F10DAD21530E77E42BAAD541EB766922FE8FC6E46A88E"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock0Normal.jpg",
+      "bytes": 3919158,
+      "sha256": "3067767374241DEC6612AD60CC806CB9E30594F784D74F19A7CDA4CDC2D28CC0"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock1.mesh",
+      "bytes": 1839236,
+      "sha256": "BA9BA5560F70C84B96C82EFA7A50985E4FFCD6BB96AA86DECDC1813CE998E89E"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock1ARM.jpg",
+      "bytes": 2441884,
+      "sha256": "24F443DD1C1DA875A3653F0820D02E3140319FE199123765987D166ADA3D1DDC"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock1Color.jpg",
+      "bytes": 3341422,
+      "sha256": "D7BFAE01EED80A6318679F13A8BE14253FA0F6338B93F6E2126946F86BEA4F82"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock1Normal.jpg",
+      "bytes": 2919390,
+      "sha256": "E83CCFE677A6C82AADD56D1E5138AA97823A23CDE32573DD65DAFB321FFFEB33"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock2.mesh",
+      "bytes": 1674084,
+      "sha256": "BF576F573A1E4705EA9636838BFEACFB7ACA9AB05815AD951E4432E9B7E12A5E"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock2ARM.jpg",
+      "bytes": 2312195,
+      "sha256": "72E2BB7B3272FF6C7D2EAACCECD9C96B03A900D19B5782C2DFB7C24A484CF890"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock2Color.jpg",
+      "bytes": 3338065,
+      "sha256": "26F69446EE57722C402B45D22240A08FFC6B272FE3D3A42AAA733093F3EB6F50"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock2Normal.jpg",
+      "bytes": 3152936,
+      "sha256": "3621233D2C493167B7897FB339CA935D50A1C2F8B9F700A8C8A7B0CC765AE464"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock3.mesh",
+      "bytes": 3118052,
+      "sha256": "2D62878B19CAEB684FA4F81E30D85063F2409CBAF0533B1D13849D35A9C01120"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock3ARM.jpg",
+      "bytes": 2673250,
+      "sha256": "0DFF7558C398075629CDBE927E7DF2AF17236E4AD4D626C62DD952617A227E41"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock3Color.jpg",
+      "bytes": 3735726,
+      "sha256": "F0420241BE612A043E2AFBECF46E2681743EE6BBA58A85D5A32A424A3A849AAA"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Rock3Normal.jpg",
+      "bytes": 4366385,
+      "sha256": "D4A8317D2A081439121F7F1AD37AF55714826E70D55A7DC51B4B5444C362A663"
+    },
+    {
+      "path": "Content/Art/SandOutcrops/Sources.json",
+      "bytes": 7381,
+      "sha256": "471AC60652F71A9167D641D4C8A9B971FB5389ECBF0E365D45FB32BFFD980497"
+    },
+    {
+      "path": "Content/Art/Terrain/CliffRelief.bin",
+      "bytes": 2097160,
+      "sha256": "61D988E8029A51D13F4F5854D47FA8B29C9C29695220AF9001A25582A676749F"
+    },
+    {
+      "path": "Content/Art/Terrain/Concrete.png",
+      "bytes": 316925,
+      "sha256": "682966490D87D4498F85D149D4D7540E437A5D71EAB72C35E4B4B1582BE0533A"
+    },
+    {
+      "path": "Content/Materials/M_CanopyGroundCover_R1.uasset",
+      "bytes": 10877,
+      "sha256": "A6C120C1F822CFB37516D7FD87338377D792D4F0784D7FE49B0323CB678B41A1"
+    },
+    {
+      "path": "Content/Materials/M_ConcretePlatform_Approved_R3.uasset",
+      "bytes": 11749,
+      "sha256": "68FB7BC4772A44003EE657A0E2C269E82EBD3F21C4A824266A06DF58271FC67C"
+    },
+    {
+      "path": "Content/Materials/M_ConcretePlatform_R1.uasset",
+      "bytes": 7703,
+      "sha256": "B2EAD82898CB65AE61675979F232B04F7768A94EB5B70FC63026532CC2B2FA62"
+    },
+    {
+      "path": "Content/Materials/M_ErodedGrassland_R5.uasset",
+      "bytes": 11423,
+      "sha256": "14EF4AEFE58D690063AC0C5A8EA8859A065686B531D07DAA7446EF4E342E50FD"
+    },
+    {
+      "path": "Content/Materials/M_FieldGrass_R4.uasset",
+      "bytes": 9189,
+      "sha256": "4BADE302AED22C7B2C23F7359360878B30A441E3CA7FFD2B4B9C9D0DB3489D51"
+    },
+    {
+      "path": "Content/Materials/M_Grassland_R3.uasset",
+      "bytes": 11449,
+      "sha256": "DB556FD6EF783FAF9208F22825B0ECD251189B7CCEED3BAA22F79750B239E8B0"
+    },
+    {
+      "path": "Content/Materials/M_Horde.uasset",
+      "bytes": 8825,
+      "sha256": "6FD7AA7562BBD15EFD4ECBF1FAAF4C1902D4D723082444CFCC3AF2578EAB9EF0"
+    },
+    {
+      "path": "Content/Materials/M_InstancedGroundCover_R1.uasset",
+      "bytes": 10039,
+      "sha256": "FCC4038D7BB9E60A581E63C169C3B108510FCB2EF5D0182BAF112A5F66D632E2"
+    },
+    {
+      "path": "Content/Materials/M_InstancedGroundCover_R2.uasset",
+      "bytes": 10035,
+      "sha256": "F0B4AEB9E2B87F3964C121788CE76108C645B83520DCD8D35098BFE2D914310F"
+    },
+    {
+      "path": "Content/Materials/M_LayeredTerrain_R8.uasset",
+      "bytes": 15147,
+      "sha256": "AF0A8E94A34ACB5BCBADC4194C593EB1BBEB12A3C4A4345070C03AA5FA0683B5"
+    },
+    {
+      "path": "Content/Materials/M_LayeredTerrain_R9.uasset",
+      "bytes": 14857,
+      "sha256": "24A68C35A1FBE6BD2E2BF1072B77B096D68A0108A841C8024BBA1F75B9F934CF"
+    },
+    {
+      "path": "Content/Materials/M_LowGrassVolume_R7.uasset",
+      "bytes": 18461,
+      "sha256": "228BE4C40D21886DA73BEA19479B4C69F8FFE3A18F768A36F389425917BEF15E"
+    },
+    {
+      "path": "Content/Materials/M_MeadowBiomes_R1.uasset",
+      "bytes": 10852,
+      "sha256": "7B4F74BC0364EE0B4E03B6F00C1A6E32F983A419B7EA26D3939D6FB57F24DA57"
+    },
+    {
+      "path": "Content/Materials/M_MeadowBiomes_R2.uasset",
+      "bytes": 11543,
+      "sha256": "8D04805CE2CE0CF0DBE8FA0C25D23CD2F8EB2A507BC30899887DFA1672FD66FE"
+    },
+    {
+      "path": "Content/Materials/M_MeadowStone_R1.uasset",
+      "bytes": 7631,
+      "sha256": "A1A74A80EE06F0383DB1F3607BFA7728D7F9A3B9A8F61822AA6EFC51E3314C2A"
+    },
+    {
+      "path": "Content/Materials/M_NativeCliffMeadow_R6.uasset",
+      "bytes": 11787,
+      "sha256": "8C83A8F99F8ED488321C0ED1117C42934A8E7F28621471808E27DA7329CEB581"
+    },
+    {
+      "path": "Content/Materials/M_NaturalStonePlatform_R1.uasset",
+      "bytes": 11031,
+      "sha256": "6A1ECBB8831EA8B26D0BAFB23EA79EA702164CDFA825F044EF98A82417FD0EEF"
+    },
+    {
+      "path": "Content/Materials/M_PhysicalTerrain_R7.uasset",
+      "bytes": 14039,
+      "sha256": "CDFF4E86E105EBC05B02AB651066E533A6F40055777AC1E95A1D59E6A0980870"
+    },
+    {
+      "path": "Content/Materials/M_SandOutcrop_Embedded_R2.uasset",
+      "bytes": 13561,
+      "sha256": "05CADE3F21D32CF5B3A9EB9F2280591796C6E0510CD50C937E1187C7495A3546"
+    },
+    {
+      "path": "Content/Materials/M_SandOutcrop_R1.uasset",
+      "bytes": 13437,
+      "sha256": "E0024BBF0E19773D0D0BE77FAE5E9D7B8757C9CD68A8AFBA8BEAB587C2BD7D6E"
+    },
+    {
+      "path": "Content/Materials/M_ScannedCliff_R1.uasset",
+      "bytes": 9943,
+      "sha256": "21DAA45A1E3B153AF74367D5BA69F3FB38082167B6179B668329D4833EE429CA"
+    },
+    {
+      "path": "Content/Materials/M_ScannedCliff_R2.uasset",
+      "bytes": 11259,
+      "sha256": "DB1A6E7A5FFF846E8470EF559CBB506BDB6ECE18008301231A5A91A3F1D09B6B"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_GrassStones_R2.uasset",
+      "bytes": 20954,
+      "sha256": "E099879DD5D973F872B0A4C6FBD3BE07CC73496F0D22D11FA9ED538760C054C9"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R10.uasset",
+      "bytes": 15628,
+      "sha256": "EE6CDDA2121C9948EB8347D634B57AADD6A7D2A3E08AB095FCBAE2035EF5EDBE"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R11.uasset",
+      "bytes": 16034,
+      "sha256": "569DDBC78CF068466E4DE71AC18A98AC3BA390CEE8ADEFD4D96528BA16E27301"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R13.uasset",
+      "bytes": 16662,
+      "sha256": "1621AF7179389A6A023896195ECB5AA77C74E1CCF5B571C456A1F0FA7845BFEF"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R14.uasset",
+      "bytes": 18266,
+      "sha256": "0075B527976A64ECFA0BD5AFB00AD5D5C7FFD5EFEC89005CD54FFF3171BA57E3"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R15.uasset",
+      "bytes": 18797,
+      "sha256": "0E2654BB7FDA04AD6E1FCC7F2AA279735930BDB152DAD95B4D3E8D1619ABA367"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R16.uasset",
+      "bytes": 19519,
+      "sha256": "A2F78D1BFF254A3CA3679CFBA09726BA38D1E1CB11A6326E38A5DBB10930C8B9"
+    },
+    {
+      "path": "Content/Materials/M_SurfaceTerrain_R17.uasset",
+      "bytes": 19552,
+      "sha256": "D007F403E640DCF7CDA32414B266848ED1B78CB3BF57751F8400F794F31A348D"
+    },
+    {
+      "path": "Content/Materials/M_Vegetation_R2.uasset",
+      "bytes": 8685,
+      "sha256": "6EBF206F8C718BEA60FA6B66B158E4E737C20A04281168D4F3A3BEE88F0287F2"
+    },
+    {
+      "path": "Content/Materials/M_VegetationShadow_R2.uasset",
+      "bytes": 8721,
+      "sha256": "FDB6D1404E1424E3A39717A5B8EA22135265297C07BD4935A23B7D9F67EB4819"
+    },
+    {
+      "path": "Source/VerdantSiege/SiegeSandOutcrops.cpp",
+      "bytes": 9875,
+      "sha256": "2D7B13990732823EF19F52BE1083264127F72427CBCE0130A475C9E89A265386"
+    },
+    {
+      "path": "Tools/Import-SandOutcrops.py",
+      "bytes": 3827,
+      "sha256": "9D83B70C3B96B636A80BBE0152F862C8E960A98738FA976899F5E68A72A11F30"
+    }
+  ]
+}

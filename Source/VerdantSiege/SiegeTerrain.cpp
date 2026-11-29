@@ -48,7 +48,9 @@ constexpr float BackgroundTransition=1000.f;
 
 TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius) {
     TArray<float> Distances{0.f};
-    for(float D=12.5f;D<=DetailedRadius;D+=12.5f) Distances.Add(D);
+    // Narrow eroded joints need several vertices across their width. All
+    // neighboring tiles share this axis, including the same boundary normals.
+    for(float D=6.25f;D<=DetailedRadius;D+=6.25f) Distances.Add(D);
     for(float D=DetailedRadius+100.f;D<=DetailedRadius+BackgroundTransition;D+=100.f) Distances.Add(D);
     for(float D=DetailedRadius+BackgroundTransition+500.f;D<OuterRadius;D+=500.f) Distances.Add(D);
     Distances.Add(OuterRadius);
@@ -60,11 +62,6 @@ TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius) {
     return Axis;
 }
 
-float DistantMeadowHeight(float X,float Y) {
-    return 148.f + Noise(X/2100.f,Y/1900.f)*310.f
-        + Noise(X/950.f+11.f,Y/1020.f)*36.f;
-}
-
 
 }
 float ASiegeGameMode::Edge(float X,int32 Side) {
@@ -74,7 +71,7 @@ float ASiegeGameMode::RoadCenter(float X) {
     return FMath::Sin(X*.0017f)*88+FMath::Sin(X*.004f+1)*30;
 }
 
-float ASiegeGameMode::SandCoverageAt(float X, float Y, const FLinearColor& Cover) {
+float ASiegeGameMode::OriginalSandCoverageAt(float X, float Y, const FLinearColor& Cover) {
     const float EdgeNoise = (Noise(X/55, Y/55) - .5f) * .14f;
     const float Meadow = Smooth(0, .98f, Cover.R + EdgeNoise);
     const float Sand = Smooth(0, .98f, Cover.G + EdgeNoise);
@@ -101,24 +98,17 @@ float ASiegeGameMode::SandCoverageAt(float X, float Y, const FLinearColor& Cover
     return Original * (1 - Shoulder * Intrusion * EdgeStrength) * (1 - Valley * Marked);
 }
 
+float ASiegeGameMode::SandCoverageAt(float X,float Y,const FLinearColor& Cover) {
+    return OriginalSandCoverageAt(X,Y,Cover);
+}
+
 void ASiegeGameMode::PrepareTerrainControl() {
-    // Keep the existing material graph compatible while leaving the original
-    // terrain and sand completely unchanged.
-    SandBedrockControl=UTexture2D::CreateTransient(1,1,PF_B8G8R8A8);
-    SandBedrockControl->SRGB=false;SandBedrockControl->NeverStream=true;
-    auto& Mip=SandBedrockControl->GetPlatformData()->Mips[0];
-    Mip.BulkData.Lock(LOCK_READ_WRITE);
-    const FColor Zero(0,0,0,255);FMemory::Memcpy(Mip.BulkData.Realloc(4),&Zero,4);Mip.BulkData.Unlock();
-    SandBedrockControl->UpdateResource();Resources.Add(SandBedrockControl);
-    GroundMaterial->SetTextureParameterValue(TEXT("BedrockControl"),SandBedrockControl);
+    PrepareSandBedrock();
+    PrepareForestMountains();
     PadReviewFocus=Pads.IsValidIndex(7)?Pads[7].Position:FVector(3600,-1340,Height(3600,-1340));
 }
 
 float ASiegeGameMode::Height(float X,float Y) {
-    const float BeyondDetail=FMath::Max(FMath::Abs(X-TerrainCenterX)-DetailedHalfWidth,
-        FMath::Abs(Y)-DetailedHalfHeight);
-    if(BeyondDetail>=BackgroundTransition) return DistantMeadowHeight(X,Y);
-
     int32 Side=Y>0?1:-1;float D=FMath::Abs(Y)-Edge(X,Side);
     float Plain=(Noise(X/380.f,Y/380.f)-.5f)*18+(Noise(X/137.f,Y/137.f)-.5f)*4;
     float Width=335+Noise(X/510.f,Side*67.f)*175;
@@ -155,8 +145,8 @@ float ASiegeGameMode::Height(float X,float Y) {
         float Flat=215+Noise(PX/800.f,Side*53.f)*118+(Noise(PX/380.f,PY/380.f)-.5f)*18;
         H=FMath::Lerp(H,Flat,1-Smooth(112,158,Dist));
     }
-    if(BeyondDetail<=0) return H;
-    return FMath::Lerp(H,DistantMeadowHeight(X,Y),Smooth(0,BackgroundTransition,BeyondDetail));
+    H+=SandBedrockAt(X,Y).Y+ForestMountainAt(X,Y).Y;
+    return H;
 }
 FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
 
@@ -186,6 +176,21 @@ void ASiegeGameMode::CreateTerrain() {
     PrepareTerrainControl();
     const TArray<float> Columns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
     const TArray<float> Rows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
+    const int32 ColumnCount=Columns.Num();
+    TArray<FVector> Surface,SurfaceNormals;
+    Surface.SetNumUninitialized(ColumnCount*Rows.Num());SurfaceNormals.SetNumZeroed(Surface.Num());
+    for(int32 Y=0;Y<Rows.Num();++Y) for(int32 X=0;X<ColumnCount;++X)
+        Surface[Y*ColumnCount+X]=FVector(Columns[X],Rows[Y],Height(Columns[X],Rows[Y]));
+    // Area-weighted normals come from the actual shared mesh faces. Computing
+    // them once globally prevents tile boundaries or sampling scale changes
+    // from creating a visible lighting seam on a continuous slope.
+    for(int32 Y=0;Y<Rows.Num()-1;++Y) for(int32 X=0;X<ColumnCount-1;++X) {
+        const int32 A=Y*ColumnCount+X,B=A+1,C=A+ColumnCount,D=C+1;
+        const FVector N0=FVector::CrossProduct(Surface[B]-Surface[A],Surface[C]-Surface[A]);
+        const FVector N1=FVector::CrossProduct(Surface[D]-Surface[B],Surface[C]-Surface[B]);
+        SurfaceNormals[A]+=N0;SurfaceNormals[B]+=N0+N1;SurfaceNormals[C]+=N0+N1;SurfaceNormals[D]+=N1;
+    }
+    for(FVector& Normal:SurfaceNormals)Normal.Normalize();
     constexpr int32 TileQuads=128;
     TArray<FVector> Vertices,Normals;TArray<FVector2D> UV;TArray<int32> Indices;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
     // Parts share identical boundary positions and normals. Separate bounds let
@@ -197,8 +202,9 @@ void ASiegeGameMode::CreateTerrain() {
         Indices.Reset((W-1)*(H-1)*6);
         for(int32 Y=0;Y<H;++Y) for(int32 X=0;X<W;++X) {
             const float WX=Columns[X0+X],WY=Rows[Y0+Y];
-            Vertices.Add(FVector(WX,WY,Height(WX,WY)));
-            Normals.Add(FVector(Height(WX-3,WY)-Height(WX+3,WY),Height(WX,WY-3)-Height(WX,WY+3),6).GetSafeNormal());
+            const int32 Global=(Y0+Y)*ColumnCount+X0+X;
+            Vertices.Add(Surface[Global]);
+            Normals.Add(SurfaceNormals[Global]);
             UV.Add(FVector2D(WX/180,WY/180));
             Colors.Add(GroundCoverAt(WX,WY));
         }

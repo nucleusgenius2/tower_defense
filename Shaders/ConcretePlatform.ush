@@ -1,0 +1,76 @@
+#ifndef VS_CONCRETE_PLATFORM
+#define VS_CONCRETE_PLATFORM
+struct VSConcretePlatform
+{
+    float3 weights(float3 n) { float3 w=pow(abs(n),8);return w/max(dot(w,float3(1,1,1)),.0001); }
+    float3 sampleMap(Texture2D map,SamplerState smp,float3 p,float3 n)
+    {
+        float3 w=weights(n);p/=200;
+        return Texture2DSample(map,smp,p.yz).rgb*w.x
+            +Texture2DSample(map,smp,p.xz).rgb*w.y
+            +Texture2DSample(map,smp,p.xy).rgb*w.z;
+    }
+    float wearGrain(float2 cell)
+    {
+        return frac(sin(dot(cell,float2(127.1,311.7)))*43758.5453);
+    }
+    float wearNoise(float2 p)
+    {
+        float2 cell=floor(p);
+        float2 t=frac(p);
+        t=t*t*(3-2*t);
+        return lerp(lerp(wearGrain(cell),wearGrain(cell+float2(1,0)),t.x),
+                    lerp(wearGrain(cell+float2(0,1)),wearGrain(cell+1),t.x),t.y);
+    }
+    float paintCoverage(float2 p)
+    {
+        // Broad, soft discoloration with sparse chips in the more worn areas.
+        float2 along=float2(dot(p,float2(.86,.51)),dot(p,float2(-.51,.86)));
+        float rubbed=wearNoise(along/float2(25,10));
+        float broken=wearNoise(p/3.8+29.7);
+        float grain=wearNoise(p/.95+9.4);
+        float faded=smoothstep(.34,.70,.82*rubbed+.18*broken);
+        float chips=smoothstep(.66,.83,.76*broken+.24*grain)*smoothstep(.46,.71,rubbed);
+        return saturate(1-.29*faded-.54*chips);
+    }
+    float4 color(Texture2D albedo,SamplerState smp,float3 p,float3 n,float surface,float3 top=float3(-1,0,0))
+    {
+        float3 scan=sampleMap(albedo,smp,p,n);
+        float luminance=dot(scan,float3(.2126,.7152,.0722));
+        float3 concrete=lerp(scan,luminance.xxx,.3)*float3(.94,.97,1);
+        if(top.r>=0) {
+            float topLuminance=dot(top,float3(.2126,.7152,.0722));
+            float3 cement=lerp(top,topLuminance.xxx,.86);
+            concrete=lerp(concrete,cement,smoothstep(.80,.99,n.z));
+        }
+        if(surface>.9) {
+            float pigment=paintCoverage(p.xy);
+            return float4(lerp(concrete,float3(.67,.65,.60),pigment*.94),1);
+        }
+        if(surface>.3) return float4(concrete*.16,1);
+        if(surface>.1) concrete*=.5;
+        return float4(concrete,1);
+    }
+    float3 normal(Texture2D map,SamplerState smp,float3 p,float3 n,float surface)
+    {
+        float strength=surface>.9?lerp(.72,.40,paintCoverage(p.xy)):.72;
+        float3 w=weights(n);p/=200;
+        float2 x=Texture2DSample(map,smp,p.yz).rg*2-1;
+        float2 y=Texture2DSample(map,smp,p.xz).rg*2-1;
+        float2 z=Texture2DSample(map,smp,p.xy).rg*2-1;
+        float3 detail=float3(0,x.x,x.y)*w.x+float3(y.x,0,y.y)*w.y+float3(z.x,z.y,0)*w.z;
+        return normalize(n+detail*strength);
+    }
+    float2 finish(Texture2D arm,SamplerState smp,float3 p,float3 n,float surface)
+    {
+        float3 scan=sampleMap(arm,smp,p,n);
+        if(surface>.9) {
+            float pigment=paintCoverage(p.xy);
+            return lerp(float2(clamp(scan.g,.77,.97),lerp(.78,1,scan.r)),
+                        float2(.86,lerp(.85,1,scan.r)),pigment);
+        }
+        if(surface>.3) return float2(.96,scan.r*.64);
+        return float2(clamp(scan.g,.77,.97),lerp(.78,1,scan.r));
+    }
+};
+#endif
