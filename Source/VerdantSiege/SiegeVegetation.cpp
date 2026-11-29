@@ -9,6 +9,9 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 
+
+
+
 namespace {
 enum EGroundPlant : uint8 { Bare, ShortGrass, Fescue, DryGrass, Clover, MeadowForbs, SeedGrass, MeadowTurf,
     Wildflower, ShaderMeadow, SpreadingShrub, LayeredShrub, TallShrub, FloweringShrub, RoundShrub, PlantCount };
@@ -66,6 +69,12 @@ float Fields(FVector2f At, float Period, FVector2D Offset) {
 
 bool RealGrassPatchAt(FVector2f At) {
     return Fields(At,480.f,FVector2D(7.4,25.3))>.13f;
+}
+
+float RealGrassDensityAt(FVector2f At) {
+    // Keep the existing stands, but feather their silhouettes from scattered
+    // low tufts into a fuller core instead of filling a binary patch mask.
+    return FMath::SmoothStep(.13f,.36f,Fields(At,480.f,FVector2D(7.4,25.3)));
 }
 
 FLinearColor CoverTint(uint8 Cell) {
@@ -166,15 +175,15 @@ struct FPlantGeometry {
     }
 };
 
-// The dense, curved blades give the meadow a continuous-looking volume at
-// gameplay scale. Keep most of the footprint when swapping to the cheap LOD.
+// Curved blades retain open spaces within each tuft, so the real meadow's
+// clover, flowers and seed heads stay visible. Preserve the footprint at LODs.
 void Flower(FPlantGeometry& Geometry,FVector3f Center,float Size,float Height,float Tag);
 void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int32 LOD) {
     const bool Tall = Plant == Fescue || Plant == SeedGrass;
     const bool Meadow = Plant == DryGrass;
     const bool Turf = Plant == MeadowTurf;
-    const int32 Count[] = {64, 43, 27};
-    const int32 TurfCount[]={320,230,160};
+    const int32 Count[] = {48, 32, 20};
+    const int32 TurfCount[]={144,96,60};
     const float SpreadRadius = Turf ? 43.f : Tall ? 39.f : Meadow ? 40.f : 33.f;
     for (int32 I = 0; I < (Turf?TurfCount[LOD]:Count[LOD]); ++I) {
         const float Angle = Random.FRandRange(0, 2 * PI);
@@ -184,7 +193,7 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
         const float RootAngle=Random.FRandRange(0,2*PI);
         const FVector3f Root(FMath::Cos(RootAngle)*Spread,FMath::Sin(RootAngle)*Spread,0);
         const float Z = Turf?Random.FRandRange(19.f,40.f):Random.FRandRange(23.f, 42.f) - Spread * .42f + (Tall ? 8.f : Meadow ? -3.f : 0.f);
-        const float Width = (Turf?Random.FRandRange(.95f,1.65f):Random.FRandRange(1.8f, 3.1f)) * (LOD == 2 ? 1.32f : 1.f);
+        const float Width = (Turf?Random.FRandRange(.75f,1.25f):Random.FRandRange(1.2f,2.1f)) * (LOD == 2 ? 1.12f : 1.f);
         const float Lean=Random.FRandRange(.58f,.94f)*(Tall?.56f:1.f);
         const FVector3f Mid = Root + Along * (Z * Lean * .16f) + FVector3f(0, 0, Z * .55f);
         const FVector3f Crown = Root + Along * (Z * Lean * .49f) + FVector3f(0,0,Z*.89f);
@@ -573,36 +582,7 @@ void MeadowStoneMesh(FMeshDescription& Description,int32 Variant) {
     }
 }
 
-void PebbleMesh(FMeshDescription& Description, int32 Variant) {
-    constexpr int32 Sides = 7;
-    FPlantGeometry Geometry(Description);
-    FRandomStream Random(5813 + Variant * 1709);
-    FVertexInstanceID Rings[3][Sides];
-    const float Radii[] = {.67f, 1.f, .57f};
-    const float Heights[] = {-.52f, .07f, .62f};
-    for (int32 I = 0; I < Sides; ++I) {
-        const float Angle = 2 * PI * I / Sides + Random.FRandRange(-.14f, .14f);
-        const FVector3f Along(FMath::Cos(Angle), FMath::Sin(Angle), 0);
-        const float Radius = Random.FRandRange(.78f, 1.16f);
-        for (int32 J = 0; J < 3; ++J) {
-            const float Z = Heights[J] + Random.FRandRange(-.17f, .17f);
-            const FVector3f P = Along * (Radius * Radii[J]) + FVector3f(.17f * Z, -.11f * Z, Z);
-            const FVector3f Normal = FVector3f(P.X, P.Y, Z * 1.35f).GetSafeNormal();
-            Rings[J][I] = Geometry.Vertex(P, Normal, 0, 1, 0);
-        }
-    }
-    const auto Top = Geometry.Vertex(FVector3f(.17f,-.11f,.79f), FVector3f::UpVector, 0, 1, 0);
-    const auto Bottom = Geometry.Vertex(FVector3f(0,0,-.62f), -FVector3f::UpVector, 0, 1, 0);
-    for (int32 I = 0; I < Sides; ++I) {
-        const int32 Next = (I + 1) % Sides;
-        for (int32 J = 0; J < 2; ++J) {
-            Geometry.Triangle(Rings[J][I], Rings[J][Next], Rings[J+1][I]);
-            Geometry.Triangle(Rings[J][Next], Rings[J+1][Next], Rings[J+1][I]);
-        }
-        Geometry.Triangle(Rings[2][I], Rings[2][Next], Top);
-        Geometry.Triangle(Rings[0][Next], Rings[0][I], Bottom);
-    }
-}
+
 }
 
 void ASiegeGameMode::PrepareGroundCover() {
@@ -775,46 +755,102 @@ void ASiegeGameMode::CreateVegetation() {
         }
     }
 
-    // Every eligible cell in a real-vegetation zone receives interlocking
-    // grass clumps. These stands are not thinned to the shader's 60% field.
-    // Taller plants form a second stratum instead of a few lonely blades.
-    FRandomStream Stands(702319);
+    // Place the distinctive plants first, with room for their silhouettes.
+    // Grass then grows around them with a continuous edge-to-core density.
+    auto StandDensityAt=[&](FVector2f At,float Radius) {
+        const float Density=RealGrassDensityAt(At);
+        if(Density<=0||!HighlandFootprint(At,Radius)||!CanGrowAt(At,Radius)) return 0.f;
+        // Feather the eligible footprint too: sand, pads and the mountain
+        // foot must not clip an otherwise dense stand into a solid wall.
+        float Clearance=FMath::Abs(At.Y-RoadCenter(At.X))-205.f-Radius;
+        for(const FSiegePad& Pad:Pads) {
+            Clearance=FMath::Min(Clearance,FMath::Max(FMath::Abs(At.X-Pad.Position.X),FMath::Abs(At.Y-Pad.Position.Y))-109.f-Radius);
+        }
+        for(float Offset:{-Radius,0.f,Radius}) {
+            Clearance=FMath::Min(Clearance,FMath::Abs(At.Y)-Radius-Edge(At.X+Offset,At.Y>0?1:-1)-12.f);
+        }
+        float Sand=0.f;
+        for(int32 Y=-2;Y<=2;++Y) for(int32 X=-2;X<=2;++X) {
+            if(X*X+Y*Y>4) continue;
+            Sand=FMath::Max(Sand,GroundCoverAt(At.X+X*Radius*.5f,At.Y+Y*Radius*.5f).A);
+        }
+        return Density*FMath::SmoothStep(0.f,100.f,Clearance)*(1.f-FMath::SmoothStep(.03f,.28f,Sand));
+    };
+    struct FStandAccent { FVector2f At; uint8 Plant=Bare; float Scale=1.f; };
+    TArray<FStandAccent> Accents;
+    Accents.SetNum(VegetationColumns*VegetationRows);
     int32 StandClumps=0,StandAccents=0;
+    int32 DensityCandidates[3]={},DensityClumps[3]={},AccentSpecies[PlantCount]={};
+    for(int32 Cell=0;Cell<Accents.Num();++Cell) {
+        FRandomStream Species(870113+Cell*733);
+        const FVector2f At=VegetationCellCenter(Cell)+FVector2f(Species.FRandRange(-10.f,10.f),Species.FRandRange(-10.f,10.f));
+        const float Density=StandDensityAt(At,90.f);
+        if(Density<=0||Species.FRand()>FMath::Sqrt(Density)*FMath::Lerp(.16f,.42f,Density)) continue;
+        const float Choice=Species.FRand();
+        const uint8 Plant=Choice<.34f?MeadowForbs:Choice<.59f?SeedGrass:Choice<.83f?Wildflower:Clover;
+        if(!HighlandFootprint(At,PlantRadius(Plant))||!CanGrowAt(At,PlantRadius(Plant))) continue;
+        const int32 Col=Cell%VegetationColumns,Row=Cell/VegetationColumns;
+        bool Crowded=false;
+        for(int32 Y=FMath::Max(0,Row-2);Y<=Row&&!Crowded;++Y)
+        for(int32 X=FMath::Max(0,Col-2);X<=FMath::Min(VegetationColumns-1,Col+2);++X) {
+            const FStandAccent& Other=Accents[Y*VegetationColumns+X];
+            const float Spacing=Plant==MeadowForbs||Other.Plant==MeadowForbs?110.f:90.f;
+            if(Other.Plant!=Bare&&FVector2f::DistSquared(At,Other.At)<FMath::Square(Spacing)) {Crowded=true;break;}
+        }
+        if(!Crowded) Accents[Cell]={At,Plant,float(Species.FRandRange(.80f,1.02f))};
+    }
     float BestReview=MAX_flt;
     for(int32 Cell=0;Cell<VegetationColumns*VegetationRows;++Cell) {
         const FVector2f At=VegetationCellCenter(Cell);
-        if(!RealGrassPatchAt(At)||!HighlandFootprint(At,90.f)) continue;
+        // Sample at each root: a cell center outside a stand must not cut off
+        // the sparse tufts that fall just inside its feathered edge.
+        FRandomStream Stands(702319+Cell*397);
         const uint8 Biome=BiomeAt(At);
         const float Shade=(float(Biome)+Stands.FRandRange(.15f,.85f))/float(BiomeCount);
         bool Planted=false;
+        const int32 Col=Cell%VegetationColumns,Row=Cell/VegetationColumns;
         for(int32 Clump=0;Clump<4;++Clump) {
             const FVector2f Root=At+FVector2f(Clump%2?16.f:-16.f,Clump/2?16.f:-16.f)
                 +FVector2f(Stands.FRandRange(-7.f,7.f),Stands.FRandRange(-7.f,7.f));
-            if(!RealGrassPatchAt(Root)||!HighlandFootprint(Root,90.f)||!CanGrowAt(Root,90.f)) continue;
+            const float Density=StandDensityAt(Root,90.f);
+            if(Density<=0) continue;
+            float AccentSpace=1.f;
+            for(int32 Y=FMath::Max(0,Row-2);Y<=FMath::Min(VegetationRows-1,Row+2);++Y)
+            for(int32 X=FMath::Max(0,Col-2);X<=FMath::Min(VegetationColumns-1,Col+2);++X) {
+                const FStandAccent& Accent=Accents[Y*VegetationColumns+X];
+                if(Accent.Plant==Bare) continue;
+                const float Radius=Accent.Plant==Clover?62.f:Accent.Plant==MeadowForbs?54.f:Accent.Plant==SeedGrass?38.f:32.f;
+                AccentSpace=FMath::Min(AccentSpace,FMath::SmoothStep(Radius*.55f,Radius,FVector2f::Distance(Root,Accent.At)));
+            }
+            const int32 Band=Density<.33f?0:Density<.67f?1:2;
+            ++DensityCandidates[Band];
+            if(Stands.FRand()>=Density*.70f*AccentSpace) continue;
             const float DX=Height(Root.X-16,Root.Y)-Height(Root.X+16,Root.Y);
             const float DY=Height(Root.X,Root.Y-16)-Height(Root.X,Root.Y+16);
             const FVector Up=FVector(DX*.70,DY*.70,32).GetSafeNormal();
             const float Angle=Stands.FRandRange(0.f,2*PI);
             const FQuat Rotation=FRotationMatrix::MakeFromZX(Up,FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)).ToQuat();
-            const float Scale=Stands.FRandRange(.82f,1.04f);
+            const float Scale=Stands.FRandRange(.90f,1.10f)*FMath::Lerp(.70f,.98f,Density);
             const uint8 Grass=Clump==0&&Fields(At,230.f,FVector2D(32,51))>.12f?Fescue:MeadowTurf;
-            Plants[Grass].Emplace(Rotation,WorldAt(Root.X,Root.Y,-1.6f),FVector(Scale,Scale,Scale*Stands.FRandRange(.90f,1.18f)));
-            PlantShade[Grass].Add(Shade);++StandClumps;Planted=true;
+            const float HeightScale=FMath::Lerp(.58f,.98f,Density)*FMath::Lerp(.68f,1.f,AccentSpace);
+            Plants[Grass].Emplace(Rotation,WorldAt(Root.X,Root.Y,-1.6f),FVector(Scale,Scale,Scale*HeightScale*Stands.FRandRange(.90f,1.10f)));
+            PlantShade[Grass].Add(Shade);++StandClumps;++DensityClumps[Band];Planted=true;
+        }
+        const FStandAccent& Accent=Accents[Cell];
+        if(Accent.Plant!=Bare) {
+            Plants[Accent.Plant].Emplace(FRotator(0,Stands.FRandRange(0.f,360.f),0),WorldAt(Accent.At.X,Accent.At.Y,-1.7f),FVector(Accent.Scale));
+            PlantShade[Accent.Plant].Add(Shade);++StandAccents;++AccentSpecies[Accent.Plant];Planted=true;
         }
         if(!Planted) continue;
-        const float Accent=Stands.FRand();
-        const uint8 AccentPlant=Accent<.25f?MeadowForbs:Accent<.36f?SeedGrass:Accent<.43f?Wildflower:Accent<.49f?Clover:Bare;
-        if(AccentPlant!=Bare&&HighlandFootprint(At,PlantRadius(AccentPlant))&&CanGrowAt(At,PlantRadius(AccentPlant))) {
-            const float Scale=Stands.FRandRange(.82f,1.04f);
-            Plants[AccentPlant].Emplace(FRotator(0,Stands.FRandRange(0.f,360.f),0),WorldAt(At.X,At.Y,-1.7f),FVector(Scale));
-            PlantShade[AccentPlant].Add(Shade);++StandAccents;
-        }
         if(At.X>400&&At.X<4400&&FMath::Abs(At.Y)<2200&&Fields(At,480.f,FVector2D(7.4,25.3))>.24f) {
             const float Score=FVector2f::DistSquared(At,FVector2f(2500,1700));
             if(Score<BestReview) {BestReview=Score;DenseStandReviewFocus=WorldAt(At.X,At.Y,25);}
         }
     }
-    UE_LOG(LogTemp,Display,TEXT("Real vegetation stands: %d overlapping grass clumps, %d taller plants; all eligible real-vegetation cells filled."),StandClumps,StandAccents);
+    UE_LOG(LogTemp,Display,TEXT("Real vegetation stands: %d grass clumps, %d spaced accents; sparse edges and fuller cores."),StandClumps,StandAccents);
+    UE_LOG(LogTemp,Display,TEXT("Real grass density edge/middle/core: %d/%d, %d/%d, %d/%d roots; accents forb/seed/flower/clover: %d/%d/%d/%d."),
+        DensityClumps[0],DensityCandidates[0],DensityClumps[1],DensityCandidates[1],DensityClumps[2],DensityCandidates[2],
+        AccentSpecies[MeadowForbs],AccentSpecies[SeedGrass],AccentSpecies[Wildflower],AccentSpecies[Clover]);
 
     // Isolated shrubs, with clear grass between their crowns. A different
     // spatial field controls shrub species; the lawn never becomes a mosaic
@@ -886,7 +922,8 @@ void ASiegeGameMode::CreateVegetation() {
             Plant, Plants[Plant].Num(), Near.Triangles().Num(), Play.Triangles().Num(), Far.Triangles().Num());
     }
 
-    CreateSandPebbles();
+
+
 
     constexpr int32 RockVariants=6;
     int32 RockCount=0;
@@ -948,7 +985,7 @@ void ASiegeGameMode::CreateShaderMeadow() {
         const int32 CY=FMath::Clamp(FMath::FloorToInt((WY-VegetationMinY)/CoverCell),0,VegetationRows-1);
         const float Density=(GroundCoverCells[CY*VegetationColumns+CX]&PlantMask)==ShaderMeadow?1.f:.22f;
         Pixels[Y*Size+X]=FColor(FMath::RoundToInt(Coverage*255),FMath::RoundToInt(Density*255),
-            FMath::RoundToInt(GroundColor.A*255),255);
+            FMath::RoundToInt(GroundColor.A*255),0);
         ClearingScores[Y*Size+X]=Fields(At,410.f,FVector2D(63.1,-27.4))
             +.18f*Fields(At,130.f,FVector2D(-17.6,48.3));
         Covered+=Pixels[Y*Size+X].R>=128?1:0;
@@ -984,6 +1021,45 @@ void ASiegeGameMode::CreateShaderMeadow() {
         }
     }
     ShaderCoverAfter=Covered;
+    // Painted stones belong only to ordinary grass on elevated terraces.
+    // Keep a full footprint above the valley rim and preserve the canopy RGB.
+    TArray<int32> PlainGrass;
+    TArray<float> StoneScores;StoneScores.Init(0,Size*Size);
+    for(int32 Y=0;Y<Size;++Y) for(int32 X=0;X<Size;++X) {
+        const int32 I=Y*Size+X;
+        if(Pixels[I].R>1||GroundColors[I].A>8) continue;
+        const FVector2f At(VegetationMinX+(X+.5f)*VegetationColumns*CoverCell/Size,
+            VegetationMinY+(Y+.5f)*VegetationRows*CoverCell/Size);
+        if(!HighlandFootprint(At,160.f)||Height(At.X,At.Y)<180.f||RealGrassDensityAt(At)>.01f||!CanGrowAt(At,0)) continue;
+        const FVector Up(Height(At.X-20,At.Y)-Height(At.X+20,At.Y),Height(At.X,At.Y-20)-Height(At.X,At.Y+20),40);
+        if(Up.GetSafeNormal().Z<.97f) continue;
+        PlainGrass.Add(I);
+        StoneScores[I]=Fields(At,560.f,FVector2D(19.7,-43.2))+.23f*Fields(At,175.f,FVector2D(3.2,88.1));
+    }
+    PlainGrassSamples=PlainGrass.Num();
+    float StoneLow=-1.5f,StoneHigh=1.5f;
+    constexpr float StoneFeather=.065f;
+    for(int32 Iteration=0;Iteration<23;++Iteration) {
+        const float Cut=(StoneLow+StoneHigh)*.5f;
+        double Area=0;
+        for(int32 I:PlainGrass) Area+=FMath::SmoothStep(Cut-StoneFeather,Cut+StoneFeather,StoneScores[I]);
+        if(Area>PlainGrassSamples*.20) StoneLow=Cut;else StoneHigh=Cut;
+    }
+    const float StoneCut=(StoneLow+StoneHigh)*.5f;
+    double StoneArea=0;float StoneReviewScore=MAX_flt;
+    for(int32 I:PlainGrass) {
+        Pixels[I].A=FMath::RoundToInt(255*FMath::SmoothStep(StoneCut-StoneFeather,StoneCut+StoneFeather,StoneScores[I]));
+        StoneArea+=Pixels[I].A/255.0;
+        const FVector2f At(VegetationMinX+(I%Size+.5f)*VegetationColumns*CoverCell/Size,
+            VegetationMinY+(I/Size+.5f)*VegetationRows*CoverCell/Size);
+        if(Pixels[I].A>250&&At.X>500&&At.X<4200&&FMath::Abs(At.Y)<2300) {
+            const float Score=FVector2f::DistSquared(At,FVector2f(2400,1550));
+            if(Score<StoneReviewScore){StoneReviewScore=Score;StonyGrassReviewFocus=WorldAt(At.X,At.Y,8);}
+        }
+    }
+    StonyGrassCoverage=StoneArea/FMath::Max(1,PlainGrassSamples);
+    UE_LOG(LogTemp,Display,TEXT("Painted grass stones: %.3f percent of %d ordinary highland grass samples; lowlands, canopy, real grass, sand, roads and foundations excluded."),
+        StonyGrassCoverage*100,PlainGrassSamples);
     TArray<FColor> CoverageData;CoverageData.Append(Pixels,Size*Size);
     Mask->GetPlatformData()->Mips[0].BulkData.Unlock();Mask->UpdateResource();
     GroundMaterial->SetTextureParameterValue(TEXT("CanopyMask"),Mask);
@@ -1124,58 +1200,4 @@ void ASiegeGameMode::CheckVegetation(int32& SandOverlaps,int32& BlockedOverlaps,
             SandOverlaps+=Sand?1:0;BlockedOverlaps+=BlockedSite?1:0;LowlandOverlaps+=Lowland?1:0;
         }
     }
-}
-
-void ASiegeGameMode::CreateSandPebbles() {
-    constexpr int32 Variants = 3;
-    TArray<FTransform> Pebbles[Variants];
-    FRandomStream Random(247119);
-    for (int32 Cell = 0; Cell < CoverColumns*CoverRows; ++Cell) {
-        const FVector2f At = CoverCellCenter(Cell) + FVector2f(Random.FRandRange(-27.f,27.f), Random.FRandRange(-27.f,27.f));
-        const float Sand = GroundCoverAt(At.X, At.Y).A;
-        if (Sand < .70f || FMath::Abs(At.Y - RoadCenter(At.X)) < 220.f ||
-            ((At.X > 4380 || FMath::Abs(At.X-95) < 55.f) && FMath::Abs(At.Y) < 430.f)) continue;
-        const float Density = FMath::Clamp(.27f + Fields(At, 260.f, FVector2D(42,71)), 0.f, .65f);
-        if (Random.FRand() >= Density) continue;
-        if (Pads.ContainsByPredicate([&](const FSiegePad& Pad) {
-            return FMath::Abs(At.X-Pad.Position.X) < 121.f && FMath::Abs(At.Y-Pad.Position.Y) < 121.f;
-        })) continue;
-
-        const float DX = Height(At.X-12,At.Y)-Height(At.X+12,At.Y);
-        const float DY = Height(At.X,At.Y-12)-Height(At.X,At.Y+12);
-        if (DX*DX + DY*DY > FMath::Square(11.f)) continue;
-        const float Size = 3.1f + FMath::Square(Random.FRand()) * 8.4f;
-        const float Thickness = Size * Random.FRandRange(.5f,.76f);
-        const float Yaw = Random.FRandRange(0,2*PI);
-        const FVector Up = FVector(DX,DY,24).GetSafeNormal();
-        const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, FVector(FMath::Cos(Yaw),FMath::Sin(Yaw),0)).ToQuat();
-        Pebbles[Random.RandRange(0,Variants-1)].Emplace(Rotation, WorldAt(At.X,At.Y,Thickness*.23f),
-            FVector(Size, Size*Random.FRandRange(.64f,.96f), Thickness));
-    }
-
-    int32 Total = 0;
-    for (int32 Variant = 0; Variant < Variants; ++Variant) {
-        if (Pebbles[Variant].IsEmpty()) continue;
-        FMeshDescription Description;
-        PebbleMesh(Description, Variant);
-        auto* Mesh = NewObject<UStaticMesh>(this);
-        Resources.Add(Mesh);
-        Mesh->GetStaticMaterials().Add(FStaticMaterial(SandPebbleMaterial.Get()));
-        UStaticMesh::FBuildMeshDescriptionsParams Params;
-        Params.bFastBuild = true;
-        Params.bBuildSimpleCollision = false;
-        if (!Mesh->BuildFromMeshDescriptions({&Description}, Params)) continue;
-        auto* Batch = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
-        Batch->SetStaticMesh(Mesh);
-        Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Batch->SetCanEverAffectNavigation(false);
-        Batch->SetCastShadow(true);
-        Batch->SetCullDistances(8100, 10800);
-        Batch->bAutoRebuildTreeOnInstanceChanges = false;
-        Batch->RegisterComponent();
-        Batch->AddInstances(Pebbles[Variant], false, true, false);
-        Batch->BuildTreeIfOutdated(false, true);
-        Total += Pebbles[Variant].Num();
-    }
-    UE_LOG(LogTemp, Display, TEXT("Sand cover: %d sandstone pebbles across %d meshes."), Total, Variants);
 }

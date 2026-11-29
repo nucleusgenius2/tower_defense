@@ -16,6 +16,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
+#include "ProceduralMeshComponent.h"
 #include "HAL/IConsoleManager.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
@@ -54,6 +55,86 @@ void ASiegeGameMode::Verify() {
             }
         }
         Check(TEXT("all five terrain surfaces use full resident 2048px PBR maps"),FullResolution);
+        bool PlatformMaps=true;
+        for(const TCHAR* Channel:{TEXT(""),TEXT("Normal"),TEXT("ARM"),TEXT("Top")}) {
+            const auto* Map=Cast<UTexture2D>(ConcreteMaterial->K2_GetTextureParameterValue(FName(*(FString(TEXT("Concrete"))+Channel))));
+            const bool IsColor = FCString::Strlen(Channel)==0 || FCString::Strcmp(Channel,TEXT("Top"))==0;
+            PlatformMaps&=Map&&Map->GetSizeX()==2048&&Map->GetSizeY()==2048&&Map->NeverStream
+                &&Map->SRGB==IsColor&&Map->GetPlatformData()->Mips.Num()==12;
+        }
+        Check(TEXT("concrete uses full 2K PBR maps with linear normals ARM and complete mips"),PlatformMaps);
+        int32 StonePlatforms=0,ConcretePlatforms=0,EmbeddedPlatforms=0;
+        bool PlatformGeometry=true,ClearBearingSurfaces=true;
+        TInlineComponentArray<UProceduralMeshComponent*> FoundationMeshes(this);
+        for(auto* Mesh:FoundationMeshes) {
+            if(Mesh->ComponentHasTag(TEXT("StoneFoundation"))) ++StonePlatforms;
+            if(!Mesh->ComponentHasTag(TEXT("ConcreteFoundation"))) continue;
+            ++ConcretePlatforms;const auto* Section=Mesh->GetProcMeshSection(0);
+            PlatformGeometry&=Section&&Mesh->GetMaterial(0)==ConcreteMaterial&&Mesh->CastShadow;
+            if(!Section)continue;
+            PlatformGeometry&=FMath::IsNearlyEqual(Section->SectionLocalBox.Max.Z,16.04,.01)
+                &&FMath::IsNearlyEqual(Section->SectionLocalBox.GetExtent().X,101.)
+                &&FMath::IsNearlyEqual(Section->SectionLocalBox.GetExtent().Y,101.);
+            const FVector At=Mesh->GetComponentLocation();
+            EmbeddedPlatforms+=At.Z+Section->SectionLocalBox.Min.Z<Height(At.X,At.Y)?1:0;
+            double BearingArea=0;
+            for(int32 I=0;I<Section->ProcIndexBuffer.Num();I+=3) {
+                const auto& A=Section->ProcVertexBuffer[Section->ProcIndexBuffer[I]];
+                const auto& B=Section->ProcVertexBuffer[Section->ProcIndexBuffer[I+1]];
+                const auto& C=Section->ProcVertexBuffer[Section->ProcIndexBuffer[I+2]];
+                const FVector Outward=FVector::CrossProduct(C.Position-A.Position,B.Position-A.Position).GetSafeNormal();
+                PlatformGeometry&=FVector::DotProduct(Outward,A.Normal)>.99;
+                if(FMath::IsNearlyEqual(A.Position.Z,15.8,.01)&&FMath::IsNearlyEqual(B.Position.Z,15.8,.01)
+                    &&FMath::IsNearlyEqual(C.Position.Z,15.8,.01)&&Outward.Z>.99)
+                    BearingArea+=FVector::CrossProduct(B.Position-A.Position,C.Position-A.Position).Size()*.5;
+            }
+            ClearBearingSurfaces&=FMath::IsNearlyEqual(BearingArea,19472.0,1.0);
+        }
+        bool PadPositionsPreserved = true;
+        for (const FSiegePad& Pad : Pads) {
+            PadPositionsPreserved &= Pad.Position.Equals(WorldAt(Pad.Position.X, Pad.Position.Y, 14.f), .01);
+        }
+        int32 RockBuildPads = 0;
+        int32 Outcrops = 0;
+        double BurialError = 0.0;
+        double MinWidth = MAX_dbl;
+        double MaxWidth = 0.0;
+        bool OnlyOnSand = true;
+        bool PadsClear = true;
+        TSet<const UStaticMesh*> OutcropShapes;
+        TInlineComponentArray<UInstancedStaticMeshComponent*> RockBatches(this);
+        for (const auto* Batch : RockBatches) {
+            if (Batch->ComponentHasTag(TEXT("NaturalStonePlatform"))) RockBuildPads += Batch->GetInstanceCount();
+            if (!Batch->ComponentHasTag(TEXT("SandOutcrop"))) continue;
+            const auto* Mesh = Batch->GetStaticMesh().Get();
+            OutcropShapes.Add(Mesh);
+            const FBox Box = Mesh->GetBoundingBox();
+            for (int32 I = 0; I < Batch->GetInstanceCount(); ++I) {
+                FTransform Instance;
+                if (!Batch->GetInstanceTransform(I, Instance, true)) continue;
+                ++Outcrops;
+                const FVector Center = Instance.TransformPosition(Box.GetCenter());
+                const FVector Size = Box.GetSize() * Instance.GetScale3D();
+                const double Radius = FVector2D(Size).Size() * .5;
+                BurialError = FMath::Max(BurialError, FMath::Abs(Center.Z - Height(Center.X, Center.Y)));
+                MinWidth = FMath::Min(MinWidth, FMath::Max(Size.X, Size.Y));
+                MaxWidth = FMath::Max(MaxWidth, FMath::Max(Size.X, Size.Y));
+                OnlyOnSand &= GroundCoverAt(Center.X, Center.Y).A >= .78f && !Walkable(Center.X, Center.Y, 0);
+                for (const FSiegePad& Pad : Pads) {
+                    PadsClear &= FVector::DistSquaredXY(Pad.Position, Center) >= FMath::Square(Radius + 155.0);
+                }
+            }
+        }
+        Check(TEXT("18 concrete platforms keep their approved geometry and original build locations"),
+            ConcretePlatforms==18&&StonePlatforms==0&&RockBuildPads==0&&PlatformGeometry&&PadPositionsPreserved);
+        Check(TEXT("sand outcrops have four distinct shapes and varied sizes"),
+            Outcrops>=12&&OutcropShapes.Num()==SandOutcropVariants&&MinWidth<100&&MaxWidth>=290);
+        Check(TEXT("all sand outcrops are half buried and leave build platforms and navigation clear"),
+            Outcrops>0&&BurialError<.01&&OnlyOnSand&&PadsClear);
+        UE_LOG(LogTemp, Display, TEXT("Sand outcrop audit: %d rocks, %d shapes, %.0f-%.0f cm wide, %.5f cm maximum burial error."),
+            Outcrops, OutcropShapes.Num(), MinWidth, MaxWidth, BurialError);
+        Check(TEXT("concrete footings stay embedded in the ground"),EmbeddedPlatforms==18);
+        Check(TEXT("platform bearing surfaces are continuous without bolt holes"),ConcretePlatforms==18&&ClearBearingSurfaces);
         bool CanopyMaps=true;
         for(const TCHAR* Name:{TEXT("CanopyLeaves"),TEXT("CanopyHeights")}) {
             const auto* Map=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(Name));
@@ -69,6 +150,28 @@ void ASiegeGameMode::Verify() {
         }
         Check(TEXT("low grass has a real raised masked layer with collision disabled"),RaisedGrass);
         Check(TEXT("low grass shader area reduced by 20 percent"),ShaderCoverBefore>0&&FMath::Abs(ShaderCoverAfter/float(ShaderCoverBefore)-.8f)<.001f);
+        const auto* StonyTexture=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(TEXT("GrassStones")));
+        Check(TEXT("painted grass stones use an ordinary resident color texture within 2048px"),StonyTexture&&StonyTexture->SRGB&&StonyTexture->NeverStream&&StonyTexture->GetSizeX()<=2048&&StonyTexture->GetSizeY()<=2048);
+        const auto* GrassMask=Cast<UTexture2D>(GroundMaterial->K2_GetTextureParameterValue(TEXT("CanopyMask")));
+        const auto& GrassMaskMip=GrassMask->GetPlatformData()->Mips[0];
+        const FColor* MaskPixels=static_cast<const FColor*>(GrassMaskMip.BulkData.LockReadOnly());
+        double PaintedArea=0;int32 PaintedOverlap=0,PaintedLowland=0;
+        float LowestPaintedGround=MAX_flt;
+        for(int32 I=0;I<GrassMaskMip.SizeX*GrassMaskMip.SizeY;++I) {
+            PaintedArea+=MaskPixels[I].A/255.0;
+            if(MaskPixels[I].A>0&&(MaskPixels[I].R>1||MaskPixels[I].B>8)) ++PaintedOverlap;
+            if(MaskPixels[I].A>0) {
+                const float WX=-2400+(I%GrassMaskMip.SizeX+.5f)*9600/GrassMaskMip.SizeX;
+                const float WY=-3960+(I/GrassMaskMip.SizeX+.5f)*7920/GrassMaskMip.SizeY;
+                LowestPaintedGround=FMath::Min(LowestPaintedGround,Height(WX,WY));
+                if(Walkable(WX,WY)||FMath::Abs(WY)<=Edge(WX,WY>0?1:-1)+80) ++PaintedLowland;
+            }
+        }
+        GrassMaskMip.BulkData.Unlock();
+        Check(TEXT("painted stone texture replaces 20 percent of ordinary highland grass by area"),PlainGrassSamples>0&&FMath::Abs(PaintedArea/PlainGrassSamples-.20)<.001&&FMath::Abs(StonyGrassCoverage-.20f)<.001f);
+        Check(TEXT("painted stone texture stays out of the low grass canopy and sand"),PaintedOverlap==0);
+        Check(TEXT("painted stone texture stays above the valley and out of the walkable mob route"),PaintedLowland==0&&LowestPaintedGround>150.f);
+        UE_LOG(LogTemp,Display,TEXT("Painted highland audit: %d valley overlaps, %.1fcm lowest painted ground."),PaintedLowland,LowestPaintedGround);
         Check(TEXT("native resolution and temporal AA with motion blur and depth of field disabled"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==2&&
@@ -125,6 +228,17 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("finished game blocks preview and construction"),!PlacementVisible&&!ConfirmPlacement());
         Reset();Gold=5000;
         Check(TEXT("restart clears placement state"),BuildKind==-1&&!PlacementVisible&&PlacementGhost.Parts.IsEmpty());
+        Check(TEXT("resource widget frame is loaded within the 2048px texture limit"),ResourceFrame&&ResourceFrame->GetSizeX()==1120&&ResourceFrame->GetSizeY()==440);
+        SpawnHorde(1);Orcs[0].Position=FVector2f(4675,RoadCenter(4675));
+        Simulate(0);
+        Check(TEXT("breach removes one base HP without giving kill resources"),Lives==MaxLives-1&&Leaks==1&&Alive==0&&Kills==0&&Gold==5000);
+        Damage(0,1000,0);Simulate(0);
+        Check(TEXT("escaped enemy cannot damage base or award resources twice"),Lives==MaxLives-1&&Leaks==1&&Kills==0&&Gold==5000);
+        Reset();Gold=5000;Lives=1;
+        SpawnHorde(2);for(auto& O:Orcs)O.Position=FVector2f(4675,RoadCenter(4675));
+        Simulate(0);
+        Check(TEXT("multiple breaches clamp base HP at zero"),Lives==0&&Leaks==2&&Gold==5000);
+        Reset();Gold=5000;
         Check(TEXT("build all three tower types"),Build(1,0)&&Build(4,1)&&Build(13,2));
         Check(TEXT("reject occupied and invalid foundations"),!Build(1,0)&&!Build(-1,0)&&!Build(0,7));
         Gold=0;Check(TEXT("reject unaffordable build"),!Build(2,0));Gold=5000;
@@ -133,7 +247,13 @@ void ASiegeGameMode::Verify() {
         Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==188);
         int32 Remaining=WaveRemaining;StartWave();Check(TEXT("reject simultaneous wave"),Wave==1&&WaveRemaining==Remaining);
         WaveRemaining=0;Stress=true;SpawnHorde(1200,true);
-        float HP=Orcs[0].Health;int32 K=Kills;Damage(0,HP+1,0);Check(TEXT("kill applies reward and creates corpse"),Kills==K+1&&Corpses->GetInstanceCount()==1);
+        float HP=Orcs[0].Health;int32 K=Kills,RewardGold=Gold,BaseHP=Lives;
+        Damage(0,HP*.25f,0);
+        Check(TEXT("nonlethal damage does not award resources"),Gold==RewardGold&&Kills==K&&Lives==BaseHP);
+        Damage(0,HP+1,0);
+        Check(TEXT("kill awards exactly two resources and creates corpse without losing HP"),Gold==RewardGold+KillReward&&Kills==K+1&&Lives==BaseHP&&Corpses->GetInstanceCount()==1);
+        Damage(0,HP+1,0);
+        Check(TEXT("dead enemy cannot award resources twice"),Gold==RewardGold+KillReward&&Kills==K+1);
         UpdateCrowd();Check(TEXT("CPU GPU index counts agree after swap removal"),Orcs.Num()==Crowd->GetInstanceCount());
         Stage=1;Start=Now;return;
     }
@@ -162,6 +282,8 @@ void ASiegeGameMode::Verify() {
     if(Stage==3&&Now-Start>1) {
         Samples.Sort();double Mean=0;for(float T:Samples)Mean+=T;Mean/=FMath::Max(1,Samples.Num());
         auto Report=MakeShared<FJsonObject>();Report->SetBoolField(TEXT("passed"),All);Report->SetArrayField(TEXT("checks"),Checks);
+        Report->SetNumberField(TEXT("ordinary_grass_stone_fraction"),StonyGrassCoverage);
+        Report->SetNumberField(TEXT("ordinary_grass_samples"),PlainGrassSamples);
         Report->SetNumberField(TEXT("simultaneous_orcs"),8000);Report->SetNumberField(TEXT("sample_frames"),Samples.Num());
         Report->SetNumberField(TEXT("active_towers"),Pads.Num());
         TArray<int32> Histogram;Histogram.Init(0,10);float MinX=10000,MaxX=-10000;
@@ -222,7 +344,7 @@ void ASiegeGameMode::Verify() {
     }
     if(Stage==21&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("MeadowDetail.png"),true,false);Stage=22;Start=Now;return;}
     if(Stage==22&&Now-Start>.8) {
-        const FVector Focus(3600,-1340,Height(3600,-1340)),Eye=Focus+FVector(-350,-1080,1440);
+        const FVector Focus=SandOutcropReviewFocus+FVector(0,200,0),Eye=Focus+FVector(-350,-1140,1240);
         Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=23;Start=Now;return;
     }
     if(Stage==23&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandBoundary.png"),true,false);Stage=24;Start=Now;return;}
@@ -241,7 +363,23 @@ void ASiegeGameMode::Verify() {
         Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=29;Start=Now;return;
     }
     if(Stage==29&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("GrassVolumeTop.png"),true,false);Stage=30;Start=Now;return;}
-    if(Stage==30&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
+    if(Stage==30&&Now-Start>.8) {
+        const FVector Focus=PadReviewFocus,Eye=Focus+FVector(-470,-1180,1400);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=31;Start=Now;return;
+    }
+    if(Stage==31&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ConcretePlatforms.png"),true,false);Stage=32;Start=Now;return;}
+    if(Stage==32&&Now-Start>.8) {
+        const FVector Focus=PadReviewFocus,Eye=Focus+FVector(-350,-1500,580);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=33;Start=Now;return;
+    }
+    if(Stage==33&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ConcretePlatformLowAngle.png"),true,false);Stage=34;Start=Now;return;}
+    if((Stage==34||Stage==36)&&Now-Start>.8) {
+        DesignPhoto=true;Paused=true;PreviewPointer=FVector2D(-1,-1);PreviewTooltip=-1;
+        Effects.Reset();Numbers.Reset();WeaponFX->ClearInstances();
+        const FVector Focus=StonyGrassReviewFocus,Eye=Focus+FVector(0,350,1600);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());
+        Stage=37;Start=Now;return;
+    }
     if(Stage==11&&Now-Start>.5){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlacementInvalid.png"),true,false);Stage=12;Start=Now;return;}
     if(Stage==12&&Now-Start>.5) {
         BeginPlacement(2);auto* PC=GetWorld()->GetFirstPlayerController();FVector2D Center;
@@ -251,5 +389,37 @@ void ASiegeGameMode::Verify() {
         Stage=13;Start=Now;return;
     }
     if(Stage==13&&Now-Start>.5){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlacementValid.png"),true,false);Stage=14;Start=Now;return;}
-    if(Stage==14&&Now-Start>.5){CancelPlacement();PreviewPointer=FVector2D(-1,-1);FPlatformMisc::RequestExitWithStatus(false,All?0:1);}
+    if(Stage==14&&Now-Start>.5) {
+        Reset();PreviewPointer=FVector2D(-1,-1);NoticeTime=0;
+        SpawnHorde(64);for(int32 I=0;I<63;++I)Orcs[I].Position=FVector2f(4675,RoadCenter(4675));
+        Simulate(0);Damage(63,Orcs[63].Health+1,0);UpdateCrowd();Paused=true;
+        Check(TEXT("resource widget state follows real breaches and a rewarded kill"),Lives==37&&Leaks==63&&Gold==600+KillReward&&Kills==1);
+        Stage=35;Start=Now;return;
+    }
+    if(Stage==35&&Now-Start>.5){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ResourceBar.png"),true,false);Stage=36;Start=Now;return;}
+    if(Stage==37&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("GrassStonesDetail.png"),true,false);Stage=38;Start=Now;return;}
+    if(Stage==38&&Now-Start>.8) {
+        Reset();DesignPhoto=true;Paused=true;NoticeTime=0;
+        const FVector Focus=Pads[4].Position+FVector(0,0,5),Eye=Focus+FVector(230,330,400);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=39;Start=Now;return;
+    }
+    if(Stage==39&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlatformEmpty.png"),true,false);Stage=40;Start=Now;return;}
+    if(Stage==40&&Now-Start>.8) {
+        Gold=5000;Build(4,0);
+        const FVector Focus=Pads[4].Position+FVector(0,0,48),Eye=Focus+FVector(230,330,440);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=41;Start=Now;return;
+    }
+    if(Stage==41&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlatformBuilt.png"),true,false);Stage=42;Start=Now;return;}
+    if(Stage==42&&Now-Start>.8) {
+        Sell(4);
+        const FVector Focus=Pads[4].Position,Eye=Focus+FVector(0,0,530);
+        Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Focus-Eye).Rotation());Stage=43;Start=Now;return;
+    }
+    if(Stage==43&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlatformTop.png"),true,false);Stage=44;Start=Now;return;}
+    if(Stage==44&&Now-Start>.8) {
+        const FVector Focus=SandOutcropReviewFocus,Eye=Focus+FVector(-450,-780,270);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=45;Start=Now;return;
+    }
+    if(Stage==45&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("SandOutcropDetail.png"),true,false);Stage=46;Start=Now;return;}
+    if(Stage==46&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
 }

@@ -68,6 +68,23 @@ struct VSSurface {
  float3 grassPalette(float3 scan,float3 sourceMean,float3 meadowPalette) {
   return meadowPalette*lerp(1,scan/sourceMean,.83);
  }
+ float grassStonesWeight(Texture2D Mask,SamplerState S,float3 W,float3 N,float Only,float Sand) {
+  float2 coords=(W.xy-float2(-2400,-3960))/float2(9600,7920);
+  if(any(coords<0)||any(coords>1)) return 0;
+  float4 mask=Texture2DSampleLevel(Mask,S,coords,0);
+  return mask.a*(1-smoothstep(.005,.04,mask.r))*(1-smoothstep(.03,.18,Sand))
+       *(1-road(W))*(1-saturate(rock(W,normalize(N),Only,cliffSection(W))));
+ }
+ float3 grassStonesColor(Texture2D T,SamplerState S,float3 W,float3 Ground) {
+  // A single ordinary color image keeps each painted stone crisp.
+  float2 coords=float2(dot(W.xy,float2(.9397,.3420)),dot(W.xy,float2(-.3420,.9397)));
+  coords+=24*(float2(noise(W.xy/470+31),noise(W.yx/530+73))-.5);
+  float3 scan=Texture2DSampleBias(T,S,coords/600,-.25).rgb;
+  float neutral=smoothstep(.50,.72,scan.b/max(.001,scan.g));
+  // Match the surrounding turf tone; retain the actual gray stone colors.
+  float detail=clamp(dot(scan,float3(.3,.6,.1))/.113,.78,1.20);
+  return lerp(Ground*detail,scan,neutral);
+ }
  float2 coverGradient(Texture2D T,SamplerState S,VSCoverProjection P,float period) {
   float3 a=Texture2DSampleBias(T,S,P.primary/period,-.25).xyz*2-1;
   float3 b=Texture2DSampleBias(T,S,P.rotated/period,-.25).xyz*2-1;
@@ -128,8 +145,21 @@ struct VSSurface {
   float3 nz=float3(N.x+c.x,N.y+c.y,N.z*c.z);
   return normalize(nx*p.x+ny*p.y+nz*p.z);
  }
- float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float windblown=0) {
+ float sandBedrock(Texture2D Control,SamplerState S,float3 W,float Only=0) {
+  if(Only>.5) return 0;
+  // Matches the CPU height field, including pixel centers at both endpoints.
+  float2 uv=((W.xy-float2(-2400,-4000))/float2(9600,8000)*1023+.5)/1024;
+  return Texture2DSample(Control,S,uv).r;
+ }
+ float4 color(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float windblown=0,float bedrock=0) {
   N=normalize(N);
+  if(Only>2.5) {
+   float3 stone=tricolor(Rock,S,W,N,250)*float3(.98,.92,.80);
+   float3 chips=tricolor(Rock,S,W+float3(71,193,37),N,72);
+   stone*=clamp(.89+dot(chips,float3(.2126,.7152,.0722))*.60,.84,1.16);
+   float3 dust=tricolor(Dry,S,W,N,265)*float3(.88,.87,.74);
+   return float4(lerp(stone,dust,.17+.16*saturate(N.z)),1);
+  }
   if(Only>1.5) {
    float3 sandstone=tricolor(Rock,S,W,N,29)*float3(.92,.91,.86);
    float3 dust=tricolor(Dry,S,W,N,41)*float3(.78,.75,.65);
@@ -150,6 +180,12 @@ struct VSSurface {
   float grain=dot(soil,float3(.2126,.7152,.0722))/.091;
   float3 driftSand=float3(.370,.261,.147)*lerp(1,clamp(grain,.57,1.55),.40);
   d=lerp(d,driftSand,saturate(windblown)*.86);
+  // Exposed rock belongs to the terrain. Sand remains in the lower joints
+  // and dusts the same mineral palette used by the surrounding cliff faces.
+  float3 strata=tricolor(Rock,S,W,N,310)*float3(.98,.91,.78);
+  float3 fracture=tricolor(Rock,S,W+float3(71,193,37),N,112);
+  strata*=clamp(.84+dot(fracture,float3(.2126,.7152,.0722))*.73,.80,1.18);
+  d=lerp(d,lerp(strata,d,.13),saturate(bedrock)*.93);
   float3 ground=(g*b.x+l*b.z)*turfTone+d*b.y;
   float rut=1-smoothstep(8,24,abs(abs(W.y-roadCenter(W.x))-53));
   soil*=lerp(1.05,.88,rut);
@@ -160,8 +196,9 @@ struct VSSurface {
   float macro=.94+noise(W.xy/790)*.12;
   return float4(lerp(lerp(ground*macro,soil,path),r,stone),1);
  }
- float3 normal(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float2 duneGradient=float2(0,0)) {
+ float3 normal(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float2 duneGradient=float2(0,0),float bedrock=0) {
   N=normalize(N);
+  if(Only>2.5) return normalize(lerp(N,triNormal(Rock,S,W,N,250),.68)+(triNormal(Rock,S,W+float3(71,193,37),N,72)-N)*.16);
   if(Only>1.5) return normalize(lerp(N,triNormal(Rock,S,W,N,29),.44));
   float3 b=biomes(W,Cover,SandMask);float path=road(W);
   float2 section=cliffSection(W);
@@ -186,6 +223,9 @@ struct VSSurface {
   float fineRelief=1-.48*smoothstep(.025,.18,length(duneGradient));
   float3 grains=flatNormal(Dry,S,uv(W,265),N);
   float3 sandNormal=normalize(lerp(N,grains,fineRelief)+float3((sand*fineRelief-duneGradient)*N.z,0));
+  float3 strata=triNormal(Rock,S,W,N,310);
+  strata=normalize(strata+(triNormal(Rock,S,W+float3(71,193,37),N,112)-N)*.22);
+  sandNormal=normalize(lerp(sandNormal,strata,saturate(bedrock)*.92));
   float3 ground=normalize(turfNormal*grassWeight+sandNormal*b.y);
   float3 soil=flatNormal(Dirt,S,uv(W,320),N);
   float3 r=triNormal(Rock,S,W,N,560);
@@ -193,7 +233,8 @@ struct VSSurface {
   r=normalize(r+(fine-N)*.23);
   return normalize(lerp(lerp(ground,soil,path),r,rock(W,N,Only,section)));
  }
- float2 finish(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1) {
+ float2 finish(Texture2D Grass,Texture2D Leafy,Texture2D Dry,Texture2D Dirt,Texture2D Rock,SamplerState S,float3 W,float3 N,float Only,float3 Cover,float SandMask=-1,float bedrock=0) {
+  if(Only>2.5) return float2(.94,.90);
   if(Only>1.5) return float2(.93,.91);
   N=normalize(N);float3 b=biomes(W,Cover,SandMask);float path=road(W);
   float2 section=cliffSection(W);
@@ -201,6 +242,7 @@ struct VSSurface {
   float3 g=coverSample(Grass,S,p,245);
   float3 l=coverSample(Leafy,S,p,220);
   float3 d=Texture2DSample(Dry,S,uv(W,265)).rgb;
+  d=lerp(d,tricolor(Rock,S,W,N,310),saturate(bedrock)*.9);
   float3 soil=Texture2DSample(Dirt,S,uv(W,320)).rgb;
   float3 r=tricolor(Rock,S,W,N,560);
   float3 arm=lerp(lerp(g*b.x+d*b.y+l*b.z,soil,path),r,rock(W,N,Only,section));

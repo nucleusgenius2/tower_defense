@@ -12,6 +12,9 @@
 #include "Misc/Parse.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/TextureCube.h"
@@ -48,7 +51,9 @@ void ASiegeGameMode::BeginPlay() {
     }
     SetActorHiddenInGame(false);
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);
-    CreateMaterials();CreateTerrain();CreateScenery();CreateVegetation();RebuildNavigation();
+    CreateMaterials();CreateTerrain();CreateScenery();CreateVegetation();
+    CreateSandOutcrops();
+    RebuildNavigation();
     auto* Sun=GetWorld()->SpawnActor<ADirectionalLight>();Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);Sun->SetActorRotation(FRotator(-41,-37,0));
     auto* SunC=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());SunC->SetMobility(EComponentMobility::Movable);SunC->SetIntensity(3.5f);SunC->SetLightColor(FLinearColor(1,.96f,.87f));SunC->DynamicShadowDistanceMovableLight=11000;SunC->DynamicShadowCascades=4;SunC->ShadowBias=.22f;
     auto* Sky=GetWorld()->SpawnActor<ASkyLight>();auto* SC=Sky->GetLightComponent();SC->SetMobility(EComponentMobility::Movable);SC->SourceType=SLS_SpecifiedCubemap;SC->Cubemap=LoadObject<UTextureCube>(nullptr,TEXT("/Engine/EngineResources/GrayLightTextureCube.GrayLightTextureCube"));SC->SetIntensity(.42f);SC->SetLightColor(FLinearColor(.77f,.85f,1));SC->RecaptureSky();
@@ -79,7 +84,12 @@ void ASiegeGameMode::BeginPlay() {
         if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(0.f,ECVF_SetByCode);
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeStress"))) {Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);}
-    UE_LOG(LogTemp,Display,TEXT("Verdant Siege ready: 18 concrete platforms, %d navigation cells, continuous eroded terrain."),NX*NY);
+    int32 ConcretePads=0,Outcrops=0;
+    TInlineComponentArray<UProceduralMeshComponent*> Foundations(this);
+    for(const auto* Mesh:Foundations)ConcretePads+=Mesh->ComponentHasTag(TEXT("ConcreteFoundation"))?1:0;
+    TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(this);
+    for(const auto* Batch:Batches)if(Batch->ComponentHasTag(TEXT("SandOutcrop")))Outcrops+=Batch->GetInstanceCount();
+    UE_LOG(LogTemp,Display,TEXT("Verdant Siege ready: %d concrete platforms, %d decorative sand outcrops, %d navigation cells."),ConcretePads,Outcrops,NX*NY);
 }
 
 int32 ASiegeGameMode::Cell(FVector2f P) const {
@@ -160,7 +170,7 @@ void ASiegeGameMode::Reset() {
     CancelPlacement();
     Orcs.Reset();Crowd->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();
     for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;CreateTower(I);}
-    Gold=600;Lives=100;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=false;Speed=1;Selected=-1;Intermission=0;
+    Gold=600;Lives=MaxLives;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=false;Speed=1;Selected=-1;Intermission=0;
 }
 void ASiegeGameMode::SetSpeed(){Speed=Speed==1?2:Speed==2?3:1;}
 
@@ -170,7 +180,7 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind) {
     if(Numbers.Num()<130)Numbers.Add({WorldAt(O.Position.X,O.Position.Y,45),.65f,Actual});
     if(Kind==2)O.Slow=2.2f;
     if(O.Health<=0) {
-        O.Alive=false;--Alive;++Kills;Gold+=2;
+        O.Alive=false;--Alive;++Kills;Gold+=KillReward;
         FTransform T(FRotator(0,O.Phase*71,0),WorldAt(O.Position.X,O.Position.Y,15),FVector(InfantrySpriteScale));
         if(Corpses->GetInstanceCount()<600)Corpses->AddInstance(T);else{Corpses->UpdateInstanceTransform(CorpseCursor,T,false,true,true);CorpseCursor=(CorpseCursor+1)%600;}
     }
@@ -395,4 +405,19 @@ void ASiegeGameMode::Tick(float Dt) {
         UpdateCrowd();
     }
     if(VerifyMode)Verify();
+    // Optional evidence from an ordinary playable launch, without verify mode.
+    static bool StartupCaptured=false;
+    if(!VerifyMode&&!StartupCaptured&&IconsReady&&GameTime>2) {
+#if WITH_EDITOR
+        if(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())return;
+#endif
+        StartupCaptured=true;FString File;
+        if(FParse::Value(FCommandLine::Get(),TEXT("SiegeStartupScreenshot="),File)) {
+            File=FPaths::ConvertRelativePathToFull(File);FPaths::NormalizeFilename(File);
+            if(File.StartsWith(TEXT("F:/"),ESearchCase::IgnoreCase)) {
+                IFileManager::Get().MakeDirectory(*FPaths::GetPath(File),true);
+                FScreenshotRequest::RequestScreenshot(File,true,false);
+            }
+        }
+    }
 }

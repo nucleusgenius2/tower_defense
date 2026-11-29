@@ -69,7 +69,8 @@ public:
     TArray<FSiegePad> Pads;
     TArray<FSiegeEffect> Effects;
     TArray<FSiegeNumber> Numbers;
-    int32 Gold=600,Lives=100,Wave=0,Kills=0,Alive=0,Selected=-1,BuildKind=-1;
+    static constexpr int32 MaxLives=100,KillReward=2;
+    int32 Gold=600,Lives=MaxLives,Wave=0,Kills=0,Alive=0,Selected=-1,BuildKind=-1;
     int32 PlacementPad=-1;
     FVector PlacementPosition=FVector::ZeroVector;
     bool PlacementVisible=false,PlacementValid=false;
@@ -88,10 +89,12 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Corpses;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> WeaponFX;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> UIAssets;
+    UPROPERTY() TObjectPtr<UTexture2D> ResourceFrame;
     UPROPERTY() TArray<TObjectPtr<UObject>> Resources;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMaterial;
-    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SandPebbleMaterial;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SandOutcropMaterials;
+    UPROPERTY() TObjectPtr<UTexture2D> SandBedrockControl;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MeadowRockMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StoneMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
@@ -115,6 +118,9 @@ private:
     static constexpr float TerrainCenterX=2400.f;
     static constexpr float TerrainRadius=20000.f;
     void CreateTerrain();
+    static constexpr int32 SandOutcropVariants = 4;
+    void CreateSandOutcrops();
+    void CreateFoundation(FVector Position);
     void CreateScenery();
     void CreateMaterials();
     void CreateTower(int32 Index);
@@ -138,7 +144,9 @@ private:
     void CheckVegetation(int32& SandOverlaps, int32& BlockedOverlaps, int32& LowlandOverlaps, int32& Trees, int32& RockVariants) const;
     FLinearColor GroundCoverAt(float X, float Y) const;
     static float SandCoverageAt(float X, float Y, const FLinearColor& Cover);
-    void CreateSandPebbles();
+    void PrepareTerrainControl();
+    void PrepareSandBedrock();
+    static FVector2f SandBedrockAt(float X,float Y);
     void CreateVegetation();
     void RenderBuildIcons();
     UStaticMeshComponent* Piece(FName Mesh,FVector Position,FVector Scale,UMaterialInstanceDynamic* Material,FRotator Rotation=FRotator::ZeroRotator);
@@ -149,8 +157,15 @@ private:
     TArray<uint8> GroundCoverCells;
     int32 EligibleCoverCells=0, DenseCoverCells=0;
     int32 ShaderCoverBefore=0, ShaderCoverAfter=0;
+    int32 PlainGrassSamples=0;
+    float StonyGrassCoverage=0;
+    FVector StonyGrassReviewFocus=FVector(2400,1200,300);
     FVector DenseStandReviewFocus=FVector(2450,1650,300);
     FVector ShrubCanopyReviewFocus=FVector(2450,1550,300);
+    FVector PadReviewFocus=FVector(3600,-1650,300);
+    FVector SandOutcropReviewFocus=FVector(3650,-1740,300);
+    FVector BedrockReviewFocus=FVector(3900,-1650,300);
+    FVector2f BedrockZoneFractions=FVector2f::ZeroVector;
     TArray<float> Samples;
 };
 
@@ -166,6 +181,7 @@ private:
     FVector2D Mouse;
     void Text(const FString& Value,float X,float Y,float Size,FLinearColor Color);
     void Rect(float X,float Y,float W,float H,FLinearColor Color);
+    void ResourceBar();
     bool Button(const FString& Label,float X,float Y,float W,float H,bool Active=false);
     void Ring(FVector Position,float Radius,FLinearColor Color,float Thickness=1.5f);
 };

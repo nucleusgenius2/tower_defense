@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -64,22 +65,7 @@ float DistantMeadowHeight(float X,float Y) {
         + Noise(X/950.f+11.f,Y/1020.f)*36.f;
 }
 
-// A chamfered poured slab, with actual bevels instead of round gold bases.
-void Foundation(AActor* Owner,FVector Position,UMaterialInterface* Material) {
-    TArray<FVector> Ring;
-    for(int32 Z=0;Z<3;++Z){float S=Z==2?94:101;float H=Z==0?-14:Z==1?9:16;
-        Ring.Append({FVector(-S,-S,H),FVector(S,-S,H),FVector(S,S,H),FVector(-S,S,H)});}
-    TArray<FVector> V,N;TArray<int32> Tri;TArray<FVector2D> UV;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
-    auto Face=[&](int32 A,int32 B,int32 C) {
-        FVector Normal=FVector::CrossProduct(Ring[B]-Ring[A],Ring[C]-Ring[A]).GetSafeNormal();
-        int32 Base=V.Num();for(int32 K:{A,B,C}){V.Add(Ring[K]);N.Add(Normal);UV.Add(FVector2D(Ring[K].X,Ring[K].Y)/100);}
-        Tri.Append({Base,Base+2,Base+1});
-    };
-    for(int32 Z=0;Z<2;++Z)for(int32 I=0;I<4;++I){int32 A=Z*4+I,B=Z*4+(I+1)%4;Face(A,B,A+4);Face(B,B+4,A+4);}
-    Face(8,9,10);Face(8,10,11);
-    auto* Mesh=NewObject<UProceduralMeshComponent>(Owner);Mesh->RegisterComponent();Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);Mesh->SetCastShadow(true);
-    Mesh->CreateMeshSection_LinearColor(0,V,Tri,N,UV,Colors,Tangents,false);Mesh->SetMaterial(0,Material);Mesh->SetWorldLocation(Position);
-}
+
 }
 float ASiegeGameMode::Edge(float X,int32 Side) {
     return 420+Noise(X/630.f,Side*19.f)*288+Noise(X/157.f,Side*37.f)*46;
@@ -115,6 +101,19 @@ float ASiegeGameMode::SandCoverageAt(float X, float Y, const FLinearColor& Cover
     return Original * (1 - Shoulder * Intrusion * EdgeStrength) * (1 - Valley * Marked);
 }
 
+void ASiegeGameMode::PrepareTerrainControl() {
+    // Keep the existing material graph compatible while leaving the original
+    // terrain and sand completely unchanged.
+    SandBedrockControl=UTexture2D::CreateTransient(1,1,PF_B8G8R8A8);
+    SandBedrockControl->SRGB=false;SandBedrockControl->NeverStream=true;
+    auto& Mip=SandBedrockControl->GetPlatformData()->Mips[0];
+    Mip.BulkData.Lock(LOCK_READ_WRITE);
+    const FColor Zero(0,0,0,255);FMemory::Memcpy(Mip.BulkData.Realloc(4),&Zero,4);Mip.BulkData.Unlock();
+    SandBedrockControl->UpdateResource();Resources.Add(SandBedrockControl);
+    GroundMaterial->SetTextureParameterValue(TEXT("BedrockControl"),SandBedrockControl);
+    PadReviewFocus=Pads.IsValidIndex(7)?Pads[7].Position:FVector(3600,-1340,Height(3600,-1340));
+}
+
 float ASiegeGameMode::Height(float X,float Y) {
     const float BeyondDetail=FMath::Max(FMath::Abs(X-TerrainCenterX)-DetailedHalfWidth,
         FMath::Abs(Y)-DetailedHalfHeight);
@@ -148,6 +147,7 @@ float ASiegeGameMode::Height(float X,float Y) {
         }
         if(Surface>-1000)H=FMath::Max(H,Surface);
     }
+
     // The small shelf under every poured foundation is actually level.
     if(D>400 && D<870) {
         int32 I=FMath::Clamp(FMath::RoundToInt((X-610)/445),0,8);float PX=610+I*445,PY=Side*(Edge(PX,Side)+635);
@@ -171,6 +171,7 @@ UStaticMeshComponent* ASiegeGameMode::Piece(FName Mesh,FVector P,FVector S,UMate
 }
 
 void ASiegeGameMode::CreateTerrain() {
+
     check(FFileHelper::LoadFileToArray(MeadowHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/MeadowHeight.bin"))));
     check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/DirtHeight.bin"))));
     check(FFileHelper::LoadFileToArray(StoneHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/StoneHeight.bin"))));
@@ -179,9 +180,10 @@ void ASiegeGameMode::CreateTerrain() {
     ScannedHeights.SetNumUninitialized(512*512);FMemory::Memcpy(ScannedHeights.GetData(),Scan.GetData()+16,512*512*4);
     for(int32 Side:{-1,1})for(int32 I=0;I<9;++I) {
         const float X=610+I*445,Y=Side*(Edge(X,Side)+635);
-        FSiegePad Pad;Pad.Position=WorldAt(X,Y,8);Pads.Add(Pad);
+        FSiegePad Pad;Pad.Position=WorldAt(X,Y,14);Pads.Add(Pad);
     }
     PrepareGroundCover();
+    PrepareTerrainControl();
     const TArray<float> Columns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
     const TArray<float> Rows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
     constexpr int32 TileQuads=128;
@@ -205,6 +207,7 @@ void ASiegeGameMode::CreateTerrain() {
             Indices.Append({A,C,B,B,C,D});
         }
         auto* Mesh=NewObject<UProceduralMeshComponent>(this);
+        Mesh->ComponentTags.Add(TEXT("TerrainSurface"));
         Mesh->SetMobility(EComponentMobility::Static);
         Mesh->SetCanEverAffectNavigation(false);
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -213,17 +216,9 @@ void ASiegeGameMode::CreateTerrain() {
         Mesh->SetMaterial(0,GroundMaterial);
         Mesh->RegisterComponent();
     }
-    for(const FSiegePad& Pad : Pads) {
-        Foundation(this,Pad.Position,ConcreteMaterial);
-        // Recessed seam and small anchor plates; the build surface stays concrete.
-        Piece(TEXT("Cube"),Pad.Position+FVector(0,0,16.5f),FVector(1.78f,.015f,.008f),MetalMaterial);
-        Piece(TEXT("Cube"),Pad.Position+FVector(0,0,16.5f),FVector(.015f,1.78f,.008f),MetalMaterial);
-        for(int32 J=0;J<4;++J) {
-            float PX=J%2?76:-76,PY=J/2?76:-76;
-            Piece(TEXT("Cube"),Pad.Position+FVector(PX,PY,17.5f),FVector(.23f,.23f,.02f),MetalMaterial);
-            Piece(TEXT("Cylinder"),Pad.Position+FVector(PX,PY,20),FVector(.075f,.075f,.045f),StoneMaterial);
-        }
-    }
+    // Approved design: concrete slabs without bolts. Rock props must never
+    // replace the build pads (Design/ConcretePlatform-Proposal/Approved.txt).
+    for(const FSiegePad& Pad:Pads) CreateFoundation(Pad.Position);
     // Road and shoulders are part of this same continuous surface. There is
     // no overlapping ribbon to introduce a raised edge or z-fighting.
 }

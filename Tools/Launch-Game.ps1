@@ -1,5 +1,5 @@
 # Назначение: запуск игры с перенаправлением временных данных, DDC и файловых операций C: на F:.
-param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='')
+param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='')
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
 $launchRoot=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{Join-Path $projectRoot 'Saved/Runtime'}
@@ -29,6 +29,11 @@ $arguments=@(
 if($Verify){$arguments+='-SiegeVerify'}
 if($Stress) { $arguments+='-SiegeStress' }
 if($Review) { $arguments+='-SiegeReview' }
+if($CaptureStartup) {
+    $capturePath=[IO.Path]::GetFullPath($CaptureStartup)
+    if(-not $capturePath.StartsWith('F:\',[StringComparison]::OrdinalIgnoreCase)){throw 'Startup screenshots must stay on F:'}
+    $arguments+=('-SiegeStartupScreenshot="{0}"' -f $capturePath)
+}
 if($OutputRoot) {
     $arguments+=('-UserDir="{0}/Profile/"' -f $launchRoot)
     $arguments+=('-SiegeVerificationDir="{0}/Results"' -f $launchRoot)
