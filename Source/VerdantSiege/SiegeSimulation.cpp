@@ -45,6 +45,8 @@ ASiegeGameMode::ASiegeGameMode() {
     ProjectileCores=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SolidProjectileCores"));ProjectileCores->SetCollisionEnabled(ECollisionEnabled::NoCollision);ProjectileCores->SetCastShadow(false);ProjectileCores->NumCustomDataFloats=1;
     NativeTracers=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NewTracerProjectiles"));NativeTracers->SetCollisionEnabled(ECollisionEnabled::NoCollision);NativeTracers->SetCastShadow(false);
     CombatSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CombatSmoke"));CombatSmoke->NumCustomDataFloats=2;
+    MissileWakeMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("EDFMissileWake"));
+    MissileWakeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);MissileWakeMesh->SetCanEverAffectNavigation(false);MissileWakeMesh->SetCastShadow(false);
     TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
     TankSprites=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HeavyTankSprites"));TankSprites->NumCustomDataFloats=1;
     TankSpriteShadows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TankSpriteGroundShadows"));
@@ -211,7 +213,9 @@ void ASiegeGameMode::Reset() {
     CancelPlacement();
     for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
     NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
-    Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();TankSprites->ClearInstances();TankSpriteShadows->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();UpdateWeaponFX(0);TankSpriteWave=false;
+    Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();TankSprites->ClearInstances();TankSpriteShadows->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();
+    MissileWakes.Reset();MissileWakeTime=0;NextMissileWakeId=0;
+    UpdateWeaponFX(0);TankSpriteWave=false;
     for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;Pads[I].TowerId=0;Pads[I].Experience=0;CreateTower(I);}
     NextTowerId=1;
     Gold=600;Lives=MaxLives;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=MenuOpen=false;Speed=1;Selected=-1;Intermission=0;

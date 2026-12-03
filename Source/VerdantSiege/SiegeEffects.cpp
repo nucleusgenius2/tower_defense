@@ -6,9 +6,112 @@
 #include "Components/LocalFogVolumeComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/GameViewportClient.h"
+#include "ProceduralMeshComponent.h"
 
 namespace {
 constexpr int32 GuardianImpactKind=15;
+constexpr float MissileScale=3.2f;
+constexpr float MissileArc=80.f;
+constexpr double WakeInterval=1.0/60;
+constexpr double WakeLifetime=48.0/30;
+constexpr int32 MaxMissileWakes=48;
+constexpr double WakeNoiseLength=600*MissileScale;
+// Flare1 is the authored exhaust anchor in Cruiser_Missile_small.s3o,
+// after the S3O importer rotates and centers the model.
+const FVector MissileFlare(-7.382991,0,1.209602);
+
+FTransform MissilePose(const FVector& A,const FVector& B,float T) {
+    const FVector Position=FMath::Lerp(A,B,T)+FVector(0,0,FMath::Sin(T*PI)*MissileArc);
+    const FVector Tangent=B-A+FVector(0,0,FMath::Cos(T*PI)*MissileArc*PI);
+    const FQuat Rotation=FRotationMatrix::MakeFromX(Tangent.GetSafeNormal(SMALL_NUMBER,FVector::ForwardVector)).ToQuat();
+    return FTransform(Rotation,Position-Rotation.GetUpVector()*(MissileFlare.Z*MissileScale),FVector(MissileScale));
+}
+
+void RecordMissileWake(FSiegeEffect& E,const FVector& PreviousTarget,float Dt,double Now,
+                       TMap<int32,TArray<FSiegeMissileWakePoint>>& Wakes,int32& NextId) {
+    const double Start=FMath::Max(0.,double(E.MaxLife)-E.Life);
+    const double End=Start+FMath::Min(Dt,E.Life);
+    const double VisibleStart=FMath::Max(Start,Start+Dt-WakeLifetime);
+    if(End<=VisibleStart)return;
+    auto* Wake=Wakes.Find(E.VisualId);
+    if(!Wake) {
+        if(Wakes.Num()>=MaxMissileWakes)return;
+        E.VisualId=++NextId;
+        Wake=&Wakes.Add(E.VisualId);
+    }
+    auto AddPoint=[&](double Time) {
+        const FVector Target=FMath::Lerp(PreviousTarget,E.B,FMath::Clamp((Time-Start)/Dt,0.,1.));
+        const FTransform Pose=MissilePose(E.A,Target,float(FMath::Clamp(Time/E.MaxLife,0.,1.)));
+        const FVector Position=Pose.TransformPosition(MissileFlare);
+        const double Distance=Wake->IsEmpty()?0.:Wake->Last().Distance+FVector::Dist(Wake->Last().Position,Position);
+        Wake->Add({Position,Now-Dt+Time-Start,Distance});
+    };
+    if(Wake->IsEmpty())AddPoint(VisibleStart);
+    const double LastTime=Start+Wake->Last().Time-(Now-Dt);
+    for(double Time=LastTime+WakeInterval;Time<End;Time+=WakeInterval) {
+        if(Time>=VisibleStart)AddPoint(Time);
+    }
+    if(E.Life<=Dt&&End>LastTime)AddPoint(End);
+}
+
+void DrawMissileWakes(TMap<int32,TArray<FSiegeMissileWakePoint>>& Wakes,double Now,
+                     UProceduralMeshComponent& Mesh) {
+    constexpr int32 RingSides=FSiegeMissileWakePoint::RingSides;
+    TArray<FVector> Vertices,Normals;
+    TArray<int32> Indices;
+    TArray<FVector2D> UV,AgeAndTaper,AxisXY,AxisZAndRadius;
+    for(auto It=Wakes.CreateIterator();It;++It) {
+        auto& Wake=It.Value();
+        const double Cutoff=Now-WakeLifetime;
+        if(Wake.IsEmpty()||Wake.Last().Time<=Cutoff) {It.RemoveCurrent();continue;}
+        int32 Expired=0;
+        while(Expired+1<Wake.Num()&&Wake[Expired+1].Time<=Cutoff)++Expired;
+        if(Expired)Wake.RemoveAt(0,Expired,EAllowShrinking::No);
+        if(Wake.Num()<2)continue;
+        const double Seed=FMath::Frac(It.Key()*.61803398875);
+        auto Age=[&](int32 Index){return FMath::Clamp((Now-Wake[Index].Time)/WakeLifetime,0.,1.);};
+        auto Position=[&](int32 Index){return Wake[Index].Position+FVector(0,0,8*MissileScale*FMath::Square(Age(Index)));};
+        FVector PreviousAxis=FVector::ForwardVector;
+        FVector Side=FVector::RightVector;
+        for(int32 I=0;I<Wake.Num();++I) {
+            const FVector Center=Position(I);
+            const FVector Path=Position(FMath::Min(I+1,Wake.Num()-1))-Position(FMath::Max(0,I-1));
+            const FVector Axis=Path.GetSafeNormal(SMALL_NUMBER,PreviousAxis);
+            Side=I==0?FRotationMatrix::MakeFromXZ(Axis,FVector::UpVector).GetUnitAxis(EAxis::Y):
+                FQuat::FindBetweenNormals(PreviousAxis,Axis).RotateVector(Side);
+            const FVector Up=FVector::CrossProduct(Axis,Side);
+            PreviousAxis=Axis;
+            const double Fraction=Age(I);
+            const double Distance=Wake[I].Distance;
+            const double Taper=FMath::SmoothStep(0.,52.,Distance-Wake[0].Distance)
+                *FMath::SmoothStep(0.,35.,Wake.Last().Distance-Distance);
+            const double Radius=5.2*MissileScale*FMath::Lerp(1.05,2.65,Fraction)*FMath::Lerp(.65,1.,Taper);
+            const double Along=Distance/WakeNoiseLength+Seed*13-Now*.03;
+            const int32 Ring=Vertices.Num();
+            for(int32 J=0;J<RingSides;++J) {
+                const double Angle=2*PI*J/RingSides;
+                const FVector Out=FMath::Cos(Angle)*Side+FMath::Sin(Angle)*Up;
+                Vertices.Add(Center+Out*Radius);Normals.Add(Out);
+                UV.Emplace(Along,Seed);AgeAndTaper.Emplace(Fraction,Taper);
+                AxisXY.Emplace(Axis.X,Axis.Y);AxisZAndRadius.Emplace(Axis.Z,Radius/WakeNoiseLength);
+                if(I>0) {
+                    const int32 A=Ring+J;
+                    const int32 B=Ring+(J+1)%RingSides;
+                    Indices.Append({A-RingSides,A,B-RingSides,B-RingSides,A,B});
+                }
+            }
+        }
+    }
+    auto* Section=Mesh.GetProcMeshSection(0);
+    if(Vertices.IsEmpty()) {
+        if(Section&&!Section->ProcVertexBuffer.IsEmpty())Mesh.ClearMeshSection(0);
+    } else if(Section&&Section->ProcVertexBuffer.Num()==Vertices.Num()&&Section->ProcIndexBuffer.Num()==Indices.Num()
+              &&FMemory::Memcmp(Section->ProcIndexBuffer.GetData(),Indices.GetData(),Indices.Num()*sizeof(int32))==0) {
+        Mesh.UpdateMeshSection_LinearColor(0,Vertices,Normals,UV,AgeAndTaper,AxisXY,AxisZAndRadius,{},{});
+    } else {
+        Mesh.CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,AgeAndTaper,AxisXY,AxisZAndRadius,{},{},false);
+    }
+}
 
 FVector ShellPosition(const FSiegeEffect& E,float T) {
     return FMath::Lerp(E.A,E.B,T)+FVector(0,0,4*T*(1-T)*FMath::Min(430.f,float(FVector::Dist(E.A,E.B))*.20f));
@@ -16,14 +119,17 @@ FVector ShellPosition(const FSiegeEffect& E,float T) {
 }
 
 void ASiegeGameMode::UpdateWeaponFX(float Dt) {
+    MissileWakeTime+=Dt;
     TMap<int32,int32> Targets;
     if(!Effects.IsEmpty()){Targets.Reserve(Orcs.Num());for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive)Targets.Add(Orcs[I].Id,I);}
     for(int32 I=Effects.Num()-1;I>=0;--I) {
         // Stable IDs prevent a missile from switching victims after swap removal.
         auto& E=Effects[I];
+        const FVector PreviousTarget=E.B;
         if(E.TargetId>0&&(E.Kind==5||E.Kind==13||(E.Kind>=2&&E.Kind<=4))) {
             if(const int32* Index=Targets.Find(E.TargetId))if(Orcs[*Index].Alive)E.B=EnemyLocation(Orcs[*Index]);
         }
+        if(E.Kind==5&&Dt>0)RecordMissileWake(E,PreviousTarget,Dt,MissileWakeTime,MissileWakes,NextMissileWakeId);
         E.Life-=Dt;if(E.Life>0)continue;
         const FSiegeEffect Hit=E;Effects.RemoveAtSwap(I);
         if(Hit.Kind==1) {
@@ -171,13 +277,21 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             for(int32 S=0;S<BeamSamples;++S)Light(BeamPoint((S+.5f)/BeamSamples),Color,1.25f*Energy,460,10,Length/BeamSamples*.85f,Rotation,0,2);
             Light(E.B+FVector(0,0,20),Color,2.5f*Energy,560,16,0,FQuat::Identity,0,3);
         } else if(E.Kind==5) {
-            const FVector P=FMath::Lerp(E.A,E.B,T)+FVector(0,0,FMath::Sin(T*PI)*80);
-            const FVector Forward=(E.B-E.A+FVector(0,0,FMath::Cos(T*PI)*80*PI)).GetSafeNormal();
-            Rockets.Emplace(Forward.Rotation(),P,FVector(2.4));
-            const FVector Nozzle=P-Forward*19;
-            Quad(Nozzle-Forward*38,Nozzle,15,5,0);Sprite(Nozzle,27,6,.1f);
-            for(int32 S=1;S<=8;++S)Wisp(P-Forward*(S*12+20)+FVector(0,0,S*1.5f),12+S*3,S/9.f,S);
-            Light(Nozzle,FLinearColor(1,.54f,.16f),.5f);
+            const FTransform Pose=MissilePose(E.A,E.B,T);
+            Rockets.Add(Pose);
+            const FVector Forward=Pose.GetUnitAxis(EAxis::X);
+            const FVector Nozzle=Pose.TransformPosition(MissileFlare);
+            const float Phase=E.MaxLife-E.Life+float(E.A.X*.0023+E.A.Y*.0017);
+            const float Pulse=FMath::Sin(Phase*29.f)*.55f+FMath::Sin(Phase*47.f)*.45f;
+            const float Length=77.f+Pulse*9.f;
+            const FVector Center=Nozzle-Forward*(Length*.5f);
+            const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Forward,Camera->GetComponentLocation()-Nozzle).ToQuat();
+            for(float Angle:{PI*.25f,-PI*.25f}) {
+                FX.Emplace(FQuat(Forward,Angle)*ViewPlane,Center,FVector(Length/100,(22.f+Pulse*2.f)/100,1));
+                Data.Emplace(5,Phase);
+            }
+            Sprite(Nozzle-Forward*8,23,34,Phase);
+            Light(Nozzle-Forward*14,FLinearColor(1,.73f,.45f),.115f+.018f*Pulse,146,5,0,FQuat::Identity,.28f,4);
         } else if(E.Kind==6) {
             if(E.Radius>0) {
                 Sprite(E.A,29,17,T);
@@ -217,6 +331,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     const FQuat View=Camera->GetComponentQuat();
     FVector2D ViewSize(16,9);
     if(const auto* Viewport=GetWorld()->GetGameViewport())Viewport->GetViewportSize(ViewSize);
+    DrawMissileWakes(MissileWakes,MissileWakeTime,*MissileWakeMesh);
     const double HalfWidth=FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5));
     const double HalfHeight=HalfWidth*(ViewSize.X>0&&ViewSize.Y>0?ViewSize.Y/ViewSize.X:9./16.);
     const double MarginX=LightBounds*FMath::Sqrt(1+HalfWidth*HalfWidth);

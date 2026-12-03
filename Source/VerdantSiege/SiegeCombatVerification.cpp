@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
 #include "Components/SpotLightComponent.h"
@@ -60,6 +61,8 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         auto* T=Cast<UTexture2D>(M->K2_GetTextureParameterValue(Channel));SourceMaps&=T&&T->GetSizeX()<=2048&&T->GetSizeY()<=2048;
     }
     Check(TEXT("original model colour emission and normal maps are present within 2048px"),SourceMaps);
+    const FLinearColor MissileTeam=CombatModelMaterials.Last()->K2_GetVectorParameterValue(TEXT("Team"));
+    Check(TEXT("EDF missile markings use the blue team palette"),MissileTeam.B>MissileTeam.G&&MissileTeam.G>MissileTeam.R);
     bool CheapLODs=true;
     for(auto* Component:{TankBodies.Get(),Copters.Get(),Missiles.Get()}) {
         const UStaticMesh* Mesh=Component->GetStaticMesh();const auto* Render=Mesh->GetRenderData();
@@ -88,6 +91,46 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UpdateTowers(.11f);const int32 Victim=1;Damage(Victim,20000,3);UpdateCrowd();
     UpdateWeaponFX(5);
     Check(TEXT("missile never damages another copter after its target dies and indices compact"),Orcs.Num()==1&&Orcs[0].Health==10000);
+    Reset();Gold=100000;Build(0,3);SpawnHorde(1);
+    Orcs[0].Kind=2;Orcs[0].Health=10000;
+    Orcs[0].Position=FVector2f(Pads[0].Position.X+850,Pads[0].Position.Y+420);
+    UpdateTowers(.11f);
+    const auto* Shot=Effects.FindByPredicate([](const FSiegeEffect& E){return E.Kind==5;});
+    const float Flight=Shot?Shot->MaxLife:0;
+    UpdateWeaponFX(Flight*.54f);
+    FTransform Rocket,Flame;
+    const auto* Wake=MissileWakeMesh->GetProcMeshSection(0);
+    constexpr int32 RingSides=FSiegeMissileWakePoint::RingSides;
+    const bool Joined=Wake&&Wake->ProcVertexBuffer.Num()>=2*RingSides
+        &&Wake->ProcVertexBuffer.Num()%RingSides==0
+        &&Wake->ProcIndexBuffer.Num()==(Wake->ProcVertexBuffer.Num()/RingSides-1)*RingSides*6;
+    auto RingCenter=[](const FProcMeshSection& Section) {
+        return (Section.ProcVertexBuffer[0].Position+Section.ProcVertexBuffer[RingSides/2].Position)*.5;
+    };
+    const FVector FirstPoint=Joined?RingCenter(*Wake):FVector::ZeroVector;
+    Check(TEXT("the joined missile wake has a round cross section"),
+        Joined&&FVector::CrossProduct(Wake->ProcVertexBuffer[0].Position-FirstPoint,
+                                     Wake->ProcVertexBuffer[RingSides/4].Position-FirstPoint).SizeSquared()>1);
+    const bool InFlight=Missiles->GetInstanceTransform(0,Rocket,true)&&WeaponFX->GetInstanceTransform(0,Flame,true)
+        &&Joined&&CombatSmoke->GetInstanceCount()==0;
+    const FVector FlameStart=Flame.GetLocation()+Flame.GetUnitAxis(EAxis::X)*Flame.GetScale3D().X*50;
+    Check(TEXT("EDF engine flame starts at the model nozzle and emits a smoke trail"),
+        InFlight&&FlameStart.Equals(Rocket.TransformPosition(FVector(-7.382991,0,1.209602)),.1));
+    Orcs[0].Position.Y+=130;
+    UpdateWeaponFX(0);
+    FTransform Retargeted;
+    const auto* RetargetedWake=MissileWakeMesh->GetProcMeshSection(0);
+    Check(TEXT("guidance moves the rocket while emitted smoke stays in world space"),
+        InFlight&&Missiles->GetInstanceTransform(0,Retargeted,true)&&RetargetedWake&&RetargetedWake->ProcVertexBuffer.Num()>=RingSides
+        &&FVector::DistSquared(Rocket.GetLocation(),Retargeted.GetLocation())>100
+        &&RingCenter(*RetargetedWake).Equals(FirstPoint,.1));
+    UpdateWeaponFX(Flight*.46f+.075f);
+    const auto* LingeringWake=MissileWakeMesh->GetProcMeshSection(0);
+    Check(TEXT("the continuous smoke volume lingers after impact"),
+        Missiles->GetInstanceCount()==0&&LingeringWake&&!LingeringWake->ProcIndexBuffer.IsEmpty());
+    UpdateWeaponFX(1.7f);
+    const auto* ExpiredWake=MissileWakeMesh->GetProcMeshSection(0);
+    Check(TEXT("missile wake fully dissipates"),MissileWakes.IsEmpty()&&(!ExpiredWake||ExpiredWake->ProcIndexBuffer.IsEmpty()));
     FString SaveDir;
     if(FParse::Value(FCommandLine::Get(),TEXT("SiegeSaveDir="),SaveDir)&&!IFileManager::Get().FileExists(*SaveSlotPath(3))) {
         Reset();Gold=100000;Wave=2;SpawnHorde(48,true);Build(0,5);Upgrade(0);Upgrade(0);Upgrade(0);
@@ -112,11 +155,12 @@ void ASiegeGameMode::ReviewCombat() {
         auto Writer=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(Report,Writer);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("CombatChecks.json")));
         Shot=0;
     }
-    const TCHAR* Names[]={TEXT("Guardian"),TEXT("Artillery"),TEXT("Giant"),TEXT("AntiAir"),TEXT("Fortress"),TEXT("Commander"),TEXT("Tiers"),TEXT("Army"),TEXT("Overview"),TEXT("Headlights")};
-    if(Shot==10) {
+    const TCHAR* Names[]={TEXT("Guardian"),TEXT("Artillery"),TEXT("Giant"),TEXT("AntiAir"),TEXT("Fortress"),TEXT("Commander"),TEXT("Tiers"),TEXT("Army"),TEXT("Overview"),TEXT("Headlights"),TEXT("AntiAirClose"),TEXT("AntiAirWake")};
+    constexpr int32 PerformanceShot=UE_ARRAY_COUNT(Names);
+    if(Shot==PerformanceShot) {
         static double Begin=0,Previous=0;static TArray<float> Frames;
         if(Begin==0) {
-            Reset();Stress=true;Lives=1000000;Gold=100000;SpawnHorde(8000,true);
+            Reset();DesignPhoto=false;Stress=true;Lives=1000000;Gold=100000;SpawnHorde(8000,true);
             for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=I<4000?0:I<6000?1:2;Orcs[I].Health=1000000;}
             for(int32 I=0;I<Pads.Num();++I)Build(I,I%TowerTypes);
             const FVector Target(2400,0,0),Eye(3150,4000,5700);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
@@ -139,23 +183,39 @@ void ASiegeGameMode::ReviewCombat() {
             R->SetBoolField(TEXT("passed"),OK);FString JSON;auto W=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(R,W);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("MixedArmyPerformance.json")));
             FScreenshotRequest::RequestScreenshot(Dir/TEXT("MixedArmy8000.png"),true,false);
             UE_LOG(LogTemp,Display,TEXT("MIXED ARMY: 8000 units, 2000 tanks, 2000 copters, %.1f FPS, simulation %.2fms, 8 headlights"),1000/Mean,SimMilliseconds);
-            Shot=11;Last=Now;Passed&=OK;
+            Shot=PerformanceShot+1;Last=Now;Passed&=OK;
         }
         return;
     }
-    if(Shot==11){if(Now-Last>1)FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);return;}
+    if(Shot==PerformanceShot+1){if(Now-Last>1)FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);return;}
     if(Now-Last<1.2)return;
-    if(Captured){Captured=false;++Shot;if(Shot>=10){Last=0;return;}}
+    if(Captured){Captured=false;++Shot;if(Shot>=PerformanceShot){Last=0;return;}}
     else if(Last>0){UE_LOG(LogTemp,Display,TEXT("COMBAT PHOTO capture %s"),Names[Shot]);FScreenshotRequest::RequestScreenshot(Dir/(FString(Names[Shot])+TEXT(".png")),true,false);Captured=true;Last=Now;return;}
-    Reset();Gold=100000;Paused=true;
-    if(Shot<6) {
-        Build(4,Shot);Selected=4;
-        const FVector P=Pads[4].Position;SpawnHorde(7);
-        for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Position=FVector2f(P.X+360+I*45,P.Y+460);Orcs[I].Kind=Shot==3?2:I==6?1:0;Orcs[I].Health=10000;}
-        UpdateTowers(.11f);for(auto& E:Effects){E.Life=E.MaxLife*.43f;E.TargetId=0;}
+    Reset();Gold=100000;Paused=true;DesignPhoto=Shot>=10;
+    const bool MissilePhoto=Shot==3||Shot>=10;
+    if(Shot<6||MissilePhoto) {
+        Build(4,MissilePhoto?3:Shot);Selected=DesignPhoto?INDEX_NONE:4;
+        const FVector P=Pads[4].Position;SpawnHorde(MissilePhoto?1:7);
+        for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Position=MissilePhoto?FVector2f(P.X+755,P.Y+535):FVector2f(P.X+360+I*45,P.Y+460);Orcs[I].Kind=MissilePhoto?2:I==6?1:0;Orcs[I].Health=10000;}
+        UpdateTowers(.11f);
+        if(MissilePhoto) {
+            if(const auto* Missile=Effects.FindByPredicate([](const FSiegeEffect& E){return E.Kind==5;})) {
+                const float Elapsed=Shot==11?Missile->MaxLife+.12f:Missile->MaxLife*.66f;
+                UpdateWeaponFX(Elapsed);
+            }
+        } else for(auto& E:Effects){E.Life=E.MaxLife*.43f;E.TargetId=0;}
         if(Shot==1)Effects.Add({EnemyLocation(Orcs[1]),EnemyLocation(Orcs[1]),.6f,.9f,11,0,0,300});
-        UpdateCrowd();UpdateWeaponFX(0);
-        const FVector Target=P+FVector(250,220,80),Eye=Target+FVector(1000,-1400,1400);
+        FVector Target=P+(MissilePhoto?FVector(365,270,160):FVector(250,220,80));
+        FVector Eye=Target+FVector(1000,-1400,1400);
+        if(Shot==10) {
+            FTransform Rocket;
+            if(Missiles->GetInstanceTransform(0,Rocket,true)) {
+                const FVector Forward=Rocket.GetUnitAxis(EAxis::X);
+                const FVector Side=FVector::CrossProduct(Forward,FVector::UpVector).GetSafeNormal();
+                Target=Rocket.GetLocation()-Forward*48;
+                Eye=Target+Side*330+FVector(0,0,140);
+            }
+        }
         Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
     } else if(Shot==6) {
         for(int32 I=0;I<4;++I){Build(3+I,2);for(int32 T=0;T<I;++T)Upgrade(3+I);}

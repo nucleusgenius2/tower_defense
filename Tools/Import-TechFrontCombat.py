@@ -43,6 +43,7 @@ def main(source):
                       ('ng/ng_beam_1.png', 'CommanderBeam'),
                       ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps')]:
         texture(source / 'Bitmaps' / src, name)
+    texture(source / 'Bitmaps/GPL/Lups/perlin_noise.jpg', 'RocketExhaustNoise', data=True)
 
     def model(rel, name, normal=None):
         src = source / 'Objects3d' / rel

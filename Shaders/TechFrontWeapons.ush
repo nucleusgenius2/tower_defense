@@ -4,6 +4,23 @@ struct FTechFrontWeapons {
         return Mask*Color*Color*float3(1,1,.6)*Strength*(1-ExitFade);
     }
 
+    float3 MissileFlame(float2 UV,float Phase) {
+        float Along=1-UV.x;
+        float Noise=sin(Along*27-Phase*48)*.55+sin(Along*49-Phase*63)*.45;
+        float Across=(UV.y*2-1)-Noise*Along*.12;
+        float Width=(.36+.19*smoothstep(0,.24,Along))*(1-smoothstep(.35,1,Along)*.84);
+        Width*=1+Noise*smoothstep(.08,.75,Along)*.25;
+        float Side=abs(Across)/max(.03,Width);
+        float Nozzle=smoothstep(0,.032,Along);
+        float Tail=1-smoothstep(.27,1,Along);
+        float HotGas=exp2(-2.8*Side*Side)*(1-smoothstep(.8,1.35,Side))*Tail*Nozzle;
+        float CoreWidth=lerp(.24,.09,smoothstep(0,.43,Along));
+        float Core=exp2(-3*Across*Across/(CoreWidth*CoreWidth))*Nozzle*(1-smoothstep(.08,.48,Along));
+        float Pulse=1+Noise*.16*smoothstep(.12,.7,Along);
+        return lerp(float3(1,.37,.065),float3(1,.16,.014),Along)*HotGas*2.5*Pulse
+            +float3(1,.84,.49)*Core*4.6;
+    }
+
     float4 color(Texture2D Guardian,SamplerState GuardianSampler,
         Texture2D Giant,SamplerState GiantSampler,Texture2D Fortress,SamplerState FortressSampler,
         Texture2D Commander,SamplerState CommanderSampler,Texture2D Glow,SamplerState GlowSampler,
@@ -24,9 +41,10 @@ struct FTechFrontWeapons {
             else C=Texture2DSample(Commander,CommanderSampler,float2(frac(UV.x*3-Time*1.5),UV.y)).rgb*float3(1,.2,.2);
             return float4(C*14*Envelope*Fade,1);
         }
+        if(Kind<5.5)return float4(MissileFlame(UV,Age),1);
         if(Kind<6.5) {
             float G=Texture2DSample(Glow,GlowSampler,UV).r;
-            return float4(float3(1,.56,.14)*G*(Kind<5.5?10:17)*Fade,1);
+            return float4(float3(1,.56,.14)*G*17*Fade,1);
         }
         if(Kind<12.5) {
             float G=Texture2DSample(Glow,GlowSampler,UV).r;
@@ -78,6 +96,10 @@ struct FTechFrontWeapons {
                 *(1-smoothstep(.014,.055,Axis.yx));
             float Core=exp2(-dot(D,D)*74)*(2+5*Flash);
             return float4(lerp(Tint,1,.60)*Core+Tint*Flash*5*(Sparks.x*.65+Sparks.y),1);
+        }
+        if(Kind>33.5&&Kind<34.5) {
+            float G=Texture2DSample(Glow,GlowSampler,UV).a;
+            return float4(float3(1,.51,.12)*G*(1.55+.18*sin(Age*29)),1);
         }
         return float4(0,0,0,0);
     }

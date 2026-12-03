@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
@@ -228,9 +229,9 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     UPackage* Package=CreatePackage(*PackageName);
     auto* M=NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
     M->SetShadingModel(Kind==4||Kind==10||Kind==13?MSM_TwoSidedFoliage:Kind==0||Kind==8||Kind==9||Kind==12||Kind==14||Kind==15?MSM_DefaultLit:MSM_Unlit); M->TwoSided=Kind!=14;
-    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==18?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
+    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==18||Kind==20?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
     if(Kind==13) M->OpacityMaskClipValue=.45f;
-    if(Kind==11)M->TwoSided=false;
+    if(Kind==11||Kind==20)M->TwoSided=false;
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
     auto SaveMaterial=[&](){
         M->PostEditChange();
@@ -470,6 +471,16 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Tex(TEXT("Smoke"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
         for(int32 I=0;I<2;++I){auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);D->DataIndex=I;auto* V=Expr<UMaterialExpressionVertexInterpolator>(M);V->Input.Expression=D;Add(I==0?TEXT("Style"):TEXT("Age"),V);}
         C->Code=TEXT("float4 s=Texture2DSample(Smoke,SmokeSampler,UV);float edge=smoothstep(0,.08,UV.x)*smoothstep(0,.08,1-UV.x)*smoothstep(0,.10,UV.y)*smoothstep(0,.10,1-UV.y);if(Style>.5){float density=pow(saturate(s.r),.65)*edge;float fade=smoothstep(0,.04,Age)*(1-smoothstep(.45,1,Age));float shade=lerp(.006,.025,Age);return float4(shade,shade*1.03,shade*1.08,saturate(density*fade*.42));}float mask=pow(saturate(1-length((UV-.5)*2)),1.2);return float4(.10,.105,.115,max(s.r,s.a*.15)*mask*(1-Age)*.48);");
+    } else if(Kind==20) {
+        Tex(TEXT("Smoke"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        const TCHAR* WakeInputs[]={TEXT("AgeAndTaper"),TEXT("AxisXY"),TEXT("AxisZAndRadius")};
+        for(int32 I=0;I<UE_ARRAY_COUNT(WakeInputs);++I) {
+            auto* Channel=Expr<UMaterialExpressionTextureCoordinate>(M);Channel->CoordinateIndex=I+1;Add(WakeInputs[I],Channel);
+        }
+        Add(TEXT("Normal"),N);
+        Add(TEXT("View"),Expr<UMaterialExpressionCameraVectorWS>(M));
+        C->IncludeFilePaths.Add(TEXT("/VerdantSiege/EDFMissileWake.ush"));
+        C->Code=TEXT("FEDFMissileWake Wake;return Wake.color(Smoke,SmokeSampler,UV,AgeAndTaper,float3(AxisXY,AxisZAndRadius.x),AxisZAndRadius.y,Normal,View);");
     } else if(Kind==19) {
         Add(TEXT("N"),Expr<UMaterialExpressionPixelNormalWS>(M));Add(TEXT("View"),Expr<UMaterialExpressionCameraVectorWS>(M));
         auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);auto* V=Expr<UMaterialExpressionVertexInterpolator>(M);V->Input.Expression=D;Add(TEXT("Energy"),V);
@@ -503,7 +514,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     auto* RGB=Expr<UMaterialExpressionComponentMask>(M);RGB->Input.Expression=C;RGB->R=RGB->G=RGB->B=true;RGB->A=false;
     if(Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==13||Kind==14||Kind==15){M->GetEditorOnlyData()->BaseColor.Expression=RGB;if(Kind!=0&&Kind!=8&&Kind!=9&&Kind!=14&&Kind!=15){auto* Rough=Expr<UMaterialExpressionConstant>(M);Rough->R=.93f;M->GetEditorOnlyData()->Roughness.Expression=Rough;}if(Kind==4||Kind==10||Kind==13)M->GetEditorOnlyData()->SubsurfaceColor.Expression=RGB;}
     else M->GetEditorOnlyData()->EmissiveColor.Expression=RGB;
-    if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==18){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
+    if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==18||Kind==20){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
     else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->OpacityMask.Expression=A;}
     return SaveMaterial();
 }
@@ -570,6 +581,9 @@ void ASiegeGameMode::CreateMaterials() {
     ProjectileCores->SetMaterial(0,Get(TEXT("M_SolidProjectileCore_R3"),19));
     auto* Smoke=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontSmoke_R3"),16),this);Resources.Add(Smoke);
     auto* Wisps=LoadArt(TEXT("TechFront/SmokeWisps.png"),false,false,TF_Bilinear);Resources.Add(Wisps);Smoke->SetTextureParameterValue(TEXT("Smoke"),Wisps);CombatSmoke->SetMaterial(0,Smoke);
+    auto* Wake=UMaterialInstanceDynamic::Create(Get(TEXT("M_EDFMissileWake_R3"),20),this);Resources.Add(Wake);
+    auto* WakeTexture=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(WakeTexture);
+    Wake->SetTextureParameterValue(TEXT("Smoke"),WakeTexture);MissileWakeMesh->SetMaterial(0,Wake);
     auto* TankSpriteMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_HeavyTankSprites_Atlas_R1"),17),this);Resources.Add(TankSpriteMat);
     auto* TankAtlas=LoadArt(TEXT("TankSprites/HeavyTankAtlas.png"),false,true,TF_Bilinear);Resources.Add(TankAtlas);TankSpriteMat->SetTextureParameterValue(TEXT("Atlas"),TankAtlas);TankSprites->SetMaterial(0,TankSpriteMat);
     auto* TankShadowMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_TankSpriteShadows_R1"),18),this);Resources.Add(TankShadowMat);TankSpriteShadows->SetMaterial(0,TankShadowMat);
@@ -581,11 +595,12 @@ void ASiegeGameMode::CreateMaterials() {
     auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
     for(const TCHAR* Name:{TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")}) {
         auto* Mat=UMaterialInstanceDynamic::Create(Model,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
-        if(FCString::Strcmp(Name,TEXT("Hunter"))==0)
+        const bool IsMissile=FCString::Strcmp(Name,TEXT("AAMissile"))==0;
+        if(FCString::Strcmp(Name,TEXT("Hunter"))==0||IsMissile)
             Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.055f,.13f,.40f));
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Surface"),TEXT("Normal")}) {
             const bool Normal=FCString::Strcmp(Channel,TEXT("Normal"))==0;
-            if(Normal&&FCString::Strcmp(Name,TEXT("AAMissile"))==0){Mat->SetTextureParameterValue(TEXT("NormalMap"),LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")));continue;}
+            if(Normal&&IsMissile){Mat->SetTextureParameterValue(TEXT("NormalMap"),LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")));continue;}
             auto* T=LoadArt(FString(TEXT("TechFront/"))+Name+Channel+TEXT(".png"),true,FCString::Strcmp(Channel,TEXT("Color"))==0,TF_Default);Resources.Add(T);Mat->SetTextureParameterValue(Normal?TEXT("NormalMap"):Channel,T);
         }
     }

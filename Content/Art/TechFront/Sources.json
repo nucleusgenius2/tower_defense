@@ -194,6 +194,15 @@
       ]
     },
     {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\GPL\\Lups\\perlin_noise.jpg",
+      "output": "Content/Art/TechFront/RocketExhaustNoise.png",
+      "sha256": "d96f498453f95679952629913236ef8c4e4ff5cd7a0860fcfeb94046ba17b897",
+      "original_size": [256, 256],
+      "size": [256, 256],
+      "data": true,
+      "channel_extrema": [[34, 218], [31, 208], [204, 255], [255, 255]]
+    },
+    {
       "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
       "output": "Content/Art/TechFront/Hunter.mesh",
       "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",

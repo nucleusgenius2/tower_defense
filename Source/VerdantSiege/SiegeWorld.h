@@ -58,6 +58,13 @@ struct FSiegeEffect {
 };
 struct FSiegeNumber { FVector Position; float Life; int32 Damage; };
 
+struct FSiegeMissileWakePoint {
+    static constexpr int32 RingSides=12;
+    FVector Position;
+    double Time;
+    double Distance;
+};
+
 struct FSiegeCameraInput {
     FIntPoint Size=FIntPoint::ZeroValue;
     FVector2D Cursor=FVector2D::ZeroVector, Keys=FVector2D::ZeroVector;
@@ -124,6 +131,9 @@ public:
     TArray<FSiegeOrc> Orcs;
     TArray<FSiegePad> Pads;
     TArray<FSiegeEffect> Effects;
+    TMap<int32,TArray<FSiegeMissileWakePoint>> MissileWakes;
+    double MissileWakeTime=0;
+    int32 NextMissileWakeId=0;
     TArray<FSiegeNumber> Numbers;
     static constexpr int32 MaxLives=100,KillReward=2;
     int32 Gold=600,Lives=MaxLives,Wave=0,Kills=0,Alive=0,Selected=-1,BuildKind=-1;
@@ -159,6 +169,7 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> NativeTracers;
     FVector TracerAxis=FVector::ForwardVector,TracerScale=FVector::OneVector,TracerCenter=FVector::ZeroVector;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CombatSmoke;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> MissileWakeMesh;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSprites;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSpriteShadows;
