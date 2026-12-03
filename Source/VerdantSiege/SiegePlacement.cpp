@@ -22,7 +22,15 @@ int32 ASiegeGameMode::FindPadAtScreen(FVector2D Screen,float Assist) const {
             double T=FMath::Clamp(FVector2D::DotProduct(ToCursor,Edge)/FMath::Max(Edge.SizeSquared(),.001),0.,1.);
             EdgeDistance=FMath::Min(EdgeDistance,FVector2D::DistSquared(Screen,Points[J]+Edge*T));
         }
-        if(Positive&&Negative&&EdgeDistance>Margin*Margin)continue;
+        if(Positive&&Negative&&EdgeDistance>Margin*Margin) {
+            FVector2D Top;bool TowerHit=false;
+            if(Pads[I].Kind>=0&&PC->ProjectWorldLocationToScreen(Pads[I].Position+FVector(0,0,205),Top)) {
+                const FVector2D Axis=Top-Center;
+                const double T=FMath::Clamp(FVector2D::DotProduct(Screen-Center,Axis)/FMath::Max(.001,Axis.SizeSquared()),0.,1.);
+                TowerHit=FVector2D::DistSquared(Screen,Center+Axis*T)<=FMath::Square(22.*Width/1600.);
+            }
+            if(!TowerHit)continue;
+        }
         double DistanceToCenter=FVector2D::DistSquared(Screen,Center);
         if(DistanceToCenter<BestDistance){BestDistance=DistanceToCenter;Best=I;}
     }
@@ -52,7 +60,7 @@ bool ASiegeGameMode::ScreenToWorld(FVector2D Screen,FVector2D& Out) const {
 }
 
 void ASiegeGameMode::BeginPlacement(int32 Kind) {
-    if(Kind<0||Kind>2||Finished)return;
+    if(Kind<0||Kind>=TowerTypes||Finished)return;
     CancelPlacement();BuildKind=Kind;Selected=-1;
 }
 
@@ -62,7 +70,7 @@ void ASiegeGameMode::CancelPlacement() {
 }
 
 void ASiegeGameMode::UpdatePlacement(FVector2D Screen,bool PointerInWorld) {
-    PlacementVisible=PointerInWorld&&BuildKind>=0&&BuildKind<=2&&!Finished;
+    PlacementVisible=PointerInWorld&&BuildKind>=0&&BuildKind<TowerTypes&&!Finished;
     PlacementValid=false;PlacementPad=-1;
     if(PlacementVisible) {
         PlacementPad=FindPadAtScreen(Screen);

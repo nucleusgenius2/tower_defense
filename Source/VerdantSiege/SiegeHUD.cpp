@@ -5,17 +5,49 @@
 #include "CanvasItem.h"
 #include "Engine/Texture2D.h"
 #include "RenderUtils.h"
+#include "Styling/CoreStyle.h"
+#include "Engine/Font.h"
 
 namespace {
 const FLinearColor Ivory(.90f,.88f,.76f,1),Muted(.45f,.53f,.48f,1),Gold(.78f,.59f,.27f,1),Cyan(.25f,.76f,.78f,1);
 const FLinearColor Panel(.018f,.030f,.028f,.95f),EdgeColor(.19f,.25f,.21f,1);
-constexpr float ResourceX=18,ResourceY=16,ResourceW=300,ResourceH=132;
+constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
 }
-void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C) {
-    FCanvasTextItem Item(FVector2D(X*Scale,Y*Scale),FText::FromString(V),GEngine->GetMediumFont(),C);
-    Item.Scale=FVector2D(Size/12*Scale);Item.EnableShadow(FLinearColor(0,0,0,.6f));Canvas->DrawItem(Item);
+void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,bool Center) {
+    // Rasterize vector glyphs at the final display size instead of enlarging
+    // the engine's fixed bitmap font, including at 1440p/4K and fractional DPI.
+    const float FontSize=FMath::Max(7.f,FMath::RoundToFloat(Size*Scale*.75f));
+    if(!UIFont) {
+        UIFont=NewObject<UFont>(this);UIFont->FontCacheType=EFontCacheType::Runtime;
+        UIFont->GetMutableInternalCompositeFont()=*FCoreStyle::GetDefaultFont();
+    }
+    FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(X*Scale),FMath::RoundToFloat(Y*Scale)),
+        FText::FromString(V),FSlateFontInfo(UIFont,FontSize,TEXT("Regular")),C);
+    Item.bCentreX=Center;Item.EnableShadow(FLinearColor(0,0,0,.35f));Canvas->DrawItem(Item);
 }
 void ASiegeHUD::Rect(float X,float Y,float W,float H,FLinearColor C){DrawRect(C,X*Scale,Y*Scale,W*Scale,H*Scale);}
+void ASiegeHUD::VeteranMarkers() {
+    // Project tiny vector badges above towers. No textures, actors, lights or
+    // per-unit components; the cost depends only on the occupied platforms.
+    const FLinearColor BrightGold(1,.73f,.12f),Highlight(1,.93f,.52f),Shadow(.09f,.055f,.012f,.9f);
+    for(const auto& P:Game->Pads) {
+        if(P.Kind<0||P.Experience<ASiegeGameMode::KillsPerBar)continue;
+        FVector2D S;
+        if(!PlayerOwner->ProjectWorldLocationToScreen(P.Position+FVector(0,0,295+(P.Level-1)*12),S))continue;
+        S/=Scale;if(S.X<16||S.Y<20||S.X>Canvas->ClipX/Scale-16||S.Y>Canvas->ClipY/Scale-20)continue;
+        if(!ASiegeGameMode::IsVeteran(P)) {
+            const int32 Count=ASiegeGameMode::VeteranBars(P);
+            for(int32 I=0;I<Count;++I){const float Y=S.Y-I*6;Rect(S.X-11,Y-1,22,6,Shadow);Rect(S.X-9,Y,18,4,BrightGold);Rect(S.X-9,Y,18,1,Highlight);}
+        } else {
+            FVector2D Points[10];
+            for(int32 I=0;I<10;++I){const float A=-PI*.5f+I*PI/5,R=I%2?5.f:12.f;Points[I]=S+FVector2D(FMath::Cos(A)*R,FMath::Sin(A)*R);}
+            TArray<FCanvasUVTri> Tri;
+            for(int32 I=0;I<10;++I){FCanvasUVTri T;T.V0_Pos=S*Scale;T.V1_Pos=Points[I]*Scale;T.V2_Pos=Points[(I+1)%10]*Scale;T.V0_Color=Highlight;T.V1_Color=T.V2_Color=BrightGold;Tri.Add(T);}
+            for(int32 I=0;I<10;++I)DrawLine(Points[I].X*Scale,Points[I].Y*Scale,Points[(I+1)%10].X*Scale,Points[(I+1)%10].Y*Scale,Shadow,4*Scale);
+            FCanvasTriangleItem Star(Tri,GWhiteTexture);Star.BlendMode=SE_BLEND_Translucent;Canvas->DrawItem(Star);
+        }
+    }
+}
 void ASiegeHUD::ResourceBar() {
     const float X=ResourceX,Y=ResourceY,W=ResourceW,H=ResourceH;
     // Techfront resource_bar.rcss: a 280x110 frame with 16px nine-patch borders.
@@ -31,17 +63,16 @@ void ASiegeHUD::ResourceBar() {
     const float Health=Game->Stress?1.f:FMath::Clamp(Game->Lives/float(ASiegeGameMode::MaxLives),0.f,1.f);
     const FLinearColor HP=Health<=.3f?FLinearColor(1,.28f,.28f):Health<=.6f?FLinearColor(.96f,.87f,.34f):FLinearColor(.40f,.89f,.40f);
     const FLinearColor ResourceGold(1,.75f,.34f),Label(.60f,.69f,.74f);
-    Text(TEXT("HP БАЗЫ"),X+17,Y+15,11,Label);
+    Text(TEXT("HP БАЗЫ"),X+16,Y+12,11,Label);
     const FString HPText=Game->Stress?TEXT("∞"):FString::Printf(TEXT("%d / %d"),Game->Lives,ASiegeGameMode::MaxLives);
-    Text(HPText,X+188,Y+12,16,HP);
-    Rect(X+17,Y+39,W-34,9,FLinearColor(.025f,.045f,.055f));
-    Rect(X+18,Y+40,(W-36)*Health,7,HP);
-    if(Health>0)Rect(X+18,Y+40,(W-36)*Health,1,FLinearColor(.8f,1,.85f,.55f));
-    Rect(X+16,Y+61,W-32,1,FLinearColor(.32f,.39f,.43f));
-    Rect(X+16,Y+62,W-32,1,FLinearColor(.045f,.075f,.09f));
-    Text(TEXT("РЕСУРСЫ"),X+17,Y+73,10,Label);
-    Text(FString::FromInt(Game->Gold),X+17,Y+91,21,ResourceGold);
-    Text(FString::Printf(TEXT("+%d / убийство"),ASiegeGameMode::KillReward),X+144,Y+97,11,ResourceGold);
+    Text(HPText,X+164,Y+10,15,HP);
+    Rect(X+16,Y+32,W-32,7,FLinearColor(.025f,.045f,.055f));
+    Rect(X+17,Y+33,(W-34)*Health,5,HP);
+    if(Health>0)Rect(X+17,Y+33,(W-34)*Health,1,FLinearColor(.8f,1,.85f,.55f));
+    Rect(X+16,Y+46,W-32,1,FLinearColor(.32f,.39f,.43f));
+    Text(TEXT("РЕСУРСЫ"),X+16,Y+57,10,Label);
+    Text(FString::FromInt(Game->Gold),X+91,Y+53,17,ResourceGold);
+    Text(FString::Printf(TEXT("+%d / убийство"),ASiegeGameMode::KillReward),X+165,Y+57,10,ResourceGold);
 }
 bool ASiegeHUD::Button(const FString& Label,float X,float Y,float W,float H,bool Active) {
     bool Hover=Mouse.X>=X&&Mouse.X<=X+W&&Mouse.Y>=Y&&Mouse.Y<=Y+H;
@@ -63,14 +94,30 @@ void ASiegeHUD::Ring(FVector P,float Radius,FLinearColor C,float Thickness) {
 void ASiegeHUD::DrawHUD() {
     Super::DrawHUD();if(!Canvas||!PlayerOwner)return;
     Game=Cast<ASiegeGameMode>(GetWorld()->GetAuthGameMode());if(!Game)return;
-    if(Game->DesignPhoto)return;
     Scale=Canvas->ClipX/1600.f;float H=Canvas->ClipY/Scale;
+    if(!Game->ReadyToPlay) {
+        // Populate the runtime font atlases behind the loading screen, so
+        // opening a menu never reveals partially uploaded letters or digits.
+        const FString Glyphs=TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя /+-×∞—·:.,[]()");
+        for(float Size:{8.f,9.f,10.f,11.f,12.f,13.f,14.f,15.f,16.f,17.f,18.f,21.f,22.f,29.f,30.f})
+            Text(Glyphs,0,-100,Size,Ivory);
+        Rect(0,0,1600,H,FLinearColor(.012f,.020f,.025f,1));
+        Text(TEXT("VERDANT SIEGE"),800,H*.5f-55,30,Ivory,true);
+        Rect(680,H*.5f-8,240,1,EdgeColor);
+        Text(TEXT("Загрузка"),800,H*.5f+16,18,Ivory,true);
+        Text(Game->LoadingStatus,800,H*.5f+49,13,Muted,true);
+        return;
+    }
+    VeteranMarkers();
+    if(Game->DesignPhoto)return;
     float MX=-100,MY=-100;bool HasMouse=PlayerOwner->GetMousePosition(MX,MY);Mouse=FVector2D(MX/Scale,MY/Scale);WasClick=PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
-    if(Game->PreviewPointer.X>=0){MX=Game->PreviewPointer.X;MY=Game->PreviewPointer.Y;HasMouse=true;Mouse=Game->PreviewPointer/Scale;WasClick=false;}
-    float Bottom=H-172,PanelX=24,PanelW=448;
+    if(Game->PreviewPointer.X>=0){MX=Game->PreviewPointer.X;MY=Game->PreviewPointer.Y;HasMouse=true;Mouse=Game->PreviewPointer/Scale;WasClick=Game->PreviewClick;Game->PreviewClick=false;}
+    const bool MenuClick=WasClick;
+    if(Game->MenuOpen){WasClick=false;HasMouse=false;}
+    float Bottom=H-172,PanelX=24,PanelW=574;
     const bool OverResources=Mouse.X>=ResourceX&&Mouse.X<=ResourceX+ResourceW&&Mouse.Y>=ResourceY&&Mouse.Y<=ResourceY+ResourceH;
-    bool OverUI=OverResources||(Mouse.Y>=Bottom&&Mouse.X>=PanelX&&Mouse.X<=PanelX+PanelW)
-        ||(Mouse.X>=1252&&Mouse.X<=1574&&Mouse.Y>=H-170&&Mouse.Y<=H-18);
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||(Mouse.Y>=Bottom&&Mouse.X>=PanelX&&Mouse.X<=PanelX+PanelW)
+        ||(Mouse.X>=1252&&Mouse.X<=1574&&Mouse.Y>=H-218&&Mouse.Y<=H-18);
     Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
     int32 HoverPad=Game->BuildKind>=0?Game->PlacementPad:Game->FindPadAtScreen(FVector2D(MX,MY),8);
     if(OverUI)HoverPad=-1;
@@ -111,48 +158,58 @@ void ASiegeHUD::DrawHUD() {
     };
     Frame(PanelX,Bottom,PanelW,148);
     Rect(PanelX+17,Bottom+17,3,15,Gold);Text(TEXT("СТРОИТЕЛЬСТВО"),PanelX+28,Bottom+17,13,Ivory);
-    Text(TEXT("ОБОРОНА"),PanelX+327,Bottom+19,10,Muted);
+    Text(TEXT("ОБОРОНА"),PanelX+470,Bottom+19,10,Muted);
     Rect(PanelX+17,Bottom+40,PanelW-34,1,EdgeColor);
-    const TCHAR* Names[]={TEXT("ПУЛЕМЁТНАЯ БАШНЯ"),TEXT("МИНОМЁТНАЯ БАШНЯ"),TEXT("БАШНЯ ТЕСЛА")};
-    const TCHAR* Descs[]={TEXT("Быстро поражает одиночные цели."),TEXT("Навесной огонь по плотным группам."),TEXT("Электрическая цепь по группе врагов.")};
-    const int32 Costs[]={120,220,180};int32 HoverBuild=-1;
-    for(int32 I=0;I<3;++I) {
-        float X=PanelX+26+I*87,Y=Bottom+50;
-        bool Hover=Mouse.X>=X&&Mouse.X<X+82&&Mouse.Y>=Y&&Mouse.Y<Y+82;
+    int32 HoverBuild=-1;
+    for(int32 I=0;I<ASiegeGameMode::TowerTypes;++I) {
+        constexpr float Tile=64,Step=68;
+        float X=PanelX+18+I*Step,Y=Bottom+50;
+        bool Hover=Mouse.X>=X&&Mouse.X<X+Tile&&Mouse.Y>=Y&&Mouse.Y<Y+Tile;
         if(Hover)HoverBuild=I;
         FLinearColor Border=Hover?Ivory:Game->BuildKind==I?Cyan:FLinearColor(.46f,.46f,.46f);
-        Rect(X,Y,82,82,Border);Rect(X+1,Y+1,80,80,FLinearColor(.035f,.043f,.045f));
-        if(Game->UIAssets.IsValidIndex(I))DrawTexture(Game->UIAssets[I],(X+1)*Scale,(Y+1)*Scale,80*Scale,80*Scale,0,0,1,1,FLinearColor::White,BLEND_Translucent);
-        if(Game->BuildKind==I)Rect(X+1,Y+1,80,80,FLinearColor(.235f,.60f,.85f,.17f));
-        Rect(X+2,Y+64,78,16,FLinearColor(.025f,.028f,.026f,.88f));Text(FString::FromInt(Costs[I]),X+8,Y+66,10,Gold);Text(FString::FromInt(I+1),X+64,Y+4,10,Muted);
+        Rect(X,Y,Tile,Tile,Border);Rect(X+1,Y+1,Tile-2,Tile-2,FLinearColor(.035f,.043f,.045f));
+        if(Game->UIAssets.IsValidIndex(I)&&Game->UIAssets[I])DrawTexture(Game->UIAssets[I],(X+1)*Scale,(Y+1)*Scale,(Tile-2)*Scale,(Tile-2)*Scale,0,0,1,1,FLinearColor::White,BLEND_Translucent);
+        if(Game->BuildKind==I)Rect(X+1,Y+1,Tile-2,Tile-2,FLinearColor(.235f,.60f,.85f,.17f));
+        Rect(X+2,Y+Tile-18,Tile-4,16,FLinearColor(.025f,.028f,.026f,.88f));Text(FString::FromInt(ASiegeGameMode::TowerCost(I)),X+7,Y+Tile-16,10,Gold);Text(FString::FromInt(I+1),X+Tile-18,Y+4,10,Muted);
         if(Hover&&WasClick)Game->BeginPlacement(I);
     }
-    Rect(PanelX+300,Bottom+51,1,79,EdgeColor);
-    Text(Game->BuildKind>=0?TEXT("РАЗМЕЩЕНИЕ"):TEXT("ВЫБЕРИТЕ"),PanelX+316,Bottom+56,10,Gold);
-    Text(Game->BuildKind>=0?TEXT("НАВЕДИТЕ НА"):TEXT("БАШНЮ В МЕНЮ"),PanelX+316,Bottom+77,9,Muted);Text(Game->BuildKind>=0?TEXT("ПЛАТФОРМУ"):TEXT("ДЛЯ РАЗМЕЩЕНИЯ"),PanelX+316,Bottom+94,9,Muted);
-    Text(TEXT("ПКМ / ESC — отмена"),PanelX+315,Bottom+117,8,Ivory);
+    if(Game->Pads.IsValidIndex(Game->Selected)&&Game->Pads[Game->Selected].Kind>=0) {
+        auto& P=Game->Pads[Game->Selected];const auto& Spec=ASiegeGameMode::TowerSpec(P.Kind);
+        const float X=620,Y=Bottom;Frame(X,Y,608,148);
+        Text(Spec.Name,X+18,Y+15,14,Ivory);
+        Text(FString::Printf(TEXT("УЛУЧШЕНИЯ  %d / 3"),P.Level-1),X+380,Y+17,11,Spec.Color);
+        Rect(X+18,Y+40,572,1,EdgeColor);
+        Text(FString::Printf(TEXT("Урон %.0f%s   ·   %.2f с / выстрел"),ASiegeGameMode::TowerDamage(P),ASiegeGameMode::IsVeteran(P)?TEXT(" (+30%)"):TEXT(""),ASiegeGameMode::TowerReload(P.Kind,P.Level)),X+18,Y+54,12,Ivory);
+        Text(FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),P.Kind==3?TEXT("Только воздух"):Spec.Splash>0?TEXT("По площади"):TEXT("Одна цель")),X+18,Y+78,11,Muted);
+        if(P.Level<ASiegeGameMode::MaxTowerLevel) {
+            const int32 Price=100*P.Level;
+            if(Button(FString::Printf(TEXT("УЛУЧШИТЬ  [U]   %d"),Price),X+330,Y+103,260,32,Game->Gold>=Price))Game->Upgrade(Game->Selected);
+        } else Text(TEXT("МАКСИМАЛЬНОЕ УЛУЧШЕНИЕ"),X+330,Y+112,10,Gold);
+        Text(ASiegeGameMode::IsVeteran(P)?TEXT("ВЕТЕРАН  ·  УРОН +30%"):FString::Printf(TEXT("Ветеранство: %d / %d убийств"),P.Experience,ASiegeGameMode::VeteranKills),X+18,Y+113,10,ASiegeGameMode::IsVeteran(P)?Gold:Muted);
+    }
     bool CanWave=Game->Alive==0&&Game->WaveRemaining==0&&!Game->Finished&&!Game->Stress;
+    if(Button(Game->TankSpriteWave?TEXT("ТАНКИ-СПРАЙТЫ В ПУТИ"):TEXT("ДОП. ВОЛНА: ТАНКИ-СПРАЙТЫ [T]"),1252,H-216,322,32,CanWave))Game->StartTankSpriteWave();
     Text(FString::Printf(TEXT("ВОЛНА  %02d / 10"),Game->Wave),1264,H-168,12,Ivory);
     if(Button(Game->Paused?TEXT("ПРОДОЛЖИТЬ"):TEXT("ПАУЗА  [P]"),1252,H-145,156,34,Game->Paused))Game->Paused=!Game->Paused;
     if(Button(FString::Printf(TEXT("×%.0f  [F]"),Game->Speed),1418,H-145,156,34))Game->SetSpeed();
     if(Button(CanWave?TEXT("НАЧАТЬ ВОЛНУ  [ПРОБЕЛ]"):Game->Stress?TEXT("ОРДА  8000"):TEXT("ВОЛНА В ПУТИ"),1252,H-93,322,44,CanWave))Game->StartWave();
-    Text(FString::Printf(TEXT("ПЕХОТА  %d    ПОБЕЖДЕНО  %d"),Game->Alive,Game->Kills),1264,H-37,11,Muted);
-    Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),495,H-25,9,Muted);
-    if(Game->BuildKind>=0)Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ / ESC — ОТМЕНА    1 / 2 / 3 — БАШНЯ"),495,H-47,10,Ivory);
+    Text(FString::Printf(TEXT("ВРАГИ  %d    ПОБЕЖДЕНО  %d"),Game->Alive,Game->Kills),1264,H-37,11,Muted);
+    Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),620,H-25,9,Muted);
+    if(Game->BuildKind>=0)Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ — ОТМЕНА    1—8 — БАШНЯ    ESC — МЕНЮ"),620,H-47,10,Ivory);
     if(Game->PreviewTooltip>=0)HoverBuild=Game->PreviewTooltip;
-    if(HoverBuild>=0) {
-        int32 I=HoverBuild;float X=PanelX+12,Y=Bottom-202;Frame(X,Y,398,190);
-        Text(Names[I],X+20,Y+17,15,Ivory);Rect(X+18,Y+44,362,1,EdgeColor);
-        Text(TEXT("Наземные цели"),X+20,Y+57,11,Muted);Text(Descs[I],X+20,Y+78,11,Ivory);
-        Rect(X+231,Y+103,1,60,EdgeColor);Text(TEXT("ЦЕНА"),X+247,Y+107,10,Muted);
-        Text(FString::Printf(TEXT("%d золота"),Costs[I]),X+247,Y+127,16,Gold);
-        if(I==0){Text(TEXT("Урон: 30"),X+20,Y+108,11,Ivory);Text(TEXT("Скорострельность: 5,3/с"),X+20,Y+128,11,Ivory);}
-        if(I==1){Text(TEXT("Урон по площади: 64"),X+20,Y+108,11,Ivory);Text(TEXT("Радиус взрыва: 220"),X+20,Y+128,11,Ivory);}
-        if(I==2){Text(TEXT("Урон: 17 по цепи"),X+20,Y+108,11,Ivory);Text(TEXT("Замедление: 2,2 с"),X+20,Y+128,11,Ivory);}
-        Text(FString::Printf(TEXT("Дальность: %.0f"),ASiegeGameMode::TowerRange(I)),X+20,Y+148,11,Ivory);
+    if(HoverBuild>=0&&HoverBuild<ASiegeGameMode::TowerTypes) {
+        int32 I=HoverBuild;const auto& Spec=ASiegeGameMode::TowerSpec(I);
+        float X=PanelX+12,Y=Bottom-210;Frame(X,Y,470,198);
+        Text(Spec.Name,X+20,Y+17,15,Ivory);Rect(X+18,Y+44,434,1,EdgeColor);
+        Text(I==3?TEXT("Только воздушные цели"):TEXT("Наземные цели"),X+20,Y+57,11,Spec.Color);
+        Text(Spec.Description,X+20,Y+80,10,Ivory);
+        Text(FString::Printf(TEXT("Урон: %.0f    ·    Выстрел: %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
+        Text(Spec.Splash>0?FString::Printf(TEXT("Радиус поражения: %.0f"),Spec.Splash):TEXT("Без урона соседним целям"),X+20,Y+132,11,Muted);
+        Text(FString::Printf(TEXT("Дальность: %.0f    ·    Цена: %d"),Spec.Range,Spec.Cost),X+20,Y+158,12,Gold);
+        Text(TEXT("Базовая башня + 3 улучшения через выбор и [U]"),X+20,Y+180,9,Muted);
     }
     if(Game->NoticeTime>0) {
-        Rect(494,H-94,734,34,FLinearColor(.025f,.042f,.03f,.88f));Text(Game->Notice,508,H-84,10,Ivory);
+        Rect(598,H-216,630,34,FLinearColor(.025f,.042f,.03f,.88f));Text(Game->Notice,610,H-206,10,Ivory);
     }
     if(Game->Stress)Text(TEXT("F9: ПРОВЕРКА 8000 СОЛДАТ  /  R: ВЕРНУТЬСЯ К ИГРЕ"),520,164,12,Gold);
     if(Game->Finished) {
@@ -167,4 +224,5 @@ void ASiegeHUD::DrawHUD() {
         else Game->Selected=Game->Pads.IsValidIndex(HoverPad)&&Game->Pads[HoverPad].Kind>=0?HoverPad:-1;
     }
     if(WasClick)Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
+    if(Game->MenuOpen){WasClick=MenuClick;EscapeMenu(H);}
 }

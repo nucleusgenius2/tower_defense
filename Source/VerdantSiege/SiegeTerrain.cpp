@@ -253,26 +253,68 @@ void ASiegeGameMode::CreateTower(int32 Index) {
 void ASiegeGameMode::CreateTower(FSiegePad& Pad) {
     for(auto* P:Pad.Parts)if(P)P->DestroyComponent();Pad.Parts.Reset();Pad.Head=nullptr;
     if(Pad.Kind<0)return;
-    FVector P=Pad.Position;
+    const FVector P=Pad.Position;
     auto Add=[&](FName Mesh,FVector Offset,FVector S,UMaterialInstanceDynamic* M,FRotator R=FRotator::ZeroRotator){auto* C=Piece(Mesh,P+Offset,S,M,R);Pad.Parts.Add(C);return C;};
     Add(TEXT("Cylinder"),FVector(0,0,37),FVector(1.02f,1.02f,.45f),StoneMaterial);
     Add(TEXT("Cylinder"),FVector(0,0,63),FVector(1.12f,1.12f,.12f),BrassMaterial);
     Add(TEXT("Cylinder"),FVector(0,0,82),FVector(.88f,.88f,.28f),MetalMaterial);
+    // Invisible unit-scale pivot keeps barrel transforms and muzzle coordinates
+    // independent of the visible shell's nonuniform scale.
+    Pad.Head=Add(TEXT("Cube"),FVector(0,0,120),FVector(1),MetalMaterial);Pad.Head->SetVisibility(false);
+    auto Head=[&](FName Mesh,FVector Offset,FVector S,UMaterialInstanceDynamic* M,FRotator R=FRotator::ZeroRotator){
+        auto* C=Add(Mesh,Offset,S,M,R);C->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);return C;
+    };
+    UMaterialInstanceDynamic* Glow=WeaponTints[Pad.Kind];
+    const float Armor=1+(Pad.Level-1)*.08f;
     if(Pad.Kind==0) {
-        Pad.Head=Add(TEXT("Cube"),FVector(0,0,113),FVector(.8f,.65f,.4f),BlueMaterial);
+        Head(TEXT("Cube"),FVector(0,0,118),FVector(.80f*Armor,.65f*Armor,.40f),BlueMaterial);
         for(int32 Side:{-1,1}) {
-            auto* Barrel=Add(TEXT("Cylinder"),FVector(0,Side*20,127),FVector(.12f,.12f,1.15f),MetalMaterial,FRotator(90,0,0));
-            Barrel->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);Barrel->SetRelativeLocation(FVector(65,Side*31,20));
-            auto* Tip=Add(TEXT("Cylinder"),FVector(0,0,0),FVector(.18f,.18f,.12f),BrassMaterial,FRotator(90,0,0));Tip->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);Tip->SetRelativeLocation(FVector(140,Side*31,20));
+            Head(TEXT("Cylinder"),FVector(95,Side*22,133),FVector(.10f,.10f,1.10f),MetalMaterial,FRotator(90,0,0));
+            Head(TEXT("Cylinder"),FVector(146,Side*22,133),FVector(.15f,.15f,.12f),BrassMaterial,FRotator(90,0,0));
         }
+        Head(TEXT("Cube"),FVector(-35,0,145),FVector(.22f,.33f,.08f),Glow);
     } else if(Pad.Kind==1) {
-        Pad.Head=Add(TEXT("Cube"),FVector(0,0,110),FVector(.9f,.8f,.36f),BrassMaterial);
-        auto* Barrel=Add(TEXT("Cylinder"),FVector(35,0,145),FVector(.43f,.43f,.95f),MetalMaterial,FRotator(48,0,0));Barrel->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);
-        auto* Mouth=Add(TEXT("Cylinder"),FVector(70,0,184),FVector(.50f,.50f,.14f),BrassMaterial,FRotator(48,0,0));Mouth->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);
+        Head(TEXT("Cube"),FVector(0,0,111),FVector(.90f*Armor,.80f,.36f),BrassMaterial);
+        Head(TEXT("Cylinder"),FVector(55,0,151),FVector(.28f,.28f,1.15f),MetalMaterial,FRotator(55,0,0));
+        Head(TEXT("Cylinder"),FVector(104,0,185),FVector(.36f,.36f,.14f),BrassMaterial,FRotator(55,0,0));
+        for(int32 Side:{-1,1})Head(TEXT("Cube"),FVector(-20,Side*39,119),FVector(.7f,.12f,.26f),MetalMaterial);
+    } else if(Pad.Kind==3) {
+        Head(TEXT("Cube"),FVector(0,0,120),FVector(.68f,.65f,.35f),MetalMaterial);
+        for(int32 Side:{-1,1}) {
+            Head(TEXT("Cube"),FVector(10,Side*39,150),FVector(1.05f,.38f,.46f),BlueMaterial,FRotator(-15,0,0));
+            for(int32 Tube=0;Tube<2;++Tube)Head(TEXT("Cylinder"),FVector(65,Side*39,140+Tube*19),FVector(.14f,.14f,.06f),MetalMaterial,FRotator(90,0,0));
+        }
+        Head(TEXT("Sphere"),FVector(-18,0,180),FVector(.25f,.25f,.22f),Glow);
+    } else if(Pad.Kind==6) {
+        Head(TEXT("Cube"),FVector(0,0,123),FVector(.78f*Armor,.74f*Armor,.36f),MetalMaterial);
+        for(int32 Side:{-1,1}) {
+            Head(TEXT("Cylinder"),FVector(20,Side*30,151),FVector(.17f,.17f,.68f),BrassMaterial);
+            for(int32 Ring=0;Ring<4;++Ring)Head(TEXT("Cylinder"),FVector(20,Side*30,130+Ring*14),FVector(.30f,.30f,.045f),BlueMaterial);
+            Head(TEXT("Sphere"),FVector(32,Side*30,191),FVector(.28f,.28f,.28f),Glow);
+        }
+        Head(TEXT("Cylinder"),FVector(71,0,165),FVector(.15f,.15f,.8f),MetalMaterial,FRotator(90,0,0));
+        Head(TEXT("Sphere"),FVector(112,0,165),FVector(.20f,.20f,.20f),Glow);
+    } else if(Pad.Kind==7) {
+        Head(TEXT("Cube"),FVector(0,0,122),FVector(.78f*Armor,.68f,.36f),MetalMaterial);
+        for(int32 Barrel=0;Barrel<4;++Barrel){float A=Barrel*PI*.5f;Head(TEXT("Cylinder"),FVector(93,FMath::Sin(A)*17,143+FMath::Cos(A)*17),FVector(.075f,.075f,1.05f),MetalMaterial,FRotator(90,0,0));}
+        Head(TEXT("Cylinder"),FVector(140,0,143),FVector(.34f,.34f,.08f),BrassMaterial,FRotator(90,0,0));
+        Head(TEXT("Cube"),FVector(-25,40,130),FVector(.6f,.2f,.30f),BrassMaterial);
+        Head(TEXT("Cube"),FVector(-30,0,149),FVector(.2f,.25f,.10f),Glow);
     } else {
-        Pad.Head=Add(TEXT("Cylinder"),FVector(0,0,135),FVector(.24f,.24f,1.2f),BlueMaterial);
-        for(int32 I=0;I<3;++I)Add(TEXT("Cylinder"),FVector(0,0,105+I*28),FVector(.72f-I*.12f,.72f-I*.12f,.08f),BrassMaterial);
-        Add(TEXT("Sphere"),FVector(0,0,206),FVector(.37f,.37f,.5f),BlueMaterial);
+        const bool Siege=Pad.Kind==5;
+        Head(TEXT("Cube"),FVector(0,0,123),FVector(.86f*Armor,.72f*Armor,.42f),MetalMaterial);
+        Head(TEXT("Cylinder"),FVector(45,0,150),FVector(Siege?.43f:.31f,Siege?.43f:.31f,1.15f),BlueMaterial,FRotator(90,0,0));
+        Head(TEXT("Cylinder"),FVector(102,0,150),FVector(Siege?.36f:.25f,Siege?.36f:.25f,.04f),Glow,FRotator(90,0,0));
+        Head(TEXT("Cylinder"),FVector(94,0,150),FVector(.47f,.47f,.10f),BrassMaterial,FRotator(90,0,0));
+        for(int32 Side:{-1,1})for(int32 I=0;I<3;++I)
+            Head(TEXT("Cube"),FVector(-38+I*18,Side*42,139),FVector(.10f,.10f,.44f),I%2?Glow:BrassMaterial.Get());
     }
-    for(int32 I=1;I<Pad.Level;++I)Add(TEXT("Cube"),FVector(-45+I*28,-52,57),FVector(.14f,.06f,.13f),BlueMaterial);
+    // Each of the three upgrades adds armour and an illuminated power module.
+    for(int32 I=1;I<Pad.Level;++I) {
+        for(int32 Side:{-1,1}) {
+            Head(TEXT("Cube"),FVector(-42+I*20,Side*(43+I*2),117),FVector(.15f,.12f,.44f+I*.04f),MetalMaterial);
+            Head(TEXT("Cube"),FVector(-42+I*20,Side*(50+I*2),132),FVector(.10f,.025f,.15f),Glow);
+        }
+        Add(TEXT("Cube"),FVector(-38+I*20,-52,65),FVector(.12f,.06f,.10f),Glow);
+    }
 }

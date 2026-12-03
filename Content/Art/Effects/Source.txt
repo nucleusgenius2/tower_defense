@@ -1,6 +1,0 @@
-Exact source: F:/SteamLibrary/steamapps/common/Sir, We Have an Orc Problem/swhaop.exe
-MuzzleFlash: gunner_muzzle_flash.png, unchanged 4-frame atlas.
-MortarShell: mortar_shell_frames.png, unchanged 5-frame atlas.
-Explosion shader: RGB (8,4,0), alpha 1-smoothstep(.48,.5,length(UV-.5)); life .2s.
-Lightning shader: RGBA (1.6,2.4,8,1), width 1 original pixel, life .5s.
-Confirmed from the source SPIR-V shader resources and bindings.gdshaderinc.

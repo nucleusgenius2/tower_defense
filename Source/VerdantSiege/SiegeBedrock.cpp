@@ -234,6 +234,134 @@ void ASiegeGameMode::PrepareSandBedrock() {
             if(Score<FarScore[Side]){FarScore[Side]=Score;RimFocus[Side]=FVector2f(X,Y);}
         }
     }
+    OriginalBedrockZoneFractions=FVector2f(RockArea[0]/FMath::Max(1.0,SandArea[0]),RockArea[1]/FMath::Max(1.0,SandArea[1]));
+
+    // Two authored slots follow the marked strip to the left of the original
+    // low inlay. Every footprint must fit on flat sand outside the mountains.
+    struct FShoulder {
+        FVector2f Center,Radius;
+        float Heading,Phase,Power,Height,JointScale;
+    };
+    TArray<FShoulder> Shoulders;
+    FVector2f FootAnchor=Focus;
+    bool FoundMarkedInlay=false;
+    for(const FDeposit& Original:Deposits)if(!Original.Absorbed&&Original.Center.Y<0&&Original.Center.X>=0&&Original.Center.X<1600) {
+        if(!FoundMarkedInlay||Original.Center.X<FootAnchor.X){FootAnchor=Original.Center;FoundMarkedInlay=true;}
+    }
+    const FVector2f Radii[]={FVector2f(165,78),FVector2f(185,68)};
+    const float Powers[]={1.8f,2.0f},Heights[]={22,24};
+    for(int32 Slot=0;Slot<2;++Slot) {
+        const FVector2f Radius=Radii[Slot];
+        const float TargetX=FootAnchor.X-400-Slot*840;
+        float BestScore=MAX_flt,BestHeading=0;
+        FVector2f BestSite=FVector2f::ZeroVector;
+        for(float X=TargetX-180;X<=TargetX+180;X+=30)for(float Y=FootAnchor.Y-650;Y<=FootAnchor.Y+450;Y+=25) {
+            if(Y>-1250||GroundCoverAt(X,Y).A<.94f)continue;
+            const FVector2f At(X,Y),Base=SandBedrockAt(X,Y);
+            if(Base.X>.00001f||Base.Y>.00001f)continue;
+            bool Clear=true;
+            for(const FShoulder& Other:Shoulders)
+                Clear&=FVector2f::Distance(At,Other.Center)>(Radius.GetMax()+Other.Radius.GetMax())*1.15f+100;
+            for(const FSiegePad& Pad:Pads)
+                Clear&=FVector2f::Distance(At,FVector2f(Pad.Position.X,Pad.Position.Y))>Radius.GetMax()*1.55f+250;
+            if(!Clear)continue;
+            float Contact=MAX_flt,Heading=0;
+            // Only the valley-facing foot of the existing mountain qualifies.
+            for(float Reach=200;Reach<=500&&Contact==MAX_flt;Reach+=50)for(int32 Direction=-2;Direction<=2;++Direction) {
+                const float Angle=-PI*.5f+Direction*.30f;
+                const FVector2f TowardMountain(FMath::Cos(Angle),FMath::Sin(Angle));
+                const FVector2f P=At+TowardMountain*Reach;
+                if(SandBedrockAt(P.X,P.Y).Y>18){Contact=Reach;Heading=Angle+PI*.5f;break;}
+            }
+            if(Contact==MAX_flt)continue;
+            const float CS=FMath::Cos(Heading),SN=FMath::Sin(Heading);
+            // The full area, plus the filter margin, must be outside all
+            // original relief. A tip cannot land on a slope or an old inlay.
+            const float Reach=Radius.GetMax()*1.55f+30;
+            for(float DY=-Reach;DY<=Reach&&Clear;DY+=25)for(float DX=-Reach;DX<=Reach;DX+=25) {
+                const float U=(DX*CS+DY*SN)/(Radius.X*1.40f+28),V=(-DX*SN+DY*CS)/(Radius.Y*1.40f+28);
+                if(U*U+V*V>1)continue;
+                const FVector2f P=At+FVector2f(DX,DY),Original=SandBedrockAt(P.X,P.Y);
+                if(Original.X>.00001f||Original.Y>.00001f||GroundCoverAt(P.X,P.Y).A<.75f){Clear=false;break;}
+            }
+            if(!Clear)continue;
+            const float Score=FMath::Abs(X-TargetX)+.28f*FMath::Abs(Y-FootAnchor.Y)+Contact*.18f;
+            if(Score<BestScore){BestScore=Score;BestSite=At;BestHeading=Heading;}
+        }
+        if(BestScore<MAX_flt)Shoulders.Add({BestSite,Radius,BestHeading,float(Slot)*3.86f,Powers[Slot],Heights[Slot],float(145+Slot*46)});
+    }
+    AddedSandOutcrops=Shoulders.Num();
+    AddedSandOutcropMaxRise=0;
+    float ShoulderFocusScore=MAX_flt;
+    FVector2f ShoulderFocus(3000,-1950);
+    const TArray<FVector2f> OriginalField=Field;
+    ChangedSandMountainSamples=0;
+    for(const FShoulder& Shoulder:Shoulders) {
+        const float Reach=Shoulder.Radius.GetMax()*1.55f;
+        const int32 X0=FMath::Clamp(FMath::FloorToInt((Shoulder.Center.X-Reach-FieldMin.X)/StepX),0,FieldSize-1);
+        const int32 X1=FMath::Clamp(FMath::CeilToInt((Shoulder.Center.X+Reach-FieldMin.X)/StepX),0,FieldSize-1);
+        const int32 Y0=FMath::Clamp(FMath::FloorToInt((Shoulder.Center.Y-Reach-FieldMin.Y)/StepY),0,FieldSize-1);
+        const int32 Y1=FMath::Clamp(FMath::CeilToInt((Shoulder.Center.Y+Reach-FieldMin.Y)/StepY),0,FieldSize-1);
+        const float CS=FMath::Cos(Shoulder.Heading),SN=FMath::Sin(Shoulder.Heading);
+        for(int32 Row=Y0;Row<=Y1;++Row)for(int32 Col=X0;Col<=X1;++Col) {
+            const int32 I=Row*FieldSize+Col;
+            const float X=FieldMin.X+Col*StepX,Y=FieldMin.Y+Row*StepY;
+            const FVector2f Delta=FVector2f(X,Y)-Shoulder.Center;
+            float U=(Delta.X*CS+Delta.Y*SN)/Shoulder.Radius.X;
+            float V=(-Delta.X*SN+Delta.Y*CS)/Shoulder.Radius.Y;
+            U+=(Noise(X/160+41,Y/145+17)-.5f)*.18f;
+            V+=(Noise(X/175+73,Y/130+39)-.5f)*.22f;
+            const float Angle=FMath::Atan2(V,U);
+            const float Outline=1+.13f*FMath::Sin(3*Angle+Shoulder.Phase)+.075f*FMath::Sin(5*Angle-Shoulder.Phase);
+            const float Contour=FMath::Pow(FMath::Pow(FMath::Abs(U),Shoulder.Power)+FMath::Pow(FMath::Abs(V),Shoulder.Power),1/Shoulder.Power)/Outline;
+            const float Footprint=1-Blend(.56f,1.05f,Contour);
+            if(Footprint<.001f)continue;
+            // Refuse any original mountain or low inlay texel, even if a
+            // future outline change extends beyond the placement survey.
+            if(OriginalField[I].X>.00001f||OriginalField[I].Y>.00001f)continue;
+            float Sand=GroundCoverAt(X,Y).A;
+            for(const FVector2f Offset:{FVector2f(-28,0),FVector2f(28,0),FVector2f(0,-28),FVector2f(0,28)})
+                Sand=FMath::Min(Sand,GroundCoverAt(X+Offset.X,Y+Offset.Y).A);
+            const float Gate=Blend(.69f,.96f,Sand)*Blend(700,830,FMath::Abs(Y)-Edge(X,Y>0?1:-1));
+            if(Gate<.001f)continue;
+            // Jittered fracture seeds make unequal plates. A broad dust apron
+            // buries their ends; the joints only modulate positive new relief.
+            const float Warp=(Noise(X/190+31,Y/170+67)-.5f)*.22f;
+            const float A=(Delta.X*CS+Delta.Y*SN)/Shoulder.JointScale+Warp;
+            const float B=(-Delta.X*SN+Delta.Y*CS)/(Shoulder.JointScale*.83f)-Warp;
+            const int32 CX=FMath::FloorToInt(A),CY=FMath::FloorToInt(B);
+            float First=MAX_flt,Second=MAX_flt,Plate=0;
+            for(int32 DY=-2;DY<=2;++DY)for(int32 DX=-2;DX<=2;++DX) {
+                const int32 IX=CX+DX,IY=CY+DY;
+                if(Hash(IX+int32(Shoulder.Center.X)+13,IY+int32(Shoulder.Center.Y)-47)<.28f)continue;
+                const float PX=IX+.1f+.8f*Hash(IX+int32(Shoulder.Center.X),IY+31);
+                const float PY=IY+.1f+.8f*Hash(IX+71,IY+int32(Shoulder.Center.Y));
+                const float D=FMath::Square(PX-A)+FMath::Square(PY-B);
+                if(D<First){Second=First;First=D;Plate=Hash(IX+37,IY+91);}else Second=FMath::Min(Second,D);
+            }
+            const float Joint=Blend(3,Shoulder.JointScale*.14f,(FMath::Sqrt(Second)-FMath::Sqrt(First))*Shoulder.JointScale);
+            const float Shelf=Footprint*Gate;
+            const float Rise=Shelf*(.18f+.82f*Joint)*Shoulder.Height*(.45f+.55f*Plate);
+            Field[I].Y=FMath::Max(Field[I].Y,Rise);
+            Field[I].X=FMath::Max(Field[I].X,Shelf*(.13f+.87f*Joint));
+            AddedSandOutcropMaxRise=FMath::Max(AddedSandOutcropMaxRise,Rise);
+        }
+        const float Score=FVector2f::DistSquared(Shoulder.Center,FVector2f(3000,-1950));
+        if(Score<ShoulderFocusScore){ShoulderFocusScore=Score;ShoulderFocus=Shoulder.Center;}
+    }
+    // Refresh the existing control map, including its height channel, so the
+    // material, terrain geometry and verification all see the same shelves.
+    RockArea[0]=RockArea[1]=0;
+    for(int32 Row=0;Row<FieldSize;++Row)for(int32 Col=0;Col<FieldSize;++Col) {
+        const int32 I=Row*FieldSize+Col;
+        if((OriginalField[I].X>.00001f||OriginalField[I].Y>.00001f)&&Field[I]!=OriginalField[I])++ChangedSandMountainSamples;
+        const float X=FieldMin.X+Col*StepX,Y=FieldMin.Y+Row*StepY;
+        Pixels[I]=FColor(FMath::RoundToInt(Field[I].X*255),FMath::RoundToInt(FMath::Clamp(Field[I].Y/300,0.f,1.f)*255),0,255);
+        const float Growth=SandMountainProgressAt(X,Y);
+        const int32 Zone=Growth<.20f?0:Growth>.75f?1:-1;
+        if(Zone>=0)RockArea[Zone]+=Field[I].X;
+    }
+    SandOutcropReviewFocus=WorldAt(ShoulderFocus.X,ShoulderFocus.Y,8);
     ApprovedInlaySamples=ApprovedIndices.Num();
     for(int32 I=0;I<ApprovedIndices.Num();++I)
         if(!Field[ApprovedIndices[I]].Equals(ApprovedValues[I],.0001f))++ChangedApprovedInlaySamples;
@@ -264,4 +392,7 @@ void ASiegeGameMode::PrepareSandBedrock() {
     NearSideMountainReviewFocus=WorldAt(RimFocus[1].X,RimFocus[1].Y,12);
     UE_LOG(LogTemp,Display,TEXT("Sand rock sections: %d inlays retained, %d overlapping inlays retired, %d/%d retained samples altered; foothills %.2f%%, outer slopes %.2f%% rock; %.1fcm relief; slope %.3f, no loose scan props or protective holes."),
         SandRockSites.Num(),AbsorbedSandInlays,ChangedApprovedInlaySamples,ApprovedInlaySamples,BedrockZoneFractions.X*100,BedrockZoneFractions.Y*100,MaxRise,SandMountainMaxSlope);
+    UE_LOG(LogTemp,Display,TEXT("Foot inlays: %d local footprints, %.2fcm maximum relief; %d original mountain samples changed; original inlay %.1f, %.1f; review %.1f, %.1f."),AddedSandOutcrops,AddedSandOutcropMaxRise,ChangedSandMountainSamples,Focus.X,Focus.Y,ShoulderFocus.X,ShoulderFocus.Y);
+    for(const FShoulder& Shoulder:Shoulders)UE_LOG(LogTemp,Display,TEXT("Foot inlay location: %.1f, %.1f; %.1f x %.1fcm."),Shoulder.Center.X,Shoulder.Center.Y,Shoulder.Radius.X*2,Shoulder.Radius.Y*2);
+    for(const FDeposit& Original:Deposits)if(!Original.Absorbed)UE_LOG(LogTemp,Display,TEXT("Original low inlay: %.1f, %.1f."),Original.Center.X,Original.Center.Y);
 }

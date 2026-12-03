@@ -2,6 +2,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -20,13 +21,17 @@
 #include "Engine/TextureCube.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
+#include "AssetCompilingManager.h"
 #endif
 
 namespace {
 constexpr float InfantrySpriteScale = .96f;
 }
+void SiegeVerifyMenuUI(ASiegeGameMode& Game);
 
 ASiegeGameMode::ASiegeGameMode() {
     PrimaryActorTick.bCanEverTick=true;HUDClass=ASiegeHUD::StaticClass();DefaultPawnClass=nullptr;
@@ -36,26 +41,50 @@ ASiegeGameMode::ASiegeGameMode() {
     Corpses=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Corpses"));
     Corpses->SetCollisionEnabled(ECollisionEnabled::NoCollision);Corpses->SetCastShadow(false);Corpses->NumCustomDataFloats=1;
     WeaponFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SourceWeaponEffects"));WeaponFX->SetCollisionEnabled(ECollisionEnabled::NoCollision);WeaponFX->SetCastShadow(false);WeaponFX->NumCustomDataFloats=2;
+    ProjectileCores=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SolidProjectileCores"));ProjectileCores->SetCollisionEnabled(ECollisionEnabled::NoCollision);ProjectileCores->SetCastShadow(false);ProjectileCores->NumCustomDataFloats=1;
+    NativeTracers=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NewTracerProjectiles"));NativeTracers->SetCollisionEnabled(ECollisionEnabled::NoCollision);NativeTracers->SetCastShadow(false);
+    CombatSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CombatSmoke"));CombatSmoke->NumCustomDataFloats=2;
+    TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
+    TankSprites=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HeavyTankSprites"));TankSprites->NumCustomDataFloats=1;
+    TankSpriteShadows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TankSpriteGroundShadows"));
+    Copters=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("AirborneCopters"));
+    Missiles=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("EDFAAMissiles"));
+    for(auto* C:{CombatSmoke.Get(),TankBodies.Get(),TankSprites.Get(),TankSpriteShadows.Get(),Copters.Get(),Missiles.Get()}){C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCanEverAffectNavigation(false);}
+    TankSprites->SetCastShadow(false);TankSpriteShadows->SetCastShadow(false);
+    CombatSmoke->SetCastShadow(false);Missiles->SetCastShadow(false);
 }
 
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
-    // Apply the scene settings after user scalability settings.
-    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),1),
+    // Accumulate subpixel grass and leaf silhouettes across frames. FXAA alone
+    // leaves them crawling during camera movement. Keep wind motion in history.
+    // Apply these settings after user scalability settings.
+    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),2),
+        {TEXT("r.TemporalAA.Quality"),2},{TEXT("r.TemporalAASamples"),8},
+        {TEXT("r.TemporalAACurrentFrameWeight"),.1f},{TEXT("r.Tonemapper.Sharpen"),.2f},
+        {TEXT("r.Velocity.EnableVertexDeformation"),1},
         {TEXT("r.ScreenPercentage"),100},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
         {TEXT("r.DynamicRes.OperationMode"),0},{TEXT("r.MaxAnisotropy"),16},
         {TEXT("r.MotionBlurQuality"),0},{TEXT("r.DepthOfFieldQuality"),0},
-        {TEXT("r.SceneColorFringeQuality"),0}}) {
+        {TEXT("r.SceneColorFringeQuality"),0},{TEXT("r.VolumetricFog"),1},
+        {TEXT("r.VolumetricFog.GridPixelSize"),12},{TEXT("r.VolumetricFog.GridSizeZ"),96},
+        {TEXT("r.VolumetricFog.TemporalReprojection"),0},{TEXT("r.LocalFogVolume.RenderIntoVolumetricFog"),1},
+        {TEXT("r.LocalFogVolume.TileMaxInstanceCount"),64},{TEXT("r.LocalFogVolume.GlobalStartDistance"),10}}) {
         if(auto* Variable=IConsoleManager::Get().FindConsoleVariable(Setting.Key))Variable->Set(Setting.Value,ECVF_SetByCode);
     }
     SetActorHiddenInGame(false);
-    auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);
-    CreateMaterials();CreateTerrain();CreateScenery();CreateVegetation();
+    auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);CombatSmoke->SetStaticMesh(Plane);TankSprites->SetStaticMesh(Plane);TankSpriteShadows->SetStaticMesh(Plane);
+    CreateMaterials();CreateCombatMeshes();LoadNativeWeapons();CreateTerrain();CreateScenery();CreateVegetation();
     CreateSandPebbles();
     RebuildNavigation();
     auto* Sun=GetWorld()->SpawnActor<ADirectionalLight>();Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);Sun->SetActorRotation(FRotator(-41,-37,0));
     auto* SunC=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());SunC->SetMobility(EComponentMobility::Movable);SunC->SetIntensity(3.5f);SunC->SetLightColor(FLinearColor(1,.96f,.87f));SunC->DynamicShadowDistanceMovableLight=11000;SunC->DynamicShadowCascades=4;SunC->ShadowBias=.22f;
     auto* Sky=GetWorld()->SpawnActor<ASkyLight>();auto* SC=Sky->GetLightComponent();SC->SetMobility(EComponentMobility::Movable);SC->SourceType=SLS_SpecifiedCubemap;SC->Cubemap=LoadObject<UTextureCube>(nullptr,TEXT("/Engine/EngineResources/GrayLightTextureCube.GrayLightTextureCube"));SC->SetIntensity(.42f);SC->SetLightColor(FLinearColor(.77f,.85f,1));SC->RecaptureSky();
+    // Local shell volumes provide the density. Keep the rest of the map clear.
+    auto* Fog=GetWorld()->SpawnActor<AExponentialHeightFog>();auto* FC=Fog->GetComponent();
+    FC->SetFogDensity(.000001f);FC->SetVolumetricFog(true);FC->SetVolumetricFogDistance(14000);
+    FC->SetVolumetricFogScatteringDistribution(.1f);FC->SetVolumetricFogAlbedo(FColor(180,180,180));
+    SunC->SetVolumetricScatteringIntensity(0);
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
     Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=47;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
@@ -67,7 +96,8 @@ void ASiegeGameMode::BeginPlay() {
     Camera->PostProcessSettings.bOverride_AutoExposureBias=true;Camera->PostProcessSettings.AutoExposureBias=0;
     Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure=false;
     Camera->PostProcessSettings.bOverride_VignetteIntensity=true;Camera->PostProcessSettings.VignetteIntensity=.18f;
-    Camera->PostProcessSettings.bOverride_BloomIntensity=true;Camera->PostProcessSettings.BloomIntensity=0;
+    Camera->PostProcessSettings.bOverride_BloomIntensity=true;Camera->PostProcessSettings.BloomIntensity=.65f;
+    Camera->PostProcessSettings.bOverride_BloomThreshold=true;Camera->PostProcessSettings.BloomThreshold=1.5f;
     Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;Camera->PostProcessSettings.MotionBlurAmount=0;
     Camera->PostProcessSettings.bOverride_DepthOfFieldScale=true;Camera->PostProcessSettings.DepthOfFieldScale=0;
     Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0;
@@ -78,7 +108,8 @@ void ASiegeGameMode::BeginPlay() {
     FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
     if(auto* Viewport=GetWorld()->GetGameViewport()) Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
     Notice=TEXT("Выберите башню в меню, наведите на платформу и нажмите ЛКМ.");NoticeTime=9;
-    VerifyMode=FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"));
+    VerifyMode=FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))
+        ||FParse::Param(FCommandLine::Get(),TEXT("SiegeVegetationMotion"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeTankSpriteReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeLightReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeVeteranReview"));
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))) {
         if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(0.f,ECVF_SetByCode);
     }
@@ -127,12 +158,18 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap) {
     FRandomStream Rng(519+TotalSpawned);TArray<FTransform> Added;Added.Reserve(Count);
     for(int32 I=0;I<Count;++I) {
         if(Orcs.Num()>=16000)break;
-        FSiegeOrc O;O.Phase=Rng.FRandRange(0,80);O.Health=60+Wave*7;
+        FSiegeOrc O;O.Phase=Rng.FRandRange(0,80);O.Health=60+Wave*7;O.Id=TotalSpawned+1;
+        if(!Stress&&Wave>0) {
+            const int32 Slot=TotalSpawned%24;
+            O.Kind=Slot==8||Slot==20?2:Slot==15?1:0;
+            O.Health=O.Kind==1?550+Wave*90:O.Kind==2?140+Wave*22:O.Health;
+        }
         for(int32 Try=0;Try<200;++Try) {
             O.Position=FVector2f(AcrossMap?Rng.FRandRange(55,4500):Rng.FRandRange(45,110),Rng.FRandRange(-400,400));
             int32 C=Cell(O.Position);if(!Blocked[C] && Distance[C]!=MAX_int32 && Walkable(O.Position.X,O.Position.Y,21))break;
         }
         if(!Walkable(O.Position.X,O.Position.Y,21))continue;
+        if(O.Kind==1)PutTankInLane(O,(TotalSpawned/24)%3);
         Orcs.Add(O);Added.Add(FTransform(FRotator::ZeroRotator,WorldAt(O.Position.X,O.Position.Y,17),FVector(InfantrySpriteScale)));++Alive;++TotalSpawned;
     }
     int32 First=Crowd->GetInstanceCount();Crowd->AddInstances(Added,false,false);
@@ -144,52 +181,88 @@ void ASiegeGameMode::StartWave() {
     if(Finished||Stress||WaveRemaining>0||Alive>0)return;
     if(Wave>=10)return;
     ++Wave;WaveRemaining=150+Wave*Wave*38;SpawnClock=0;
-    Notice=FString::Printf(TEXT("ВОЛНА %02d  /  ПЕХОТА: %d"),Wave,WaveRemaining);NoticeTime=4;
+    Notice=FString::Printf(TEXT("ВОЛНА %02d  /  ПЕХОТА, HUNTER И КОПТЕРЫ: %d"),Wave,WaveRemaining);NoticeTime=4;
 }
 
 bool ASiegeGameMode::Build(int32 Pad,int32 Kind) {
-    if(!Pads.IsValidIndex(Pad)||Kind<0||Kind>2||Pads[Pad].Kind>=0||Finished)return false;
+    if(!Pads.IsValidIndex(Pad)||Kind<0||Kind>=TowerTypes||Pads[Pad].Kind>=0||Finished)return false;
     if(Gold<TowerCost(Kind)){Notice=TEXT("Недостаточно золота для этой башни.");NoticeTime=2;return false;}
-    Gold-=TowerCost(Kind);Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;CreateTower(Pad);return true;
+    Gold-=TowerCost(Kind);Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;
+    Pads[Pad].TowerId=NextTowerId++;Pads[Pad].Experience=0;CreateTower(Pad);return true;
 }
 void ASiegeGameMode::Upgrade(int32 Pad) {
     if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];
-    if(P.Kind<0||P.Level>=3)return;int32 Cost=100*P.Level;
+    if(P.Kind<0||P.Level>=MaxTowerLevel)return;int32 Cost=100*P.Level;
     if(Gold<Cost){Notice=TEXT("Недостаточно золота для улучшения.");NoticeTime=2;return;}
-    Gold-=Cost;++P.Level;CreateTower(Pad);
+    Gold-=Cost;++P.Level;CreateTower(Pad);Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
 }
 void ASiegeGameMode::Sell(int32 Pad) {
     if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];if(P.Kind<0)return;
-    const int32 Costs[]={120,220,180};Gold+=FMath::FloorToInt((Costs[P.Kind]+(P.Level==2?100:P.Level==3?300:0))*.7f);
-    P.Kind=-1;P.Level=1;CreateTower(Pad);
+    Gold+=FMath::FloorToInt((TowerCost(P.Kind)+50*P.Level*(P.Level-1))*.7f);
+    P.Kind=-1;P.Level=1;P.TowerId=0;P.Experience=0;CreateTower(Pad);
 }
 void ASiegeGameMode::Reset() {
     CancelPlacement();
-    Orcs.Reset();Crowd->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();
-    for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;CreateTower(I);}
-    Gold=600;Lives=MaxLives;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=false;Speed=1;Selected=-1;Intermission=0;
+    for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
+    NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
+    Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();TankSprites->ClearInstances();TankSpriteShadows->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();UpdateWeaponFX(0);TankSpriteWave=false;
+    for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;Pads[I].TowerId=0;Pads[I].Experience=0;CreateTower(I);}
+    NextTowerId=1;
+    Gold=600;Lives=MaxLives;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=MenuOpen=false;Speed=1;Selected=-1;Intermission=0;
 }
 void ASiegeGameMode::SetSpeed(){Speed=Speed==1?2:Speed==2?3:1;}
 
-void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind) {
-    auto& O=Orcs[I];if(!O.Alive)return;
+void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId) {
+    if(!Orcs.IsValidIndex(I))return;auto& O=Orcs[I];if(!O.Alive||!CanTarget(Kind,O.Kind))return;
     int32 Actual=FMath::Min(FMath::CeilToInt(O.Health),FMath::RoundToInt(Amount));O.Health-=Amount;
-    if(Numbers.Num()<130)Numbers.Add({WorldAt(O.Position.X,O.Position.Y,45),.65f,Actual});
-    if(Kind==2)O.Slow=2.2f;
+    if(Numbers.Num()<130)Numbers.Add({EnemyLocation(O)+FVector(0,0,20),.65f,Actual});
     if(O.Health<=0) {
         O.Alive=false;--Alive;++Kills;Gold+=KillReward;
-        FTransform T(FRotator(0,O.Phase*71,0),WorldAt(O.Position.X,O.Position.Y,15),FVector(InfantrySpriteScale));
-        if(Corpses->GetInstanceCount()<600)Corpses->AddInstance(T);else{Corpses->UpdateInstanceTransform(CorpseCursor,T,false,true,true);CorpseCursor=(CorpseCursor+1)%600;}
+        if(SourceTowerId>0)for(auto& P:Pads)if(P.Kind>=0&&P.TowerId==SourceTowerId) {
+            const bool WasVeteran=IsVeteran(P);
+            P.Experience=FMath::Min(P.Experience+1,VeteranKills);
+            if(!WasVeteran&&IsVeteran(P)){Notice=FString::Printf(TEXT("%s — ВЕТЕРАН: урон +30%%"),TowerSpec(P.Kind).Name);NoticeTime=3;}
+            break;
+        }
+        if(O.Kind==0) {
+            FTransform T(FRotator(0,O.Phase*71,0),WorldAt(O.Position.X,O.Position.Y,15),FVector(InfantrySpriteScale));
+            if(Corpses->GetInstanceCount()<600)Corpses->AddInstance(T);else{Corpses->UpdateInstanceTransform(CorpseCursor,T,false,true,true);CorpseCursor=(CorpseCursor+1)%600;}
+        } else Effects.Add({EnemyLocation(O),EnemyLocation(O),.7f,.7f,11,0,0,IsTank(O.Kind)?100.f:70.f});
     }
 }
 
 void ASiegeGameMode::Simulate(float Dt) {
     const double Start=FPlatformTime::Seconds();
     Heads.Init(-1,NX*NY);
+    TArray<int32> TankQueues[3];TArray<int32> Leaders;Leaders.Init(-1,Orcs.Num());
+    for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive&&IsTank(Orcs[I].Kind)) {
+        auto& O=Orcs[I];if(O.TankLane<0)O.TankLane=FMath::Clamp(FMath::RoundToInt(O.Position.Y/185)+1,0,2);
+        TankQueues[O.TankLane].Add(I);
+    }
+    for(auto& Lane:TankQueues) {
+        Lane.Sort([&](int32 A,int32 B){return Orcs[A].Position.X>Orcs[B].Position.X;});
+        for(int32 I=1;I<Lane.Num();++I)Leaders[Lane[I]]=Lane[I-1];
+    }
     for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive){int32 C=Cell(Orcs[I].Position);Orcs[I].Next=Heads[C];Heads[C]=I;}
     NextPositions.SetNumUninitialized(Orcs.Num());
     ParallelFor(Orcs.Num(),[&](int32 I){
         auto& O=Orcs[I];if(!O.Alive)return;
+        if(IsTank(O.Kind)) {
+            // Cars keep a lane and bumper gap. No infantry wandering or
+            // repulsion forces: acceleration/braking are purely longitudinal.
+            const int32 Leader=Leaders[I];float Desired=96.f;
+            if(Leader>=0)Desired=FMath::Clamp((Orcs[Leader].Position.X-O.Position.X-TankGap)*1.5f,0.f,96.f);
+            const float V=FMath::FInterpConstantTo(FMath::Max(0.f,O.Velocity.X),Desired,Dt,Desired<O.Velocity.X?180.f:42.f);
+            float X=O.Position.X+V*Dt;
+            if(Leader>=0)X=FMath::Max(O.Position.X,FMath::Min(X,Orcs[Leader].Position.X-TankGap));
+            O.Velocity=FVector2f(Dt>0?(X-O.Position.X)/Dt:V,0);
+            NextPositions[I]=FVector2f(X,(O.TankLane-1)*185.f);return;
+        }
+        if(O.Kind==2) {
+            const FVector2f Desired(142,(FMath::Sin(GameTime*.7f+O.Phase)*250-O.Position.Y)*.7f);
+            O.Velocity=FMath::Lerp(O.Velocity,Desired,FMath::Min(1.f,Dt*3));
+            NextPositions[I]=O.Position+O.Velocity*Dt;return;
+        }
         int32 C=Cell(O.Position),X=C%NX,Y=C/NX;
         FVector2f Nav=Directions[C],Dir=Nav;
         Dir.Y+=(FMath::Sin(O.Phase*1.77f)*250-O.Position.Y)*.0008f;Dir.Normalize();
@@ -198,11 +271,11 @@ void ASiegeGameMode::Simulate(float Dt) {
             if(X+DX<0||X+DX>=NX||Y+DY<0||Y+DY>=NY)continue;
             int32 J=Heads[(Y+DY)*NX+X+DX];
             for(int32 N=0;J>=0 && N<18 && Seen<45;++N,J=Orcs[J].Next) {
-                if(I==J)continue;FVector2f D=O.Position-Orcs[J].Position;float D2=D.SizeSquared();
+                if(I==J||Orcs[J].Kind==2)continue;FVector2f D=O.Position-Orcs[J].Position;float D2=D.SizeSquared();
                 if(D2<32*32 && D2>.1f){Separation+=D*(1/FMath::Sqrt(D2)-1/32.f);++Seen;}
             }
         }
-        O.Slow=FMath::Max(0.f,O.Slow-Dt);float Velocity=(O.Slow>0?49:106)*(1+.10f*FMath::Sin(O.Phase));
+        O.Slow=FMath::Max(0.f,O.Slow-Dt);float Velocity=(O.Kind==1?68.f:106.f)*(1+.10f*FMath::Sin(O.Phase));
         FVector2f Desired=Dir*Velocity+Separation*39;
         O.Velocity=FMath::Lerp(O.Velocity,Desired,FMath::Min(1.f,Dt*8));
         FVector2f P=O.Position+O.Velocity*Dt;
@@ -253,9 +326,10 @@ void ASiegeGameMode::UpdateCrowd() {
         const float Motion=FVector2f::DotProduct(O.Velocity,ScreenRight);
         const int32 Facing=Motion>16.f?2:Motion<-16.f?0:1;
         const FVector Foot=WorldAt(O.Position.X,O.Position.Y,4);
-        Transforms[I]=FTransform(Orientations[Facing],Foot+Centers[Facing],Scale);
+        Transforms[I]=FTransform(Orientations[Facing],Foot+Centers[Facing],O.Kind==0?Scale:FVector(.00001));
     }
     if(Transforms.Num())Crowd->BatchUpdateInstancesTransforms(0,Transforms,false,true,true);
+    RefreshCombatMeshes();
 }
 
 void ASiegeGameMode::UpdateTowers(float Dt) {
@@ -263,24 +337,37 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
         if(P.Kind<0)continue;P.Cooldown-=Dt;if(P.Cooldown>0)continue;
         float Range=TowerRange(P.Kind,P.Level);int32 Target=-1;float Best=-1;
         for(int32 I=0;I<Orcs.Num();++I) {
-            const auto& O=Orcs[I];if(!O.Alive)continue;
+            const auto& O=Orcs[I];if(!O.Alive||!CanTarget(P.Kind,O.Kind))continue;
             if(FVector2f::DistSquared(FVector2f(P.Position.X,P.Position.Y),O.Position)>Range*Range)continue;
             if(O.Position.X>Best){Best=O.Position.X;Target=I;}
         }
         if(Target<0)continue;
-        FVector Destination=WorldAt(Orcs[Target].Position.X,Orcs[Target].Position.Y,40),Muzzle=P.Position+FVector(0,0,145);
+        FVector Destination=EnemyLocation(Orcs[Target]);
         float Angle=FMath::RadiansToDegrees(FMath::Atan2(Destination.Y-P.Position.Y,Destination.X-P.Position.X));
         if(P.Head)P.Head->SetWorldRotation(FRotator(0,Angle,0));
-        const float Rate[]={.19f,1.65f,.72f};P.Cooldown=Rate[P.Kind]/(1+(P.Level-1)*.27f);
-        float Life=P.Kind==1?.65f:P.Kind==2?.5f:.085f;
-        Effects.Add({Muzzle,Destination,Life,Life,P.Kind,P.Kind==1?64.f*P.Level:0.f});
-        if(P.Kind==0){FVector Dir=(Destination-Muzzle).GetSafeNormal();Effects.Add({Muzzle+Dir*135,Destination,.067f,.067f,3});}
-        if(P.Kind==0)Damage(Target,30*P.Level,0);
-        else if(P.Kind==2) {
-            FVector2f Center=Orcs[Target].Position;int32 Chained=0;
-            for(int32 I=0;I<Orcs.Num()&&Chained<12+P.Level*6;++I)if(Orcs[I].Alive&&FVector2f::DistSquared(Orcs[I].Position,Center)<FMath::Square(210.f)) {
-                Effects.Add({Destination,WorldAt(Orcs[I].Position.X,Orcs[I].Position.Y,40),.5f,.5f,2});Damage(I,17*P.Level,2);++Chained;
+        const FRotator Yaw(0,Angle,0);P.Aim+=1;
+        const FVector Offset=P.Kind==0?FVector(153,FMath::Fmod(P.Aim,2.f)<1?-22:22,133):P.Kind==1?FVector(108,0,183):P.Kind==3?FVector(70,0,170):P.Kind==6?FVector(112,0,165):P.Kind==7?FVector(153,0,143):FVector(100,0,150);
+        const FVector Muzzle=P.Position+Yaw.RotateVector(Offset);
+        P.Cooldown=TowerReload(P.Kind,P.Level);
+        const float Amount=TowerDamage(P),Radius=TowerSpec(P.Kind).Splash;
+        const int32 FXKind=P.Kind==3?5:P.Kind==4?3:P.Kind==5?4:P.Kind==6?13:P.Kind==7?14:P.Kind;
+        const bool Projectile=P.Kind==0||P.Kind==1||P.Kind==3||P.Kind==7;
+        const float Life=Projectile?FMath::Max(.08f,float(FVector::Dist(Muzzle,Destination))/(P.Kind==0||P.Kind==7?5200.f:P.Kind==1?1800.f:2300.f)):P.Kind==2?.30f:P.Kind==4?.34f:P.Kind==6?1.f:.17f;
+        Effects.Add({Muzzle,Destination,Life,Life,FXKind,Projectile?Amount:0,Orcs[Target].Id,Radius});
+        Effects.Last().SourceTowerId=P.TowerId;Effects.Last().VeteranBeam=P.Kind==6&&IsVeteran(P);
+        if(P.Kind==1)Effects.Add({Muzzle,Destination,Life+1.4f,Life+1.4f,12,0,0,Life});
+        if(Projectile)Effects.Add({Muzzle,Muzzle,.075f,.075f,6});
+        else if(Radius>0) {
+            const FVector2f Center=Orcs[Target].Position;
+            // Snapshot endpoints before damage can kill any of the victims.
+            // Every secondary victim gets one visible branch and exactly one hit.
+            for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive&&Orcs[I].Kind!=2&&FVector2f::DistSquared(Orcs[I].Position,Center)<=FMath::Square(Radius)) {
+                if(I!=Target)Effects.Add({Destination,EnemyLocation(Orcs[I]),Life,Life,4,0,Orcs[I].Id,0});
+                Damage(I,Amount,P.Kind,P.TowerId);
             }
+            Effects.Add({Destination,Destination,.35f,.35f,10,0,0,Radius});
+        } else {
+            Damage(Target,Amount,P.Kind,P.TowerId);if(P.Kind!=6)Effects.Add({Destination,Destination,.25f,.25f,P.Kind==2?8:9});
         }
     }
 }
@@ -365,24 +452,59 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
 }
 
 void ASiegeGameMode::Tick(float Dt) {
-    Super::Tick(Dt);FrameMilliseconds=FMath::Lerp(FrameMilliseconds,Dt*1000,.04f);NoticeTime=FMath::Max(0.f,NoticeTime-Dt);
+    Super::Tick(Dt);FrameMilliseconds=FMath::Lerp(FrameMilliseconds,Dt*1000,.04f);
+    if(!ReadyToPlay) {
 #if WITH_EDITOR
-    if(!IconsReady&&(!GShaderCompilingManager||!GShaderCompilingManager->IsCompiling()))RenderBuildIcons();
-#else
-    if(!IconsReady)RenderBuildIcons();
+        if((GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())||
+            FAssetCompilingManager::Get().GetNumRemainingAssets()>0) {
+            LoadingStatus=TEXT("Подготовка материалов и текстур");
+            StartupFenceQueued=false;StartupStableFrames=0;return;
+        }
 #endif
+        LoadingStatus=IconsReady?TEXT("Завершение загрузки"):TEXT("Подготовка сцены");
+        if(!StartupFenceQueued) {
+            // Prepare the scene before taking tower portraits, then wait for
+            // those portrait uploads before revealing gameplay.
+            StartupRenderFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
+            StartupFenceQueued=true;return;
+        }
+        if(!StartupRenderFence.IsFenceComplete()||++StartupStableFrames<3)return;
+        if(!IconsReady) {
+            LoadingStatus=TEXT("Подготовка интерфейса");RenderBuildIcons();
+            if(IconsReady)StartupRenderFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
+            return;
+        }
+        TankSprites->ClearInstances();TankSpriteShadows->ClearInstances();ProjectileCores->ClearInstances();NativeTracers->ClearInstances();NativeParticlesUsed.Reset();FinishNativeWeapons();ReadyToPlay=true;
+        UE_LOG(LogTemp,Display,TEXT("Startup resources ready: shaders, textures, scene and build icons prepared before gameplay."));
+        return;
+    }
+    NoticeTime=FMath::Max(0.f,NoticeTime-Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))){SiegeVerifyMenuUI(*this);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))){ReviewCombat();return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVeteranReview"))){ReviewVeterancy();return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeTankSpriteReview"))){ReviewTankSprites();return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeLightReview"))){ReviewWeaponLighting();return;}
     auto* PC=GetWorld()->GetFirstPlayerController();
+    FinishNativeWeapons();
+    if(PC->WasInputKeyJustPressed(EKeys::Escape)){ToggleMenu();FinishNativeWeapons();return;}
+    if(MenuOpen)return;
     if(PC->WasInputKeyJustPressed(EKeys::SpaceBar))StartWave();
     if(PC->WasInputKeyJustPressed(EKeys::P))Paused=!Paused;
     if(PC->WasInputKeyJustPressed(EKeys::F))SetSpeed();
     if(PC->WasInputKeyJustPressed(EKeys::One))BeginPlacement(0);
     if(PC->WasInputKeyJustPressed(EKeys::Two))BeginPlacement(1);
     if(PC->WasInputKeyJustPressed(EKeys::Three))BeginPlacement(2);
+    if(PC->WasInputKeyJustPressed(EKeys::Four))BeginPlacement(3);
+    if(PC->WasInputKeyJustPressed(EKeys::Five))BeginPlacement(4);
+    if(PC->WasInputKeyJustPressed(EKeys::Six))BeginPlacement(5);
+    if(PC->WasInputKeyJustPressed(EKeys::Seven))BeginPlacement(6);
+    if(PC->WasInputKeyJustPressed(EKeys::Eight))BeginPlacement(7);
+    if(PC->WasInputKeyJustPressed(EKeys::T))StartTankSpriteWave();
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
-    if(PC->WasInputKeyJustPressed(EKeys::Escape)||PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();Selected=-1;}
+    if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();Selected=-1;}
     if(PC->WasInputKeyJustPressed(EKeys::F9)){Reset();Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);}
-    UpdateCamera(*PC,Dt);
+    FinishNativeWeapons();UpdateCamera(*PC,Dt);
     if(!Paused&&!Finished) {
         float SimDt=FMath::Min(Dt,.05f)*Speed;GameTime+=SimDt;
         if(WaveRemaining>0) {
@@ -396,14 +518,16 @@ void ASiegeGameMode::Tick(float Dt) {
         UpdateTowers(SimDt);UpdateCrowd();
         UpdateWeaponFX(SimDt);
         for(int32 I=Numbers.Num()-1;I>=0;--I){Numbers[I].Life-=SimDt;Numbers[I].Position.Z+=SimDt*42;if(Numbers[I].Life<=0)Numbers.RemoveAtSwap(I);}
-        if(!Stress&&Wave>0&&WaveRemaining==0&&Alive==0) {
+        if(TankSpriteWave&&WaveRemaining==0&&Alive==0) {
+            TankSpriteWave=false;Notice=TEXT("Дополнительная волна танков завершена.");NoticeTime=5;Intermission=1;
+        } else if(!Stress&&Wave>0&&WaveRemaining==0&&Alive==0) {
             if(Intermission==0){Gold+=85+Wave*15;Notice=TEXT("Волна отражена. Укрепите террасы и начните следующую.");NoticeTime=6;Intermission=1;}
             if(Wave>=10)Finished=true;
         } else Intermission=0;
         if(Lives<=0)Finished=true;
     }
-    else if(!Orcs.IsEmpty()&&!CrowdViewRotation.Equals(Camera->GetComponentQuat())) {
-        UpdateCrowd();
+    else if(!CrowdViewRotation.Equals(Camera->GetComponentQuat())) {
+        UpdateCrowd();UpdateWeaponFX(0);
     }
     if(VerifyMode)Verify();
     // Optional evidence from an ordinary playable launch, without verify mode.

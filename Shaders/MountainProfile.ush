@@ -4,11 +4,29 @@
 struct VSMountainProfile {
  float hash(float2 p) {uint2 q=(uint2)(int2)floor(p);uint h=q.x*1597334677u^q.y*3812015801u;h^=h>>16;h*=2246822519u;h^=h>>13;return(h&16777215u)/16777215.0;}
  float noise(float2 p) {float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+ float plateEdge(float2 P,float2 A,float2 B) {
+  float2 E=B-A,D=P-A;
+  return (E.x*D.y-E.y*D.x)*rsqrt(dot(E,E));
+ }
+ float entranceRock(float2 W,float footDistance) {
+  // Same fractured rock-bed outlines as EntranceRockAt, without radial caps.
+  if(W.x<-1350||W.x>260||W.y<880||W.y>2750)return 0;
+  float2 P=W+(float2(noise(W/float2(240,190)+float2(19,41)),noise(W.yx/float2(270,220)+float2(73,11)))-.5)*float2(78,66);
+  const float2 mainBed[7]={float2(-1040,1950),float2(-760,1510),float2(-420,1110),float2(-170,1060),
+   float2(40,1250),float2(-390,1810),float2(-780,2180)};
+  const float2 rearBed[8]={float2(-1000,2300),float2(-790,1980),float2(-450,1710),float2(-170,1750),
+   float2(80,1970),float2(-230,2230),float2(-640,2470),float2(-910,2500)};
+  float a=10000,b=10000;
+  [unroll]for(int i=0;i<7;++i)a=min(a,plateEdge(P,mainBed[i],mainBed[(i+1)%7]));
+  [unroll]for(int j=0;j<8;++j)b=min(b,plateEdge(P,rearBed[j],rearBed[(j+1)%8]));
+  return smoothstep(-90,55,max(a,b))*smoothstep(360,570,footDistance);
+ }
  float4 sample(float2 W) {
   float side=W.y>0?1:-1;
   float edge=420+noise(float2(W.x/630,side*19))*288+noise(float2(W.x/157,side*37))*46;
   float d=abs(W.y)-edge;
-  if(d<650)return 0;
+  if(d<350)return 0;
+  float entrance=entranceRock(W,d);
   float growth=smoothstep(1100,2750,d);
   W+=float2(1100,1700);
   float warpX=(noise(float2(W.x/490+17,W.y/370+61))-.5)*225+(noise(float2(W.x/145+91,W.y/210+3))-.5)*38;
@@ -16,7 +34,7 @@ struct VSMountainProfile {
   float region=noise((W+float2(warpX,warpY))/float2(1150,810)+float2(37,11))*.72+noise(W/float2(430,370)+float2(83,29))*.28;
   float cut=lerp(.70,.48,smoothstep(0,.65,growth));
   float broad=smoothstep(cut-.045,cut+.075,region)*smoothstep(.04,.25,growth);
-  return float4(0,0,0,broad*.96);
+  return float4(0,0,0,max(broad,entrance)*.96);
  }
 };
 #endif

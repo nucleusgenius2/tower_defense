@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "RenderCommandFence.h"
 #include "SiegeWorld.generated.h"
 
 class UProceduralMeshComponent;
@@ -10,12 +11,28 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UCameraComponent;
 class UTexture2D;
+class UFont;
+class UPointLightComponent;
+class USpotLightComponent;
+class ULocalFogVolumeComponent;
+class UParticleSystem;
+class UParticleSystemComponent;
+
+struct FSiegeTowerSpec {
+    const TCHAR* Name;
+    const TCHAR* Description;
+    float Range,Reload,Damage,Splash;
+    int32 Cost;
+    FLinearColor Color;
+};
 
 struct FSiegeOrc {
-    FVector2f Position, Velocity;
+    FVector2f Position=FVector2f::ZeroVector,Velocity=FVector2f::ZeroVector;
     float Health=60, Phase=0, Slow=0;
     int32 Next=-1;
     bool Alive=true;
+    int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship, 3 sprite tank.
+    int32 TankLane=-1;
 };
 struct FSiegePad {
     FVector Position;
@@ -23,12 +40,18 @@ struct FSiegePad {
     float Cooldown=0, Aim=0;
     UStaticMeshComponent* Head=nullptr;
     TArray<UStaticMeshComponent*> Parts;
+    int32 TowerId=0,Experience=0;
 };
 struct FSiegeEffect {
     FVector A,B;
     float Life=0, MaxLife=0;
     int32 Kind=0;
     float Damage=0;
+    int32 TargetId=0;
+    float Radius=0;
+    int32 VisualId=0;
+    int32 SourceTowerId=0;
+    bool VeteranBeam=false;
 };
 struct FSiegeNumber { FVector Position; float Life; int32 Damage; };
 
@@ -51,12 +74,27 @@ public:
     static float Edge(float X,int32 Side);
     static float RoadCenter(float X);
     static bool Walkable(float X,float Y,float Margin=0);
-    static float TowerRange(int32 Kind,int32 Level=1){return (Kind==1?1850.f:1550.f)+Level*90;}
+    static constexpr int32 TowerTypes=8,MaxTowerLevel=4;
+    static const FSiegeTowerSpec& TowerSpec(int32 Kind);
+    static float TowerRange(int32 Kind,int32 Level=1){return TowerSpec(Kind).Range+(Level-1)*100;}
+    static float TowerDamage(int32 Kind,int32 Level){return TowerSpec(Kind).Damage*(1+(Level-1)*.65f);}
+    static constexpr int32 VeteranKills=20,KillsPerBar=5;
+    static bool IsVeteran(const FSiegePad& Pad){return Pad.Experience>=VeteranKills;}
+    static int32 VeteranBars(const FSiegePad& Pad){return IsVeteran(Pad)?0:FMath::Clamp(Pad.Experience/KillsPerBar,0,3);}
+    static float TowerDamage(const FSiegePad& Pad){return TowerDamage(Pad.Kind,Pad.Level)*(IsVeteran(Pad)?1.3f:1.f);}
+    static float TowerReload(int32 Kind,int32 Level){return TowerSpec(Kind).Reload/(1+(Level-1)*.18f);}
     FVector WorldAt(float X,float Y,float Offset=0) const;
     void StartWave();
     void SpawnHorde(int32 Count,bool AcrossMap=false);
+    void StartTankSpriteWave();
+    void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
+    static bool IsTank(int32 Kind){return Kind==1||Kind==3;}
+    static constexpr float TankGap=360.f;
     bool Build(int32 Pad,int32 Kind);
-    static int32 TowerCost(int32 Kind){return Kind==0?120:Kind==1?220:Kind==2?180:MAX_int32;}
+    static int32 TowerCost(int32 Kind){return Kind>=0&&Kind<TowerTypes?TowerSpec(Kind).Cost:MAX_int32;}
+    static bool CanTarget(int32 TowerKind,int32 EnemyKind){return (TowerKind==3)==(EnemyKind==2);}
+    FVector EnemyLocation(const FSiegeOrc& Enemy) const;
+    void RefreshCombatMeshes();
     void BeginPlacement(int32 Kind);
     void CancelPlacement();
     void UpdatePlacement(FVector2D Screen,bool PointerInWorld);
@@ -68,7 +106,13 @@ public:
     void RebuildNavigation();
     void Verify();
     void SetSpeed();
-    void Damage(int32 Index,float Amount,int32 Kind);
+    void ToggleMenu();
+    void OpenSaveMenu(bool Loading);
+    bool SaveSlot(int32 Slot);
+    bool LoadSlot(int32 Slot);
+    FString SaveSlotPath(int32 Slot) const;
+    void RefreshSaveSlots();
+    void Damage(int32 Index,float Amount,int32 Kind,int32 SourceTowerId=0);
     int32 Cell(FVector2f P) const;
     bool ScreenToWorld(FVector2D Screen,FVector2D& Out) const;
 
@@ -82,21 +126,62 @@ public:
     FVector PlacementPosition=FVector::ZeroVector;
     bool PlacementVisible=false,PlacementValid=false;
     int32 WaveRemaining=0,TotalSpawned=0,Leaks=0;
+    int32 NextTowerId=1;
     float GameTime=0,Speed=1,SimMilliseconds=0,FrameMilliseconds=16;
     float SpawnClock=0,Intermission=0;
     bool Paused=false,Finished=false,Stress=false;
+    bool TankSpriteWave=false;
+    bool MenuOpen=false;
+    bool ReadyToPlay=false;
+    FString LoadingStatus=TEXT("Подготовка карты");
+    int32 MenuScreen=0,MenuSlot=0;
+    bool MenuConfirm=false;
+    FString MenuMessage;
+    TArray<FString> SaveSlotLabels;
+    TArray<bool> SaveSlotExists;
     bool DesignPhoto=false;
     FString Notice;
     int32 PreviewTooltip=-1;
     FVector2D PreviewPointer=FVector2D(-1,-1);
+    bool PreviewClick=false;
     float NoticeTime=0;
 
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Crowd;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Corpses;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> WeaponFX;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ProjectileCores;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> NativeTracers;
+    FVector TracerAxis=FVector::ForwardVector,TracerScale=FVector::OneVector,TracerCenter=FVector::ZeroVector;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CombatSmoke;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSprites;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSpriteShadows;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Copters;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Missiles;
+    UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CombatLights;
+    UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> CombatVolumes;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5Artillery;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5Lightning;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5LightningMuzzle;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5LightningImpact;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5LightningEnd;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranLightning;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranMuzzle;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranImpact;
+    UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranEnd;
+    UPROPERTY() TArray<TObjectPtr<UParticleSystemComponent>> NativeParticles;
+    TArray<int32> NativeParticleIds;
+    TSet<int32> NativeParticlesUsed;
+    int32 NativeVisualSerial=0;
+    UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> HeadlightLights;
+    UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> TankTailLights;
+    TArray<FVector> HeadlampOffsets;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> CombatModelMaterials;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WeaponTints;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> UIAssets;
     UPROPERTY() TObjectPtr<UTexture2D> ResourceFrame;
+    UPROPERTY() TObjectPtr<UTexture2D> EscMenuFrame;
     UPROPERTY() TArray<TObjectPtr<UObject>> Resources;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMaterial;
@@ -133,10 +218,23 @@ private:
     void UpdateCrowd();
     void UpdateTowers(float Dt);
     void UpdateWeaponFX(float Dt);
+    void LoadNativeWeapons();
+    void AdvanceNativeWeapon(UParticleSystemComponent& Component,float Dt);
+    void RenderNativeWeapon(FSiegeEffect& Effect,FVector At,FQuat Rotation,int32 Layer=0);
+    void FinishNativeWeapons();
+    void CreateCombatMeshes();
+    void VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void ReviewCombat();
+    void ReviewTankSprites();
+    void ReviewWeaponLighting();
+    void VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void ReviewVeterancy();
     void UpdateCamera(APlayerController& PC,float Dt);
     void ApplyCameraInput(const FSiegeCameraInput& Input,float Dt);
     FVector CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,double Z) const;
     void VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void VerifyVegetationMotion();
     FVector CameraFocus{TerrainCenterX,0,0};
     FRotator CameraOrbit=FRotator::ZeroRotator;
     double CameraZoom=0;
@@ -166,6 +264,9 @@ private:
     float VerifyClock=0;
     bool VerifyMode=false,Verified=false;
     bool IconsReady=false;
+    bool StartupFenceQueued=false;
+    int32 StartupStableFrames=0;
+    FRenderCommandFence StartupRenderFence;
     FSiegePad PlacementGhost;
     TArray<uint8> GroundCoverCells;
     int32 EligibleCoverCells=0, DenseCoverCells=0;
@@ -178,6 +279,7 @@ private:
     FVector ShrubCanopyReviewFocus=FVector(2450,1550,300);
     FVector PadReviewFocus=FVector(3600,-1650,300);
     FVector SandInlayReviewFocus=FVector(3650,-1740,300);
+    FVector SandOutcropReviewFocus=FVector(3000,-1950,300);
     FVector BedrockReviewFocus=FVector(3900,-1650,300);
     FVector FarSandRockReviewFocus=FVector(6000,-3000,500);
     FVector NearSideMountainReviewFocus=FVector(3000,3000,500);
@@ -187,6 +289,10 @@ private:
     TArray<FVector2f> SandRockSites;
     int32 ApprovedInlaySamples=0,ChangedApprovedInlaySamples=0;
     int32 AbsorbedSandInlays=0;
+    int32 AddedSandOutcrops=0;
+    float AddedSandOutcropMaxRise=0;
+    int32 ChangedSandMountainSamples=0;
+    FVector2f OriginalBedrockZoneFractions=FVector2f::ZeroVector;
     float SandMountainMaxSlope=0;
     void CreateSandPebbles();
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SandPebbleMaterials;
@@ -200,12 +306,17 @@ public:
     virtual void DrawHUD() override;
 private:
     ASiegeGameMode* Game=nullptr;
+    UPROPERTY() TObjectPtr<UFont> UIFont;
     float Scale=1;
     bool WasClick=false;
     FVector2D Mouse;
-    void Text(const FString& Value,float X,float Y,float Size,FLinearColor Color);
+    void Text(const FString& Value,float X,float Y,float Size,FLinearColor Color,bool Center=false);
     void Rect(float X,float Y,float W,float H,FLinearColor Color);
     void ResourceBar();
+    void VeteranMarkers();
+    void EscapeMenu(float Height);
+    void NinePatch(UTexture2D* Texture,float X,float Y,float Width,float Height,float Border);
+    bool MenuButton(const FString& Label,float X,float Y,float Width,float Height,bool Danger=false,bool Enabled=true,bool Selected=false);
     bool Button(const FString& Label,float X,float Y,float W,float H,bool Active=false);
     void Ring(FVector Position,float Radius,FLinearColor Color,float Thickness=1.5f);
 };

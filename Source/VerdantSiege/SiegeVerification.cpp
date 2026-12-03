@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeEntranceGrove.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -27,6 +28,7 @@ void ASiegeGameMode::Verify() {
     if(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())return;
 #endif
     if(!IconsReady)return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVegetationMotion"))) {VerifyVegetationMotion();return;}
     static int32 Stage=0;static double Start=0,Last=0;static bool All=true;static int32 CollisionFailures=0;
     static TArray<TSharedPtr<FJsonValue>> Checks;
     auto Check=[&](const TCHAR* Name,bool OK){
@@ -38,6 +40,7 @@ void ASiegeGameMode::Verify() {
     bool CustomOutput=FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),OutputDir);
     if(Stage==0) {
         VerifyCamera(Check);
+        VerifyCombat(Check);
         int32 SandPlants=0,BlockedPlants=0,LowlandPlants=0,Trees=0,RockVariants=0;
         CheckVegetation(SandPlants,BlockedPlants,LowlandPlants,Trees,RockVariants);
         Check(TEXT("all plant mesh vertices stay off sand"),SandPlants==0);
@@ -98,6 +101,26 @@ void ASiegeGameMode::Verify() {
         int32 RockBuildPads = 0;
         int32 Outcrops = 0;
         TInlineComponentArray<UInstancedStaticMeshComponent*> RockBatches(this);
+        int32 GroveTrees=0,GrovePlants=0,GroveStones=0;
+        for(const auto* Batch:RockBatches) {
+            const bool Tree=Batch->ComponentHasTag(TEXT("MeadowTree"));
+            const bool Plant=Batch->ComponentHasTag(TEXT("MeadowPlant"));
+            const bool Stone=Batch->ComponentHasTag(TEXT("MeadowStone"));
+            if(!Plant&&!Stone)continue;
+            for(int32 I=0;I<Batch->GetInstanceCount();++I) {
+                FTransform Instance;Batch->GetInstanceTransform(I,Instance,true);
+                const FVector At=Instance.GetLocation();
+                if(SiegeEntranceGrove::Weight(FVector2f(At.X,At.Y))<=.08f)continue;
+                if(Tree)++GroveTrees;else if(Plant)++GrovePlants;
+                if(Stone)++GroveStones;
+            }
+        }
+        const float RidgeHead=ForestMountainAt(-300,1330).Y,RidgeMiddle=ForestMountainAt(-510,1600).Y;
+        const float RidgeRoot=ForestMountainAt(-700,1860).Y,OpenFlank=ForestMountainAt(80,1590).Y;
+        Check(TEXT("entrance rock beds form a continuous oblique ridge with a lower open flank and living vegetation"),
+            FMath::Min3(RidgeHead,RidgeMiddle,RidgeRoot)>70&&OpenFlank<25&&GroveTrees>=2&&GrovePlants>=100&&GroveStones>=6);
+        UE_LOG(LogTemp,Display,TEXT("Entrance ridge audit: %d trees, %d plants, %d stones; %.1f/%.1f/%.1fcm along ridge, %.1fcm open flank."),
+            GroveTrees,GrovePlants,GroveStones,RidgeHead,RidgeMiddle,RidgeRoot,OpenFlank);
         for (const auto* Batch : RockBatches) {
             if (Batch->ComponentHasTag(TEXT("NaturalStonePlatform"))) RockBuildPads += Batch->GetInstanceCount();
             if (Batch->ComponentHasTag(TEXT("SandOutcrop"))) Outcrops += Batch->GetInstanceCount();
@@ -173,10 +196,13 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("both outer slopes stay at least three times lower than the rejected 10m mountains"),
             FootMax<140&&RimMax[0]>80&&RimMax[1]>80&&RimMax[0]<=300.01f&&RimMax[1]<=300.01f);
         Check(TEXT("new mountain relief has gentle slopes without vertical blocks"),SandMountainMaxSlope<=.90f);
-        Check(TEXT("restored sand mountain field retains the pre-change coverage slopes and inlay layout"),
-            FMath::Abs(BedrockZoneFractions.X-.0888695791f)<.000002f&&FMath::Abs(BedrockZoneFractions.Y-.7053202391f)<.000002f
+        Check(TEXT("underlying sand mountains retain their approved coverage slopes and original inlays"),
+            FMath::Abs(OriginalBedrockZoneFractions.X-.0888695791f)<.000002f&&FMath::Abs(OriginalBedrockZoneFractions.Y-.7053202391f)<.000002f
             &&FMath::Abs(SandMountainMaxSlope-.662554145f)<.00001f&&SandRockSites.Num()==6&&AbsorbedSandInlays==10
             &&ApprovedInlaySamples==43719&&ChangedApprovedInlaySamples==0);
+        Check(TEXT("two low inlays sit outside the original mountains in the marked foot strip"),
+            AddedSandOutcrops==2&&AddedSandOutcropMaxRise>5&&AddedSandOutcropMaxRise<=24.01f
+            &&ChangedSandMountainSamples==0&&BedrockZoneFractions.X>OriginalBedrockZoneFractions.X);
         int32 ForestSandLeaks=0,ForestValleyLeaks=0,ForestNegativeHeights=0,ForestPadLeaks=0;
         float ForestRim[2]={};
         for(float Y=-3800;Y<3900;Y+=53)for(float X=-2200;X<7000;X+=53) {
@@ -248,14 +274,24 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("painted stone texture stays out of the low grass canopy and sand"),PaintedOverlap==0);
         Check(TEXT("painted stone texture stays above the valley and out of the walkable mob route"),PaintedLowland==0&&LowestPaintedGround>150.f);
         UE_LOG(LogTemp,Display,TEXT("Painted highland audit: %d valley overlaps, %.1fcm lowest painted ground."),PaintedLowland,LowestPaintedGround);
-        Check(TEXT("native resolution and FXAA without temporal history motion blur or depth of field"),
+        Check(TEXT("native resolution and temporal AA stabilize subpixel grass and tree silhouettes"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==1&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.SecondaryScreenPercentage.GameViewport"))->GetInt()==100&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"))->GetInt()==0&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==2&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAA.Quality"))->GetInt()==2&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAASamples"))->GetInt()==8);
+        Check(TEXT("wind deformation writes motion vectors and temporal history remains responsive"),
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.Velocity.EnableVertexDeformation"))->GetInt()==1&&
+            FMath::IsNearlyEqual(IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAACurrentFrameWeight"))->GetFloat(),.1f)&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen"))->GetFloat()<=.2f);
+        Check(TEXT("motion blur and depth of field remain disabled"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality"))->GetInt()==0&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.DepthOfFieldQuality"))->GetInt()==0);
         if(FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))) {
             Reset();Paused=true;NoticeTime=0;Stage=4;Start=Now;return;
         }
+        VerifyMenu(Check);
         Reset();Gold=5000;
         int32 Disconnected=0;
         for(int32 I=0;I<Blocked.Num();++I)if(!Blocked[I]&&Distance[I]==MAX_int32)++Disconnected;
@@ -286,7 +322,7 @@ void ASiegeGameMode::Verify() {
         PlacementGold=Gold;
         Check(TEXT("occupied platform is red and cannot charge twice"),PlacementVisible&&!PlacementValid&&PlacementPad==2&&PlacementMaterial->K2_GetVectorParameterValue(TEXT("Tint")).R>.9f&&!ConfirmPlacement()&&Gold==PlacementGold);
         bool AllTypes=true;
-        for(int32 Kind=1;Kind<3;++Kind){BeginPlacement(Kind);UpdatePlacement(PadScreen(6+Kind),true);AllTypes&=PlacementValid&&PlacementGhost.Kind==Kind&&ConfirmPlacement()&&Pads[6+Kind].Kind==Kind;}
+        for(int32 Kind=1;Kind<TowerTypes;++Kind){BeginPlacement(Kind);UpdatePlacement(PadScreen(6+Kind),true);AllTypes&=PlacementValid&&PlacementGhost.Kind==Kind&&ConfirmPlacement()&&Pads[6+Kind].Kind==Kind;}
         Check(TEXT("all tower types can be placed from their previews"),AllTypes);
         BeginPlacement(2);Gold=0;UpdatePlacement(PadScreen(3),true);
         Check(TEXT("insufficient gold makes preview invalid without constructing"),PlacementVisible&&!PlacementValid&&!ConfirmPlacement()&&Gold==0&&Pads[3].Kind<0);
@@ -318,8 +354,8 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("build all three tower types"),Build(1,0)&&Build(4,1)&&Build(13,2));
         Check(TEXT("reject occupied and invalid foundations"),!Build(1,0)&&!Build(-1,0)&&!Build(0,7));
         Gold=0;Check(TEXT("reject unaffordable build"),!Build(2,0));Gold=5000;
-        Upgrade(1);Upgrade(1);int32 Before=Gold;Upgrade(1);Check(TEXT("upgrade capped at level 3"),Pads[1].Level==3&&Gold==Before);
-        Sell(1);Check(TEXT("sell clears foundation and returns investment fraction"),Pads[1].Kind==-1&&Gold==Before+294);
+        Upgrade(1);Upgrade(1);Upgrade(1);int32 Before=Gold;Upgrade(1);Check(TEXT("three upgrades capped at level 4"),Pads[1].Level==4&&Gold==Before);
+        Sell(1);Check(TEXT("sell clears foundation and returns investment fraction"),Pads[1].Kind==-1&&Gold==Before+504);
         Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==188);
         int32 Remaining=WaveRemaining;StartWave();Check(TEXT("reject simultaneous wave"),Wave==1&&WaveRemaining==Remaining);
         WaveRemaining=0;Stress=true;SpawnHorde(1200,true);
@@ -337,7 +373,7 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("towers damage moving horde"),Kills>1);
         Reset();Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);
         for(auto& O:Orcs)O.Health=1000000;
-        for(int32 I=0;I<Pads.Num();++I)Build(I,I%3);
+        for(int32 I=0;I<Pads.Num();++I)Build(I,I%TowerTypes);
         Check(TEXT("8000 simultaneous visible orcs"),Alive==8000&&Crowd->GetInstanceCount()==8000);
         Start=Now;Last=Now;Samples.Reset();Stage=2;return;
     }
@@ -365,6 +401,11 @@ void ASiegeGameMode::Verify() {
         Report->SetNumberField(TEXT("agreed_sand_inlays"),SandRockSites.Num());
         Report->SetNumberField(TEXT("overlapping_inlays_retired"),AbsorbedSandInlays);
         Report->SetNumberField(TEXT("changed_agreed_inlay_samples"),ChangedApprovedInlaySamples);
+        Report->SetNumberField(TEXT("additional_foot_inlays"),AddedSandOutcrops);
+        Report->SetNumberField(TEXT("additional_sand_shelf_max_relief_cm"),AddedSandOutcropMaxRise);
+        Report->SetNumberField(TEXT("changed_original_sand_mountain_samples"),ChangedSandMountainSamples);
+        Report->SetNumberField(TEXT("original_sand_foothill_rock_fraction"),OriginalBedrockZoneFractions.X);
+        Report->SetNumberField(TEXT("original_sand_outer_mountain_rock_fraction"),OriginalBedrockZoneFractions.Y);
         Report->SetNumberField(TEXT("new_mountain_max_slope"),SandMountainMaxSlope);
         Report->SetNumberField(TEXT("forest_mountain_max_slope"),ForestMountainMaxSlope);
         Report->SetNumberField(TEXT("forest_mountain_max_height_cm"),ForestMountainMaxHeight);
@@ -383,7 +424,7 @@ void ASiegeGameMode::Verify() {
         UE_LOG(LogTemp,Display,TEXT("SIEGE VERIFY %s: 8000 orcs, %.1f FPS, sim %.3f ms"),All?TEXT("PASS"):TEXT("FAIL"),1000/FMath::Max(.1f,Mean),SimMilliseconds);
         Reset();Gold=1500;Wave=3;
         const int32 DemoPads[]={1,3,5,10,12,14};
-        for(int32 I=0;I<6;++I)Build(DemoPads[I],I%3);
+        for(int32 I=0;I<6;++I)Build(DemoPads[I],I%TowerTypes);
         SpawnHorde(140,true);NoticeTime=0;Stage=4;Start=Now;return;
     }
     if(Stage==4&&Now-Start>1.5) {
@@ -581,5 +622,35 @@ void ASiegeGameMode::Verify() {
         Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=73;Start=Now;return;
     }
     if(Stage==73&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("LowerForestMountains.png"),true,false);Stage=74;Start=Now;return;}
-    if(Stage==74&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
+    if(Stage==74&&Now-Start>.8) {
+        const FVector Focus=WorldAt(-220,1510,12),Eye=Focus+FVector(300,1550,2000);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=75;Start=Now;return;
+    }
+    if(Stage==75&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("EntranceGrove.png"),true,false);Stage=76;Start=Now;return;}
+    if(Stage==76&&Now-Start>.8) {
+        const FVector Focus=WorldAt(1200,950,12),Eye=Focus+FVector(500,3500,4200);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=77;Start=Now;return;
+    }
+    if(Stage==77&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("EntranceGroveOverview.png"),true,false);Stage=78;Start=Now;return;}
+    if(Stage==78&&Now-Start>.8) {
+        const FVector Focus=SandOutcropReviewFocus+FVector(-350,-150,0),Eye=Focus+FVector(0,1400,2200);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=79;Start=Now;return;
+    }
+    if(Stage==79&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("FootInlays.png"),true,false);Stage=80;Start=Now;return;}
+    if(Stage==80&&Now-Start>.8) {
+        const FVector Focus=SandOutcropReviewFocus+FVector(-350,-150,0),Eye=Focus+FVector(-250,1050,520);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=81;Start=Now;return;
+    }
+    if(Stage==81&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("FootInlaysLowAngle.png"),true,false);Stage=82;Start=Now;return;}
+    if(Stage==82&&Now-Start>.8) {
+        const FVector Focus=SandOutcropReviewFocus+FVector(-350,-150,0),Eye=Focus+FVector(0,0,2200);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=83;Start=Now;return;
+    }
+    if(Stage==83&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("FootInlaysTop.png"),true,false);Stage=84;Start=Now;return;}
+    if(Stage==84&&Now-Start>.8) {
+        const FVector Focus=WorldAt(-420,1680,12),Eye=Focus+FVector(0,0,2600);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());Stage=85;Start=Now;return;
+    }
+    if(Stage==85&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("EntranceRidgeTop.png"),true,false);Stage=86;Start=Now;return;}
+    if(Stage==86&&Now-Start>.8)FPlatformMisc::RequestExitWithStatus(false,All?0:1);
 }

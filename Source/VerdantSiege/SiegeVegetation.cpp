@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeEntranceGrove.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -68,13 +69,16 @@ float Fields(FVector2f At, float Period, FVector2D Offset) {
 }
 
 bool RealGrassPatchAt(FVector2f At) {
-    return Fields(At,480.f,FVector2D(7.4,25.3))>.015f;
+    return Fields(At,480.f,FVector2D(7.4,25.3))>.015f||SiegeEntranceGrove::Weight(At)>.03f;
 }
 
 float RealGrassDensityAt(FVector2f At) {
     // Keep the existing stands, but feather their silhouettes from scattered
     // low tufts into a fuller core instead of filling a binary patch mask.
-    return FMath::SmoothStep(.015f,.36f,Fields(At,480.f,FVector2D(7.4,25.3)));
+    const float Meadow=FMath::SmoothStep(.015f,.36f,Fields(At,480.f,FVector2D(7.4,25.3)));
+    const float Grove=SiegeEntranceGrove::Weight(At)*FMath::Lerp(.56f,.88f,
+        FMath::SmoothStep(-.35f,.35f,Fields(At,210.f,FVector2D(16.1,53.7))));
+    return FMath::Max(Meadow,Grove);
 }
 
 FLinearColor CoverTint(uint8 Cell) {
@@ -939,6 +943,18 @@ void ASiegeGameMode::CreateVegetation() {
     constexpr int32 RockVariants=6;
     int32 RockCount=0;
     SmallRocks.Append(LargeRocks);
+    // Loose fragments gather near the shoulders, with different sizes and
+    // incomplete clusters. Keep the lower fractured ring buried in the turf.
+    FRandomStream GroveRocks(742119);
+    for(const FVector2f Site:{FVector2f(-500,1110),FVector2f(-200,1470),FVector2f(90,1810),FVector2f(-560,2070)}) {
+        for(int32 I=0;I<3;++I) {
+            const FVector2f At=Site+FVector2f(GroveRocks.FRandRange(-64.f,64.f),GroveRocks.FRandRange(-82.f,82.f));
+            const float Size=GroveRocks.FRandRange(23.f,I==0?56.f:37.f);
+            if(!HighlandFootprint(At,Size+12)||!CanGrowAt(At,Size+12))continue;
+            SmallRocks.Add({At,FVector(Size,Size*GroveRocks.FRandRange(.57f,.87f),Size*GroveRocks.FRandRange(.38f,.62f)),
+                GroveRocks.FRandRange(0.f,360.f)});
+        }
+    }
     for(int32 Variant=0;Variant<RockVariants;++Variant) {
         FMeshDescription Description;
         MeadowStoneMesh(Description,Variant);
@@ -1086,9 +1102,9 @@ void ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied) {
     constexpr int32 Variants=3;
     TArray<FTransform> Trees[Variants];
     FRandomStream Random(621409);
-    auto PlaceTree=[&](FVector2f At) {
+    auto PlaceTree=[&](FVector2f At,float LocalSpacing=0.f) {
         if(!HighlandFootprint(At,230.f)||!CanGrowAt(At,230.f)) return false;
-        const float Spacing=FMath::Abs(At.Y)-Edge(At.X,At.Y>0?1:-1)>1100?440.f:710.f;
+        const float Spacing=LocalSpacing>0?LocalSpacing:FMath::Abs(At.Y)-Edge(At.X,At.Y>0?1:-1)>1100?440.f:710.f;
         if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Other,At)<FMath::Square(Spacing);})) return false;
         const float Scale=Random.FRandRange(.84f,1.06f);
         const int32 Species=Occupied.Num()%Variants;
@@ -1114,6 +1130,22 @@ void ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied) {
         if(Random.FRand()>.88f) continue;
         PlaceTree(At);
     }
+    // A few staggered trees join the existing crowns at the entrance. Test
+    // each footprint and existing trunk spacing instead of planting a row.
+    int32 GroveTrees=0;
+    for(const FVector2f At:{FVector2f(-430,1280),FVector2f(-190,1860),FVector2f(100,1450),
+        FVector2f(-580,1730),FVector2f(-300,2110)}) {
+        if(PlaceTree(At,470.f)&&++GroveTrees>=3)break;
+    }
+    // Find remaining pockets of level, sand-free turf between existing crowns.
+    // Independent randomness leaves the rest of the map's tree layout intact.
+    FRandomStream GroveScatter(482719);
+    for(int32 Attempt=0;Attempt<100&&GroveTrees<3;++Attempt) {
+        const FVector2f At(-220+GroveScatter.FRandRange(-480.f,480.f),1510+GroveScatter.FRandRange(-620.f,620.f));
+        if(SiegeEntranceGrove::Weight(At)<.18f)continue;
+        if(PlaceTree(At,440.f))++GroveTrees;
+    }
+    UE_LOG(LogTemp,Display,TEXT("Entrance grove: %d additional spaced trees on the near-side green terrace."),GroveTrees);
     for(int32 Variant=0;Variant<Variants;++Variant) {
         auto* Material=UMaterialInstanceDynamic::Create(CoverShrubMaterial->Parent,this);
         Material->CopyInterpParameters(CoverShrubMaterial);

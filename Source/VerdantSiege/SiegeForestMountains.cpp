@@ -22,6 +22,36 @@ FVector2f RawForestRockAt(float X,float Y,float Growth) {
     const float Ridge=Noise(X/630+61,Y/570+23);
     return FVector2f(Broad,FMath::Min(300.f,FMath::Pow(Growth,1.8f)*(110+Ridge*135+Region*55)*Shoulder));
 }
+
+float PlateInterior(FVector2f P,const FVector2f* Outline,int32 Count) {
+    float Inside=MAX_flt;
+    for(int32 I=0;I<Count;++I) {
+        const FVector2f A=Outline[I],E=Outline[(I+1)%Count]-A,D=P-A;
+        Inside=FMath::Min(Inside,(E.X*D.Y-E.Y*D.X)/E.Size());
+    }
+    return Inside;
+}
+
+FVector2f EntranceRockAt(float X,float Y,float FootDistance) {
+    if(X<-1350||X>260||Y<880||Y>2750)return FVector2f::ZeroVector;
+    // Interlocking, oblique rock beds extend from the existing mountain.
+    // Straight fractured faces and uneven shelves replace radial hill caps.
+    static const FVector2f MainBed[]={{-1040,1950},{-760,1510},{-420,1110},{-170,1060},
+        {40,1250},{-390,1810},{-780,2180}};
+    static const FVector2f RearBed[]={{-1000,2300},{-790,1980},{-450,1710},{-170,1750},
+        {80,1970},{-230,2230},{-640,2470},{-910,2500}};
+    const FVector2f P(X+(Noise(X/240+19,Y/190+41)-.5f)*78,
+        Y+(Noise(Y/270+73,X/220+11)-.5f)*66);
+    const float A=PlateInterior(P,MainBed,UE_ARRAY_COUNT(MainBed));
+    const float B=PlateInterior(P,RearBed,UE_ARRAY_COUNT(RearBed));
+    const float MainShelf=.37f*Blend(-150,45,A)+.43f*Blend(25,155,A)+.20f*Blend(135,235,A);
+    const float RearShelf=.32f*Blend(-160,60,B)+.50f*Blend(35,145,B)+.18f*Blend(145,240,B);
+    const float MainTop=132+Noise(X/340+13,Y/290+59)*22+.014f*(Y-1300);
+    const float RearTop=155+Noise(X/380+81,Y/310+17)*31-.016f*(X+450);
+    const float Fault=Blend(8,26,FMath::Abs(X*.64f+Y*.77f-975+(Noise(X/210+71,Y/190+3)-.5f)*34));
+    const float Relief=FMath::Max(MainShelf*MainTop,RearShelf*RearTop)*(.84f+.16f*Fault);
+    return FVector2f(Blend(-90,55,FMath::Max(A,B)),Relief)*Blend(360,570,FootDistance);
+}
 }
 
 FVector2f ASiegeGameMode::ForestMountainAt(float X,float Y) {
@@ -42,7 +72,8 @@ void ASiegeGameMode::PrepareForestMountains() {
     for(int32 Row=0;Row<ForestFieldSize;++Row)for(int32 Col=0;Col<ForestFieldSize;++Col) {
         const float X=Low.X+Col*Span.X/(ForestFieldSize-1),Y=Low.Y+Row*Span.Y/(ForestFieldSize-1);
         const float D=FMath::Abs(Y)-Edge(X,Y>0?1:-1);
-        if(D<=1100)continue;
+        const FVector2f EntranceRock=EntranceRockAt(X,Y,D);
+        if(D<=1100&&EntranceRock.Y<=0)continue;
         float Sand=GroundCoverAt(X,Y).A;
         // Include the interior of the cubic sampling footprint: a ring alone
         // can miss a small painted sand island between the field vertices.
@@ -54,7 +85,8 @@ void ASiegeGameMode::PrepareForestMountains() {
         }
         const float Gate=1-Blend(.015f,.06f,Sand);
         if(Gate<=0)continue;
-        const FVector2f Rock=RawForestRockAt(X,Y,Blend(1100,2750,D));
+        FVector2f Rock=RawForestRockAt(X,Y,Blend(1100,2750,D));
+        Rock.X=FMath::Max(Rock.X,EntranceRock.X);Rock.Y=FMath::Max(Rock.Y,EntranceRock.Y);
         ForestField[Row*ForestFieldSize+Col]=Rock*Gate;
     }
     const float StepX=Span.X/(ForestFieldSize-1),StepY=Span.Y/(ForestFieldSize-1);

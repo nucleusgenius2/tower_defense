@@ -9,7 +9,7 @@ void ASiegeGameMode::RenderBuildIcons() {
  if(IconsReady||Pads.IsEmpty())return;
  // Let each preview exist for a full frame before capture so its material's
  // deferred uniform updates have reached the renderer.
- static int32 Pass=0,OldKind=0,OldLevel=1;static FVector OldPosition;
+ static int32 Pass=0,OldKind=0,OldLevel=1,CaptureRetries=0;static FVector OldPosition;
  static AActor* View=nullptr;static USceneCaptureComponent2D* Capture=nullptr;
  static UTextureRenderTarget2D* RT=nullptr;
  auto Prepare=[&](int32 Kind){
@@ -30,10 +30,18 @@ void ASiegeGameMode::RenderBuildIcons() {
   Prepare(0);Pass=1;return;
  }
  Capture->CaptureScene();TArray<FColor> Pixels;RT->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
+ int32 DetailPixels=0;
  if(Pixels.Num()==256*256){
+  const FColor Background=Pixels[0];
+  for(const auto& Pixel:Pixels)if(FMath::Max3(FMath::Abs(int32(Pixel.R)-Background.R),FMath::Abs(int32(Pixel.G)-Background.G),FMath::Abs(int32(Pixel.B)-Background.B))>20)++DetailPixels;
+ }
+ if(DetailPixels<64&&++CaptureRetries<4)return;
+ if(DetailPixels>=64){
   for(auto& Pixel:Pixels)Pixel.A=255;
   auto* T=UTexture2D::CreateTransient(256,256,PF_B8G8R8A8);auto& Bulk=T->GetPlatformData()->Mips[0].BulkData;FMemory::Memcpy(Bulk.Lock(LOCK_READ_WRITE),Pixels.GetData(),Pixels.Num()*4);Bulk.Unlock();T->SRGB=true;T->NeverStream=true;T->Filter=TF_Bilinear;T->UpdateResource();Resources.Add(T);UIAssets[Pass-1]=T;
  }
- if(Pass<3){Prepare(Pass);++Pass;return;}
+ // A delayed scene capture must never replace a ready icon with a blank image.
+ CaptureRetries=0;
+ if(Pass<TowerTypes){Prepare(Pass);++Pass;return;}
  Pads[0].Kind=OldKind;Pads[0].Level=OldLevel;Pads[0].Position=OldPosition;CreateTower(0);View->Destroy();IconsReady=true;
 }

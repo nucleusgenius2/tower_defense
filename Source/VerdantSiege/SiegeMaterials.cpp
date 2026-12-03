@@ -9,6 +9,13 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionFmod.h"
+#include "Materials/MaterialExpressionFloor.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
@@ -220,11 +227,39 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     if(auto* Existing=LoadObject<UMaterial>(nullptr,*(PackageName+TEXT(".")+Name)))return Existing;
     UPackage* Package=CreatePackage(*PackageName);
     auto* M=NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
-    M->SetShadingModel(Kind==4||Kind==10||Kind==13?MSM_TwoSidedFoliage:Kind==0||Kind==8||Kind==9||Kind==12||Kind==14?MSM_DefaultLit:MSM_Unlit); M->TwoSided=Kind!=14;
-    M->BlendMode=Kind==7||Kind==11?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
+    M->SetShadingModel(Kind==4||Kind==10||Kind==13?MSM_TwoSidedFoliage:Kind==0||Kind==8||Kind==9||Kind==12||Kind==14||Kind==15?MSM_DefaultLit:MSM_Unlit); M->TwoSided=Kind!=14;
+    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==18?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
     if(Kind==13) M->OpacityMaskClipValue=.45f;
     if(Kind==11)M->TwoSided=false;
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
+    auto SaveMaterial=[&](){
+        M->PostEditChange();
+        FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
+        IFileManager::Get().MakeDirectory(*FPaths::GetPath(File),true);
+        FSavePackageArgs Save;Save.TopLevelFlags=RF_Public|RF_Standalone;Save.SaveFlags=SAVE_NoError;
+        checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
+        return M;
+    };
+    if(Kind==17) {
+        // Plain fixed atlas sampling using stock material nodes only.
+        auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);D->DataIndex=0;
+        auto* Frame=Expr<UMaterialExpressionVertexInterpolator>(M);Frame->Input.Expression=D;
+        auto* Four=Expr<UMaterialExpressionConstant>(M);Four->R=4;
+        auto* Col=Expr<UMaterialExpressionFmod>(M);Col->A.Expression=Frame;Col->B.Expression=Four;
+        auto* Div=Expr<UMaterialExpressionMultiply>(M);Div->A.Expression=Frame;Div->ConstB=.25f;
+        auto* Row=Expr<UMaterialExpressionFloor>(M);Row->Input.Expression=Div;
+        auto* Cell=Expr<UMaterialExpressionAppendVector>(M);Cell->A.Expression=Col;Cell->B.Expression=Row;
+        auto* UV=Expr<UMaterialExpressionTextureCoordinate>(M);
+        auto* Offset=Expr<UMaterialExpressionAdd>(M);Offset->A.Expression=UV;Offset->B.Expression=Cell;
+        auto* Scale=Expr<UMaterialExpressionConstant2Vector>(M);Scale->R=.25f;Scale->G=.5f;
+        auto* At=Expr<UMaterialExpressionMultiply>(M);At->A.Expression=Offset;At->B.Expression=Scale;
+        auto* Atlas=Expr<UMaterialExpressionTextureSampleParameter2D>(M);Atlas->ParameterName=TEXT("Atlas");
+        Atlas->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+        Atlas->Coordinates.Expression=At;
+        M->GetEditorOnlyData()->EmissiveColor.Connect(0,Atlas);
+        M->GetEditorOnlyData()->OpacityMask.Connect(4,Atlas);
+        return SaveMaterial();
+    }
     auto* C=Expr<UMaterialExpressionCustom>(M);C->OutputType=CMOT_Float4;C->Inputs.Reset();
     auto Add=[&](FName Name,UMaterialExpression* E) {FCustomInput I;I.InputName=Name;I.Input.Expression=E;C->Inputs.Add(I);};
     auto Tex=[&](const TCHAR* N){auto* E=Expr<UMaterialExpressionTextureObjectParameter>(M);E->ParameterName=N;E->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));Add(N,E);};
@@ -416,9 +451,33 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Tex(TEXT("Atlas"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);D->DataIndex=0;auto* VI=Expr<UMaterialExpressionVertexInterpolator>(M);VI->Input.Expression=D;Add(TEXT("Cell"),VI);
         C->Code=Kind==6?TEXT("float4 c=Texture2DSample(Atlas,AtlasSampler,float2((UV.x+Cell)/3,UV.y));return float4(c.rgb*1.2,c.a);"):TEXT("float4 c=Texture2DSample(Atlas,AtlasSampler,float2((UV.x+Cell)/3,UV.y));return float4(0,0,0,c.a*.24);");
     } else if(Kind==5) {
-        Tex(TEXT("Muzzle"));Tex(TEXT("Shell"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        for(const TCHAR* T:{TEXT("Guardian"),TEXT("Giant"),TEXT("Fortress"),TEXT("Commander"),TEXT("Glow")})Tex(T);
+        Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));Add(TEXT("T"),Expr<UMaterialExpressionTime>(M));
         for(int32 I=0;I<2;++I){auto* Data=Expr<UMaterialExpressionPerInstanceCustomData>(M);Data->DataIndex=I;auto* VI=Expr<UMaterialExpressionVertexInterpolator>(M);VI->Input.Expression=Data;Add(I==0?TEXT("Kind"):TEXT("Age"),VI);}
-        C->Code=TEXT("if(Kind<.5)return float4(8,5.2,1.5,1); if(Kind<1.5){float4 c=Texture2DSample(Shell,ShellSampler,float2((UV.x+min(4,floor(Age*5)))/5,UV.y));return float4(c.rgb,c.a);} if(Kind<2.5)return float4(1.6,2.4,8,1); if(Kind<3.5){float4 c=Texture2DSample(Muzzle,MuzzleSampler,float2((UV.x+min(3,floor(Age*4)))/4,UV.y));return float4(c.rgb*3,c.a);} float d=length(UV-.5);if(Kind<4.5)return float4(8,4,0,1-smoothstep(.48,.5,d));float2 delta=(UV-.5)*2;float r=max(.0001,1-abs(Age*2-1));float f=dot(delta,delta)/r;return float4(8,4,0,saturate(1-f)*(1-Age));");
+        C->IncludeFilePaths.Add(TEXT("/VerdantSiege/TechFrontWeapons.ush"));
+        C->Code=TEXT("FTechFrontWeapons f;return f.color(Guardian,GuardianSampler,Giant,GiantSampler,Fortress,FortressSampler,Commander,CommanderSampler,Glow,GlowSampler,UV,Kind,Age,T);");
+    } else if(Kind==15) {
+        Tex(TEXT("Color"));Tex(TEXT("Surface"));Tex(TEXT("NormalMap"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        auto* Team=Expr<UMaterialExpressionVectorParameter>(M);Team->ParameterName=TEXT("Team");Team->DefaultValue=FLinearColor(.8f,.14f,.025f);Add(TEXT("Team"),Team);
+        C->Code=TEXT("float4 c=Texture2DSample(Color,ColorSampler,UV);return float4(lerp(c.rgb,c.rgb*Team.rgb*1.65,c.a),1);");
+        auto Output=[&](const TCHAR* Code,ECustomMaterialOutputType Type){auto* E=Expr<UMaterialExpressionCustom>(M);E->Inputs=C->Inputs;E->OutputType=Type;E->Code=Code;return E;};
+        M->GetEditorOnlyData()->EmissiveColor.Expression=Output(TEXT("float3 c=Texture2DSample(Color,ColorSampler,UV).rgb;float glow=Texture2DSample(Surface,SurfaceSampler,UV).r;return c*glow*9;"),CMOT_Float3);
+        M->GetEditorOnlyData()->Normal.Expression=Output(TEXT("return normalize(Texture2DSample(NormalMap,NormalMapSampler,UV).xyz*2-1);"),CMOT_Float3);
+        M->GetEditorOnlyData()->Roughness.Expression=Output(TEXT("return lerp(.85,.28,Texture2DSample(Surface,SurfaceSampler,UV).g);"),CMOT_Float1);
+        M->GetEditorOnlyData()->Metallic.Expression=Output(TEXT("return Texture2DSample(Surface,SurfaceSampler,UV).g*.65;"),CMOT_Float1);
+    } else if(Kind==16) {
+        Tex(TEXT("Smoke"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        for(int32 I=0;I<2;++I){auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);D->DataIndex=I;auto* V=Expr<UMaterialExpressionVertexInterpolator>(M);V->Input.Expression=D;Add(I==0?TEXT("Style"):TEXT("Age"),V);}
+        C->Code=TEXT("float4 s=Texture2DSample(Smoke,SmokeSampler,UV);float edge=smoothstep(0,.08,UV.x)*smoothstep(0,.08,1-UV.x)*smoothstep(0,.10,UV.y)*smoothstep(0,.10,1-UV.y);if(Style>.5){float density=pow(saturate(s.r),.65)*edge;float fade=smoothstep(0,.04,Age)*(1-smoothstep(.45,1,Age));float shade=lerp(.006,.025,Age);return float4(shade,shade*1.03,shade*1.08,saturate(density*fade*.42));}float mask=pow(saturate(1-length((UV-.5)*2)),1.2);return float4(.10,.105,.115,max(s.r,s.a*.15)*mask*(1-Age)*.48);");
+    } else if(Kind==19) {
+        Add(TEXT("N"),Expr<UMaterialExpressionPixelNormalWS>(M));Add(TEXT("View"),Expr<UMaterialExpressionCameraVectorWS>(M));
+        auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);auto* V=Expr<UMaterialExpressionVertexInterpolator>(M);V->Input.Expression=D;Add(TEXT("Energy"),V);
+        // Filmic highlights desaturated the old 12x cream emission to white.
+        // Keep a yellow core through the final tone mapper, with an amber rim.
+        C->Code=TEXT("float hot=pow(saturate(abs(dot(normalize(N),normalize(View)))),.55);return float4(lerp(float3(1,.38,.008)*1.3,float3(1,.76,.018)*3.2,hot)*Energy,1);");
+    } else if(Kind==18) {
+        Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        C->Code=TEXT("float2 d=(UV-.5)*2;return float4(0,0,0,pow(saturate(1-dot(d,d)),1.6)*.40);");
     } else if(Kind==1 || Kind==3) {
         Tex(TEXT("Atlas"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));Add(TEXT("T"),Expr<UMaterialExpressionTime>(M));
         auto* Phase=Expr<UMaterialExpressionPerInstanceCustomData>(M);Phase->DataIndex=0;
@@ -433,16 +492,11 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         C->Code=TEXT("float light=.42+.58*saturate(dot(N,normalize(float3(-.4,-.5,.9))));float grain=frac(sin(dot(floor(W.xy/4),float2(12.98,78.23)))*43758.54);return float4(Tint.rgb*light*(.94+.10*grain),1);");
     }
     auto* RGB=Expr<UMaterialExpressionComponentMask>(M);RGB->Input.Expression=C;RGB->R=RGB->G=RGB->B=true;RGB->A=false;
-    if(Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==13||Kind==14){M->GetEditorOnlyData()->BaseColor.Expression=RGB;if(Kind!=0&&Kind!=8&&Kind!=9&&Kind!=14){auto* Rough=Expr<UMaterialExpressionConstant>(M);Rough->R=.93f;M->GetEditorOnlyData()->Roughness.Expression=Rough;}if(Kind==4||Kind==10||Kind==13)M->GetEditorOnlyData()->SubsurfaceColor.Expression=RGB;}
+    if(Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==13||Kind==14||Kind==15){M->GetEditorOnlyData()->BaseColor.Expression=RGB;if(Kind!=0&&Kind!=8&&Kind!=9&&Kind!=14&&Kind!=15){auto* Rough=Expr<UMaterialExpressionConstant>(M);Rough->R=.93f;M->GetEditorOnlyData()->Roughness.Expression=Rough;}if(Kind==4||Kind==10||Kind==13)M->GetEditorOnlyData()->SubsurfaceColor.Expression=RGB;}
     else M->GetEditorOnlyData()->EmissiveColor.Expression=RGB;
-    if(Kind==5||Kind==7||Kind==11){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
+    if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==18){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
     else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->OpacityMask.Expression=A;}
-    M->PostEditChange();
-    FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(File),true);
-    FSavePackageArgs Save;Save.TopLevelFlags=RF_Public|RF_Standalone;Save.SaveFlags=SAVE_NoError;
-    checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
-    return M;
+    return SaveMaterial();
 }
 #endif
 }
@@ -501,11 +555,32 @@ void ASiegeGameMode::CreateMaterials() {
     Resources.Add(InfantryMaterial);
     auto* CorpseM=UMaterialInstanceDynamic::Create(Dead,this);Resources.Add(CorpseM);auto* CorpseT=LoadArt(TEXT("Units/InfantryDown.png"),false,true,TF_Bilinear);Resources.Add(CorpseT);CorpseM->SetTextureParameterValue(TEXT("Atlas"),CorpseT);
     Corpses->SetMaterial(0,CorpseM);
-    auto* FX=UMaterialInstanceDynamic::Create(Get(TEXT("M_SourceEffects_R2"),5),this);Resources.Add(FX);
-    for(auto Pair:{TPair<FName,FString>(TEXT("Muzzle"),TEXT("Effects/MuzzleFlash.png")),TPair<FName,FString>(TEXT("Shell"),TEXT("Effects/MortarShell.png"))}){auto* T=LoadArt(Pair.Value,false);Resources.Add(T);FX->SetTextureParameterValue(Pair.Key,T);}
+    auto* FX=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontWeapons_R1"),5),this);Resources.Add(FX);
+    for(auto Pair:{TPair<FName,FString>(TEXT("Guardian"),TEXT("GuardianTrail")),{TEXT("Giant"),TEXT("GiantBeam")},{TEXT("Fortress"),TEXT("FortressBeam")},{TEXT("Commander"),TEXT("CommanderBeam")},{TEXT("Glow"),TEXT("Glow")}}){auto* T=LoadArt(TEXT("TechFront/")+Pair.Value+TEXT(".png"),false,false,TF_Bilinear);Resources.Add(T);FX->SetTextureParameterValue(Pair.Key,T);}
     WeaponFX->SetMaterial(0,FX);
-    for(const TCHAR* File:{TEXT("UI/GunIcon.png"),TEXT("UI/MortarIcon.png"),TEXT("UI/TeslaIcon.png")}){auto* T=LoadArt(File,false);Resources.Add(T);UIAssets.Add(T);}
+    ProjectileCores->SetMaterial(0,Get(TEXT("M_SolidProjectileCore_R3"),19));
+    auto* Smoke=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontSmoke_R3"),16),this);Resources.Add(Smoke);
+    auto* Wisps=LoadArt(TEXT("TechFront/SmokeWisps.png"),false,false,TF_Bilinear);Resources.Add(Wisps);Smoke->SetTextureParameterValue(TEXT("Smoke"),Wisps);CombatSmoke->SetMaterial(0,Smoke);
+    auto* TankSpriteMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_HeavyTankSprites_Atlas_R1"),17),this);Resources.Add(TankSpriteMat);
+    auto* TankAtlas=LoadArt(TEXT("TankSprites/HeavyTankAtlas.png"),false,true,TF_Bilinear);Resources.Add(TankAtlas);TankSpriteMat->SetTextureParameterValue(TEXT("Atlas"),TankAtlas);TankSprites->SetMaterial(0,TankSpriteMat);
+    auto* TankShadowMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_TankSpriteShadows_R1"),18),this);Resources.Add(TankShadowMat);TankSpriteShadows->SetMaterial(0,TankShadowMat);
+    // Warm their actual instanced vertex factories behind the loading screen.
+    // Otherwise the first sprite wave can briefly show opaque fallback cards.
+    const FTransform Warmup(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1));
+    TankSprites->AddInstance(Warmup);TankSpriteShadows->AddInstance(Warmup);
+    auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
+    for(const TCHAR* Name:{TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")}) {
+        auto* Mat=UMaterialInstanceDynamic::Create(Model,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
+        for(const TCHAR* Channel:{TEXT("Color"),TEXT("Surface"),TEXT("Normal")}) {
+            const bool Normal=FCString::Strcmp(Channel,TEXT("Normal"))==0;
+            if(Normal&&FCString::Strcmp(Name,TEXT("AAMissile"))==0){Mat->SetTextureParameterValue(TEXT("NormalMap"),LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")));continue;}
+            auto* T=LoadArt(FString(TEXT("TechFront/"))+Name+Channel+TEXT(".png"),true,FCString::Strcmp(Channel,TEXT("Color"))==0,TF_Default);Resources.Add(T);Mat->SetTextureParameterValue(Normal?TEXT("NormalMap"):Channel,T);
+        }
+    }
+    for(int32 I=0;I<TowerTypes;++I){auto* M=MakeTint(TowerSpec(I).Color*2.7f);WeaponTints.Add(M);}
+    UIAssets.SetNum(TowerTypes);
     ResourceFrame=LoadArt(TEXT("UI/ResourceBarFrame.png"),false);
+    EscMenuFrame=LoadArt(TEXT("UI/EscMenuFrame.png"),false,true,TF_Bilinear);
     MeadowRockMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_MeadowStone_R2"),12),this);Resources.Add(MeadowRockMaterial);
     MeadowRockMaterial->SetTextureParameterValue(TEXT("Stone"),GroundMaterial->K2_GetTextureParameterValue(TEXT("Rock")));
     MeadowRockMaterial->SetTextureParameterValue(TEXT("StoneNormal"),GroundMaterial->K2_GetTextureParameterValue(TEXT("RockNormal")));

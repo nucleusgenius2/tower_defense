@@ -1,7 +1,7 @@
 # Назначение: запуск игры с перенаправлением временных данных, DDC и файловых операций C: на F:.
-param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='')
+param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[switch]$MotionReview,[switch]$MenuReview,[switch]$CombatReview,[switch]$TankSpriteReview,[switch]$LightReview,[switch]$NativeReview,[switch]$VeteranReview,[switch]$Windowed,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='',[string]$ProjectRoot='')
 $ErrorActionPreference='Stop'
-$projectRoot=Split-Path -Parent $PSScriptRoot
+$projectRoot=if($ProjectRoot){[IO.Path]::GetFullPath($ProjectRoot)}else{Split-Path -Parent $PSScriptRoot}
 $launchRoot=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{Join-Path $projectRoot 'Saved/Runtime'}
 foreach($path in @($projectRoot,$launchRoot,$EngineRoot)) {
     if(-not [IO.Path]::GetFullPath($path).StartsWith('F:\',[StringComparison]::OrdinalIgnoreCase)) { throw "All launch paths must stay on F: $path" }
@@ -20,16 +20,25 @@ $runtimeBinaries=$runtime.Binaries
 if($runtime.CrashReporterPresent -or $runtime.InstalledMarkersPresent) { throw 'Unsafe runtime service paths' }
 $logName=if($Verify){'Verification'}else{'Game'}
 $arguments=@(
-    ('"{0}/VerdantSiege.uproject"' -f $projectRoot),'-game','-windowed',"-ResX=$Width","-ResY=$Height",
+    ('"{0}/VerdantSiege.uproject"' -f $projectRoot),'-game',
     '-unattended','-NoSplash','-NotInstalled','-NotInstalledEngine','-notraceserver','-traceautostart=0','-DDC=VerdantSiegeFOnly',
     ('-basedir="{0}"' -f $runtimeBinaries),('-InjectionSandbox="C:/;{0}/VirtualC/"' -f $launchRoot),
     ('-ShaderWorkingDir="{0}/Shaders"' -f $launchRoot),('-LocalDataCachePath="{0}"' -f $cacheRoot),
     ('-abslog="{0}/{1}.log"' -f $launchRoot,$logName)
 )
+if($Windowed -or $Hidden) { $arguments+=@('-windowed',"-ResX=$Width","-ResY=$Height") }
+else { $arguments+=@('-fullscreen','-ResX=0','-ResY=0') }
 if($Verify){$arguments+='-SiegeVerify'}
 if($Hidden){$arguments+=@('-RenderOffScreen','-ForceRes')}
 if($Stress) { $arguments+='-SiegeStress' }
 if($Review) { $arguments+='-SiegeReview' }
+if($MotionReview) { $arguments+='-SiegeVegetationMotion' }
+if($MenuReview) { $arguments+='-SiegeMenuReview' }
+if($CombatReview) { $arguments+='-SiegeCombatReview' }
+if($TankSpriteReview) { $arguments+='-SiegeTankSpriteReview' }
+if($LightReview) { $arguments+='-SiegeLightReview' }
+if($NativeReview) { $arguments+=@('-SiegeLightReview','-SiegeNativeOnly') }
+if($VeteranReview) { $arguments+='-SiegeVeteranReview' }
 if($CaptureStartup) {
     $capturePath=[IO.Path]::GetFullPath($CaptureStartup)
     if(-not $capturePath.StartsWith('F:\',[StringComparison]::OrdinalIgnoreCase)){throw 'Startup screenshots must stay on F:'}
@@ -38,6 +47,7 @@ if($CaptureStartup) {
 if($OutputRoot) {
     $arguments+=('-UserDir="{0}/Profile/"' -f $launchRoot)
     $arguments+=('-SiegeVerificationDir="{0}/Results"' -f $launchRoot)
+    $arguments+=('-SiegeSaveDir="{0}/SaveGames"' -f $launchRoot)
 }
 if($PrepareOnly) { [pscustomobject]@{Executable="$EngineRoot/Engine/Binaries/Win64/UnrealEditor.exe";Arguments=$arguments;OutputRoot=$launchRoot}; return }
 $style=if($Hidden){'Hidden'}else{'Normal'}

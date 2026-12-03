@@ -2,6 +2,65 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+// Opt-in rendered regression: the same slow subpixel pan with FXAA and TAA,
+// near the entrance trees and at the furthest playable grass viewing distance.
+// Wind is frozen only here so image differences measure camera aliasing.
+void ASiegeGameMode::VerifyVegetationMotion() {
+    constexpr int32 Warmup=32,CaptureFrames=24,Views=2;
+    static int32 Pass=0,Frame=0;
+    static FVector Origin,Right;
+    static double Step=0;
+    FString Dir=FPaths::ProjectDir()/TEXT(".task/vegetation-motion");
+    FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),Dir);
+    Dir=FPaths::ConvertRelativePathToFull(Dir);FPaths::NormalizeFilename(Dir);
+    if(!Dir.StartsWith(TEXT("F:/"),ESearchCase::IgnoreCase)) {
+        UE_LOG(LogTemp,Error,TEXT("Vegetation motion review output must stay on F:"));
+        FPlatformMisc::RequestExitWithStatus(false,1);return;
+    }
+    const int32 View=Pass/2,Method=Pass%2==0?1:2;
+    if(Frame==0) {
+        if(Pass==0) {
+            Paused=true;DesignPhoto=true;NoticeTime=0;
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            for(const auto& Resource:Resources) if(auto* Material=Cast<UMaterialInstanceDynamic>(Resource.Get()))
+                Material->SetScalarParameterValue(TEXT("WindScale"),0);
+        }
+        IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(Method,ECVF_SetByCode);
+        const FVector Focus=View==0?WorldAt(-220,1510,12):ShrubCanopyReviewFocus;
+        const FVector Offset=View==0?FVector(300,1550,2000):FVector(0,0,9200);
+        const FRotator Rotation=(-Offset).Rotation();
+        Origin=Focus+Offset;Right=FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
+        int32 Width=0,Height=0;GetWorld()->GetFirstPlayerController()->GetViewportSize(Width,Height);
+        // A quarter pixel at the focus plane for every captured frame.
+        Step=2*Offset.Size()*FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5))/FMath::Max(1,Width)*.25;
+        Camera->SetWorldLocationAndRotation(Origin,Rotation);
+        GetWorld()->GetFirstPlayerController()->PlayerCameraManager->bGameCameraCutThisFrame=true;
+        UE_LOG(LogTemp,Display,TEXT("Vegetation motion review: view %d, AA %d, %.6f cm per frame."),View,Method,Step);
+    }
+    const int32 Sample=Frame-Warmup;
+    if(Sample>=0&&Sample<CaptureFrames) {
+        Camera->SetWorldLocation(Origin+Right*(Step*Sample));
+        FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("View%d_AA%d_%02d.png"),View,Method,Sample),false,false);
+    }
+    // Leave a frame for the final screenshot before changing method or exiting.
+    if(++Frame>=Warmup+CaptureFrames+1) {
+        Frame=0;
+        if(++Pass>=Views*2) {
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(2,ECVF_SetByCode);
+            UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames, near trees and far grass, FXAA and TAA."),Views*2*CaptureFrames);
+            FPlatformMisc::RequestExitWithStatus(false,0);
+        }
+    }
+}
 
 void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     auto* PC=GetWorld()->GetFirstPlayerController();
