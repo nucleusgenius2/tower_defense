@@ -3,9 +3,11 @@
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -23,14 +25,27 @@
 void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Reset();Gold=100000;Build(0,6);Build(1,6);SpawnHorde(24);
     auto& P=Pads[0];bool Stages=true;
+    bool RankAnimation=true;
     Damage(0,1,6,P.TowerId);Check(TEXT("nonlethal damage grants no experience"),P.Experience==0);
     for(int32 I=0;I<24;++I) {
-        Damage(I,10000,6,P.TowerId);Damage(I,10000,6,P.TowerId);
+        P.RankAnimationStart=-1.0;
+        Damage(I,10000,6,P.TowerId);
+        const bool Promoted=I+1<=VeteranKills&&(I+1)%KillsPerBar==0;
+        RankAnimation&=(P.RankAnimationStart>=0)==Promoted;
+        P.RankAnimationStart=-1.0;
+        Damage(I,10000,6,P.TowerId);
+        RankAnimation&=P.RankAnimationStart<0&&Pads[1].RankAnimationStart<0;
         Stages&=P.Experience==FMath::Min(I+1,VeteranKills)&&VeteranBars(P)==(I+1>=20?0:(I+1)/5)&&IsVeteran(P)==(I+1>=20);
     }
     Check(TEXT("three gold bars at 5 10 15 kills then one star at 20 with no duplicate credit"),Stages);
+    Check(TEXT("each earned rank starts one chevron on the promoted turret"),RankAnimation);
     Check(TEXT("only the turret that killed earns experience"),Pads[1].Experience==0);
+    auto CountTint=[](const FSiegePad& Pad,const UMaterialInterface* Tint) {
+        return Pad.Parts.FilterByPredicate([Tint](const UStaticMeshComponent* Part){return Part->GetMaterial(0)==Tint;}).Num();
+    };
+    Check(TEXT("promotion turns all three electrical terminals orange on the veteran only"),CountTint(P,VeteranElectricTint)==3&&CountTint(Pads[1],WeaponTints[6])==3);
     Upgrade(0);Check(TEXT("paid upgrades preserve the veteran rank and multiply upgraded damage by 1.30"),IsVeteran(P)&&FMath::IsNearlyEqual(TowerDamage(P),TowerDamage(6,2)*1.3f));
+    Check(TEXT("rebuilding an upgraded veteran preserves its orange terminals and power modules"),CountTint(P,VeteranElectricTint)==3*P.Level&&CountTint(P,WeaponTints[6])==0);
 
     bool AllKills=true,AllDamage=true;
     for(int32 Kind=0;Kind<TowerTypes;++Kind) {
@@ -62,17 +77,15 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
     Reset();Gold=100000;Build(0,6);Pads[0].Experience=20;SpawnHorde(1);
     Orcs[0].Position=FVector2f(Pads[0].Position.X+500,Pads[0].Position.Y);Orcs[0].Health=10000;
     UpdateTowers(.11f);UpdateWeaponFX(0);
-    const TCHAR* Paths[]={TEXT("/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning1"),TEXT("/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1"),TEXT("/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning1"),TEXT("/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End1")};
-    bool Original=true,Visible=true;int32 PresetRole=0;
-    for(auto* Template:{M5VeteranLightning.Get(),M5VeteranMuzzle.Get(),M5VeteranImpact.Get(),M5VeteranEnd.Get()}) {
-        const FString Package=Paths[PresetRole++],ObjectPath=Package+TEXT(".")+FPaths::GetCleanFilename(Package);
-        Original&=Template==LoadObject<UParticleSystem>(nullptr,*ObjectPath);
-        bool Found=false;
-        for(int32 I:NativeParticlesUsed)if(NativeParticles[I]->Template==Template){auto* C=NativeParticles[I].Get();C->CustomTimeDilation=1;AdvanceNativeWeapon(*C,.05f);Found|=C->IsVisible()&&C->GetNumActiveParticles()>0;}
-        Visible&=Found;
+    Check(TEXT("veteran electric selects the orange beam without a new tower type"),TowerTypes==8&&Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==13&&E.VeteranBeam;}));
+    bool Original=NativeParticlesUsed.Num()==2&&WeaponFX->GetInstanceCount()==1;
+    for(auto* Template:{M5VeteranLightning.Get(),M5VeteranMuzzle.Get()}) {
+        Original&=NativeParticles.ContainsByPredicate([&](auto C){return C->Template==Template&&C->IsVisible();});
     }
-    Check(TEXT("veteran electric uses all four original orange Beam_01 systems without a new tower type"),Original&&TowerTypes==8&&Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==13&&E.VeteranBeam;}));
-    Check(TEXT("orange main beam muzzle impact and end actually emit visible particles"),Visible);
+    Check(TEXT("the veteran shot uses the original orange beam and muzzle with one batched impact"),Original);
+    Pads[0].Cooldown=0;UpdateTowers(.11f);UpdateWeaponFX(0);
+    const int32 MainBeams=NativeParticles.FilterByPredicate([&](auto C){return C->Template==M5VeteranLightning&&C->IsVisible();}).Num();
+    Check(TEXT("a new shot replaces the same tower's previous main beam"),Effects.Num()==1&&MainBeams==1);
     bool OrangeLight=false;for(auto L:CombatLights)if(L->IsVisible()){const auto C=L->GetLightColor();OrangeLight|=C.R>C.G*2&&C.G>C.B;}
     Check(TEXT("orange beam also illuminates the ground orange"),OrangeLight);
 
@@ -92,12 +105,13 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
         Check(TEXT("version two saves migrate to fresh turret identities with zero experience"),LegacyWritten&&LoadSlot(3)&&Pads[0].Kind==6&&Pads[0].Experience==0&&Pads[0].TowerId>0&&NextTowerId>Pads[0].TowerId);
         IFileManager::Get().Delete(*SaveSlotPath(3));
     }
-    Reset();Check(TEXT("new match clears all veteran progress"),NextTowerId==1&&!Pads.ContainsByPredicate([](const FSiegePad& Pad){return Pad.Experience!=0||Pad.TowerId!=0;}));
+    Pads[0].RankAnimationStart=GetWorld()->GetRealTimeSeconds();
+    Reset();Check(TEXT("new match clears all veteran progress and the chevron"),NextTowerId==1&&!Pads.ContainsByPredicate([](const FSiegePad& Pad){return Pad.Experience!=0||Pad.TowerId!=0||Pad.RankAnimationStart>=0;}));
 }
 
 void ASiegeGameMode::ReviewVeterancy() {
 #if WITH_EDITOR
-    if(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling()){for(auto C:NativeParticles)C->CustomTimeDilation=0;return;}
+    if(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())return;
 #endif
     static int32 Shot=-1;static double Last=0;static bool Captured=false,Passed=true;static FString Dir;
     const double Now=FPlatformTime::Seconds();
@@ -109,11 +123,78 @@ void ASiegeGameMode::ReviewVeterancy() {
         auto R=MakeShared<FJsonObject>();R->SetBoolField(TEXT("passed"),Passed);R->SetArrayField(TEXT("checks"),Checks);FString JSON;auto W=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(R,W);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("VeteranChecks.json")));Shot=0;
     }
     const TCHAR* Names[]={TEXT("RecruitBlue"),TEXT("OneGoldBar"),TEXT("TwoGoldBars"),TEXT("ThreeGoldBars"),TEXT("VeteranOrange"),TEXT("VeteranHUD")};
-    if(Shot==6){if(Now-Last>1)FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);return;}
+    if(Shot>=8) {
+        static int32 Phase=0;
+        if(Shot==10) {
+            if(Now-Last>1)FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
+            return;
+        }
+        const double Delays[]={.6,.6,.27,.95};
+        if(Now-Last<Delays[Phase])return;
+        if(Phase==0) {
+            FApp::SetUseFixedTimeStep(false);
+            Reset();Gold=100000;DesignPhoto=true;Paused=true;
+            Build(3,0);Build(4,6);
+            Pads[3].Experience=KillsPerBar-1;
+            Pads[4].Experience=VeteranKills;
+            CreateTower(4);
+            for(int32 I:{3,4})Pads[I].Head->SetWorldRotation(FRotator(0,18,0));
+            const FVector Target=(Pads[3].Position+Pads[4].Position)*.5+FVector(0,0,100);
+            const FVector Offset=FVector(1100,-2000,1950).GetSafeNormal()*(Shot==8?3600.f:9200.f);
+            Camera->SetWorldLocationAndRotation(Target+Offset,(-Offset).Rotation());
+            NoticeTime=0;
+        } else {
+            if(Phase==1){SpawnHorde(1);Damage(0,10000,0,Pads[3].TowerId);}
+            // PNG encoding can take longer than the interval between samples at 4K.
+            if(Phase==2)Pads[3].RankAnimationStart=GetWorld()->GetRealTimeSeconds()-.27;
+            const TCHAR* Suffixes[]={TEXT(""),TEXT("Rising"),TEXT("Done")};
+            const FString FrameName=FString::Printf(TEXT("RankBadges%s%s.png"),Shot==8?TEXT("Near"):TEXT("Far"),Suffixes[Phase-1]);
+            FScreenshotRequest::RequestScreenshot(Dir/FrameName,true,false);
+        }
+        if(++Phase==UE_ARRAY_COUNT(Delays)){Phase=0;++Shot;}
+        Last=Now;return;
+    }
+    if(Shot>=6) {
+        static int32 Frame=INDEX_NONE;
+        constexpr float FrameStep=.04f;
+        if(Frame==INDEX_NONE) {
+            FApp::SetUseFixedTimeStep(true);FApp::SetFixedDeltaTime(FrameStep);
+            Reset();Gold=100000;DesignPhoto=true;Build(4,6);
+            auto& Pad=Pads[4];Pad.Level=MaxTowerLevel;Pad.Experience=Shot==7?VeteranKills:0;CreateTower(4);
+            SpawnHorde(1);auto& Tank=Orcs[0];Tank.Kind=1;Tank.Health=100000;
+            const FVector Offset=FVector(850,450,0).GetSafeNormal()*(TowerRange(6,Pad.Level)-25);
+            Tank.Position=FVector2f(Pad.Position.X+Offset.X,Pad.Position.Y+Offset.Y);
+            const FVector Aim=(Pad.Position+EnemyLocation(Tank))*.5,Eye=Aim+FVector(1350,-1800,1675);
+            Camera->SetWorldLocationAndRotation(Eye,(Aim-Eye).Rotation());
+            NoticeTime=0;UpdateCrowd();UpdateWeaponFX(0);Frame=0;Last=Now;return;
+        }
+        if(Frame==0) {
+            if(Now-Last<.6)return;
+            UpdateTowers(.11f);
+            check(Effects.Num()==1&&Effects[0].Kind==13&&Effects[0].VeteranBeam==(Shot==7));
+        }
+        UpdateWeaponFX(Frame==0?0.f:FrameStep);
+        if(Frame==0) {
+            const auto& Effect=Effects[0];
+            const auto* Beam=NativeParticles[NativeParticleIds.Find(Effect.VisualId)].Get();
+            for(int32 I=0;I<Beam->Template->Emitters.Num();++I) {
+                auto* Material=Cast<UMaterialInstanceDynamic>(Beam->GetMaterial(I));
+                float ArchiveRepeat=0;
+                check(Material&&Material->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("TileX")),ArchiveRepeat));
+                const float WorldRepeat=ArchiveRepeat*float(FVector::Dist(Effect.A,Effect.B)/950.0);
+                check(ArchiveRepeat>0&&FMath::IsNearlyEqual(Material->K2_GetScalarParameterValue(TEXT("TileX")),WorldRepeat));
+                check(Material->K2_GetScalarParameterValue(TEXT("TileY"))==1.f);
+            }
+        }
+        const TCHAR* Color=Shot==6?TEXT("FarBlue"):TEXT("FarOrange");
+        FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("%s-%02d.png"),Color,Frame),true,false);
+        if(++Frame==27){++Shot;Frame=INDEX_NONE;Last=Now;}
+        return;
+    }
     if(Now-Last<1.2)return;
     if(Captured){Captured=false;++Shot;if(Shot==6){Last=Now;return;}}
     else if(Last>0){FScreenshotRequest::RequestScreenshot(Dir/(FString(Names[Shot])+TEXT(".png")),true,false);Captured=true;Last=Now;return;}
-    Reset();Gold=100000;DesignPhoto=Shot!=5;Build(4,6);Pads[4].Experience=FMath::Min(Shot*5,20);SpawnHorde(1);
+    Reset();Gold=100000;DesignPhoto=Shot!=5;Build(4,6);Pads[4].Experience=FMath::Min(Shot*5,20);CreateTower(4);SpawnHorde(1);
     const FVector P=Pads[4].Position,Target=P+FVector(430,220,80),Eye=Target+FVector(950,-1300,1150);
     Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
     Orcs[0].Position=FVector2f(P.X+850,P.Y+450);Orcs[0].Health=10000;UpdateCrowd();UpdateTowers(.11f);UpdateWeaponFX(0);

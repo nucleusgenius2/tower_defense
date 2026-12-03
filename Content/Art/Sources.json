@@ -2,14 +2,17 @@
   "map_reference": "F:\\game3\\maps\\dual_gap_v2.sd7",
   "textures": [
     {
-      "file": "Content/Art/Units/InfantryRun.png",
-      "source": "Original OpenAI ImageGen artwork",
+      "file": "Content/Art/Units/InfantryRunDirections.png",
+      "source": "Original OpenAI ImageGen artwork with matching views made using the built-in ImageGen tool",
       "size": [
         384,
-        64
+        512
       ],
-      "frames": 6,
-      "sha256": "ca51665eb3b8ea27a06f8a9f01962bafb39daa4310989db6ad2d9432ec4362ed"
+      "cell_size": [64, 64],
+      "rows": ["rear", "rear right", "right", "front right", "front", "front left", "left", "rear left"],
+      "frames_per_row": [6, 4, 4, 4, 4, 4, 4, 4],
+      "original_rear_strip_sha256": "ca51665eb3b8ea27a06f8a9f01962bafb39daa4310989db6ad2d9432ec4362ed",
+      "sha256": "f7a89fac8626727eabb16bde3ba6feca60d873554ad084744126b1cd7aec10d3"
     },
     {
       "file": "Content/Art/Units/InfantryDown.png",
@@ -109,6 +112,7 @@
   "infantry_generation": {
     "tool": "Built-in ImageGen",
     "prompt": "Use case: game-asset. Create a production 2D sprite sheet for an original tower-defense game's enemy near-future infantry. True RGBA transparent background for the entire sheet. Very high camera angle, orthographic top-down viewed from behind (80 degrees above ground), front of the soldier is the top of the image. At this angle the helmet top, wide plated shoulders, backpack, and both boots in different steps are clear. The design should remain instantly recognizable when reduced to only 16–22 screen pixels. Human adult in sand-gray ceramic armor over charcoal textile, darker chunky boots, small rust-orange shoulder markings, compact dark sci-fi carbine held low and close to upper body. Strong separation in values between helmet/shoulders, limbs, and held prop. Low-noise painted/rendered 3D shading with crisp detailed contours and a light from upper left. Ground shadow excluded. Realistic proportions, no chibi, no exaggerated pauldrons, no faces, no green camouflage, no muzzle flashes. Use an exact equal 4-column by 2-row grid on a landscape 2:1 canvas, each sprite separately centered and fully contained within its cell with huge transparent gutters, equal fixed size. No visible grid, baseline marks, explanations, numbers, labels, text, logos, UI, floor or scenery. The first 6 cells in normal reading order depict the EXACT SAME running soldier facing straight up, identical palette, torso rotation, proportions, and scale, only limb motion changing between successive frames at equal intervals of a full run cycle: left foot forward, left foot planted/right foot lifting, left foot pushing off/right knee passing, right foot forward, right foot planted/left foot lifting, right foot pushing off/left knee passing. The seventh cell shows the same soldier defeated lying flat on the ground, seen from above, muted color, readable helmet and limbs, gently angled pose, no gore. Leave the eighth cell entirely transparent. Visually prioritize clarity at gameplay size, especially bright helmet and shoulder plates against grassy background. This is a clean original individual sprite atlas with repeatable poses.",
-    "atlas_preparation": "Aligned six 64x64 frames and preserved the original alpha edges. Three poses are mirrored below the waist for the opposite stride."
+    "directional_prompt": "Asset for original PC tower-defense game Verdant Siege. Build a transparent RGBA sprite atlas with EXACTLY FOUR COLUMNS and FOUR ROWS, 16 individual sprites, square canvas, all 16 cells used. The attached production strip is the CHARACTER AND RENDERING REFERENCE: the same mature human infantry soldier as that strip, same helmet silhouette and bright sand-gray helmet, broad rounded sand-gray ceramic pauldrons with very small rusty orange patches, thick charcoal undersuit and boots, compact dark sci-fi carbine held close, backpack. The reference sprites face UP away from the viewer; we already have that rear view. Render four NEW azimuths of the EXACT SAME character at all times. Isometric game camera at 55 degrees above horizontal, orthographic, slightly stylized realistically hand-painted 3D surfaces like the reference, soft light from upper left. One heading for each whole row. TOP ROW: the chest/front visor faces down toward the bottom edge of the sprite sheet, visible chest and visor, running toward us. SECOND ROW: the soldier runs diagonally down and RIGHT; clear front-right three-quarter view. THIRD ROW: the soldier runs horizontally to the RIGHT, clear side profile of helmet, chest aiming right and feet progressing right. BOTTOM ROW: the soldier runs diagonally up and RIGHT away from us, clear rear-right three-quarter view with backpack visible. Across the four columns of every row use four successive steps of a run cycle for the row's heading: left boot forward, passing position with left foot planted, right boot forward, passing position with right foot planted. Same size and exact same torso rotation within each row. At no point should the figure lean sideways or be rotated in the image plane. Each sprite wholly inside its own equal-size cell with ample transparent padding, centered in each cell. Clearly readable silhouette when reduced to 48px height. No drop shadows, no floors, no nontransparent backgrounds, no margins between cells except natural transparent padding, no grid lines, no captions or numbers. This must be a practical small game asset, with 4 equally spaced columns by 4 equally spaced rows. Keep original brown-gray muted armor palette and dimensions, no red armor, no new clothing, no alternative troop designs.",
+    "atlas_preparation": "The original six aligned rear-view frames occupy the first row. The four added views use four frames each, aligned to the original sprite scale. The three left-facing rows mirror their right-facing counterparts."
   }
 }

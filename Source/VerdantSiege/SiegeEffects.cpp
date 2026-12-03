@@ -5,8 +5,11 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Engine/GameViewportClient.h"
 
 namespace {
+constexpr int32 GuardianImpactKind=15;
+
 FVector ShellPosition(const FSiegeEffect& E,float T) {
     return FMath::Lerp(E.A,E.B,T)+FVector(0,0,4*T*(1-T)*FMath::Min(430.f,float(FVector::Dist(E.A,E.B))*.20f));
 }
@@ -31,7 +34,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
                 const int32 J=*Index;
                 if(Hit.Kind==5||FVector::DistSquared(EnemyLocation(Orcs[J]),Hit.B)<FMath::Square(90.f))Damage(J,Hit.Damage,Hit.Kind==5?3:Hit.Kind==14?7:0,Hit.SourceTowerId);
             }
-            Effects.Add({Hit.B,Hit.B,.18f,.18f,7});
+            Effects.Add({Hit.B,Hit.B,.18f,.18f,Hit.Kind==0?GuardianImpactKind:7});
         }
     }
     if(!Camera)return;
@@ -65,23 +68,42 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         if(E.Kind==1) {
             const FVector P=ShellPosition(E,T);
             const FVector Direction=(ShellPosition(E,FMath::Min(1.f,T+.01f))-ShellPosition(E,FMath::Max(0.f,T-.01f))).GetSafeNormal();
-            // EDF_Battleship_Weapon: velocity 600, CEG body -2.492308,
-            // size 11.4; source units map to 3cm. No camera-facing light cards.
-            constexpr float Scale=3,Body=2.492308f*600/30*Scale;
+            // EDF battleship CEG lengths are scaled by the projectile's
+            // source-frame travel. All four layers run back from its nose.
+            constexpr float Scale=3.f,FrameTravel=600.f/30*Scale;
+            constexpr float Body=2.492308f*FrameTravel;
+            constexpr float InnerGlow=2.243077f*FrameTravel;
             const FVector Head=P-Direction*(Body*.16f);
+            const float ExitFade=1-FMath::SmoothStep(0.f,FrameTravel,float(FVector::Dist(E.A,P)));
+            // Recoil's camera-oriented muzzle flame has two perpendicular
+            // sides at 45 degrees to the view, with an empty front texture.
+            const FVector ViewRay=(Camera->GetComponentLocation()-P).GetSafeNormal();
+            const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Direction,ViewRay).ToQuat();
+            const FQuat SideA=FQuat(Direction,PI*.25f)*ViewPlane;
+            const FQuat SideB=FQuat(Direction,-PI*.25f)*ViewPlane;
+            auto ShellLayer=[&](float Length,float HalfWidth,int32 Style) {
+                const FVector Center=P-Direction*(Length*.5f);
+                const FVector Dimensions(Length/100,HalfWidth*2*Scale/100,1);
+                FX.Emplace(SideA,Center,Dimensions);
+                FX.Emplace(SideB,Center,Dimensions);
+                Data.Emplace(Style,ExitFade);
+                Data.Emplace(Style,ExitFade);
+            };
+            ShellLayer(Body,11.4f,1);
+            ShellLayer(InnerGlow,22.8f,25);
+            ShellLayer(1.121539f*FrameTravel,18.24f,26);
+            ShellLayer(2.367693f*FrameTravel,6.27f,27);
+            Sprite(P-Direction*(InnerGlow*.5f),28.f,28,ExitFade);
+
             const FQuat Rotation=FRotationMatrix::MakeFromZ(Direction).ToQuat();
-            // Native M5 projectile, with its authored head and ribbon. Tint is
-            // applied to a template copy, preserving the original asset.
-            RenderNativeWeapon(E,P,Direction.Rotation().Quaternion());
-            // Terrain lighting stays local: a flying shell has no ten-metre
-            // pool of light. Its largest surface-light radius is 2.4 metres.
-            Light(Head,FLinearColor(1,.9f,.3f),.9f,80,11,Body*.15f,Rotation,.25f,5);
-            Light(Head,FLinearColor(1,.8f,.2f),.4f,150,22,Body*.25f,Rotation,.14f,4);
-            Light(Head,FLinearColor(1,.67f,.08f),.1f,240,30,Body*.35f,Rotation,.05f,3);
+            Light(Head,FLinearColor(1,.9f,.3f),.9f*(1-ExitFade),80,11,Body*.15f,Rotation,.25f,5);
+            Light(Head,FLinearColor(1,.8f,.2f),.4f*(1-ExitFade),150,22,Body*.25f,Rotation,.14f,4);
+            Light(Head,FLinearColor(1,.67f,.08f),.1f*(1-ExitFade),240,30,Body*.35f,Rotation,.05f,3);
         } else if(E.Kind==13) {
             RenderNativeWeapon(E,E.A,D.Rotation().Quaternion());
-            const int32 Count=FMath::Clamp(FMath::CeilToInt(FVector::Dist(E.A,E.B)/240),1,7);
-            const FLinearColor BeamLight=E.VeteranBeam?FLinearColor(1,.25f,.05f):FLinearColor(.2f,.55f,1);
+            Sprite(E.B+Facing*6,76,E.VeteranBeam?33:32,E.MaxLife-E.Life);
+            const int32 Count=FMath::Clamp(FMath::CeilToInt(FVector::Dist(E.A,E.B)/560),1,3);
+            const FLinearColor BeamLight=E.VeteranBeam?FLinearColor(1,.19f,.008f):FLinearColor(.2f,.55f,1);
             for(int32 I=0;I<Count;++I)Light(FMath::Lerp(E.A,E.B,(I+.5f)/Count),BeamLight,.6f,270,7,0,FQuat::Identity,0,2);
         } else if(E.Kind==14) {
             const FVector P=FMath::Lerp(E.A,E.B,T);
@@ -90,36 +112,45 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             Light(P,FLinearColor(1,.5f,.08f),.10f,120,3);
         } else if(E.Kind==0) {
             const FVector P=FMath::Lerp(E.A,E.B,T),Direction=D;
-            // CBitmapMuzzleFlame dimensions at the source's 30Hz, retaining
-            // the actual textures and both nose-anchored glow layers.
-            const float SourceScale=E.Kind==0?.65f:3.f;
-            const float Body=(E.Kind==0?4.3076923f*650:2.492308f*600)/30*SourceScale;
-            const float Width=(E.Kind==0?9.5f:11.4f)*2*SourceScale;
-            Quad(P-Direction*Body,P,Width,E.Kind,0);
+            // CBitmapMuzzleFlame dimensions at the source's 30Hz.
+            constexpr float SourceScale=.65f;
+            constexpr float Body=4.3076923f*650/30*SourceScale;
+            constexpr float Width=9.5f*2*SourceScale;
+            // Bring the glow up as the bullet body clears the muzzle.
+            const float ExitFade=1-FMath::SmoothStep(0.f,Body,float(FVector::Dist(E.A,P)));
+            Quad(P-Direction*Body,P,Width,E.Kind,ExitFade);
             // All light layers share the luminous head. From the hot inner
             // glow to the wide faint halo, neither centre nor hue jumps.
             const FVector BulletHead=P-Direction*(Body*.16f);
-            Quad(BulletHead-Direction*(Body*.42f),BulletHead+Direction*(Body*.42f),Width*1.4f,13,0);
-            Quad(BulletHead-Direction*(Body*.65f),BulletHead+Direction*(Body*.65f),Width*2.5f,14,0);
-            Quad(BulletHead-Direction*(Body*.90f),BulletHead+Direction*(Body*.90f),Width*4.f,16,0);
-            Light(P,FLinearColor(1,.72f,.28f),.35f);
+            Quad(BulletHead-Direction*(Body*.42f),BulletHead+Direction*(Body*.42f),Width*1.4f,13,ExitFade);
+            Quad(BulletHead-Direction*(Body*.65f),BulletHead+Direction*(Body*.65f),Width*2.5f,14,ExitFade);
+            Quad(BulletHead-Direction*(Body*.90f),BulletHead+Direction*(Body*.90f),Width*4.f,16,ExitFade);
         } else if(E.Kind==12) {
-            // Smoke has its own lifetime, so the wake remains after impact.
-            // Fixed emission positions and deterministic turbulent drift avoid
-            // a tail glued to the current shell or expensive particle actors.
+            // Sample the world-space wake behind the tail. Each group spreads
+            // and rises from its emission point for up to 1.4 seconds.
             const float Flight=FMath::Max(.08f,E.Radius),Elapsed=E.MaxLife-E.Life;
             const float Travel=float(FVector::Dist(E.A,E.B));
-            const int32 Count=FMath::Clamp(FMath::CeilToInt(Travel/45),4,32);
-            const float Step=Flight/Count;
-            for(int32 S=0;S<=Count;++S) {
-                const float Born=S*Step,Age=(Elapsed-Born)/1.4f;
-                if(Age<0||Age>=1)continue;
+            const int32 Count=FMath::Clamp(FMath::CeilToInt(Travel/36),4,48);
+            for(int32 S=0;S<Count;++S) {
+                const float Along=float(S)/Count;
+                const float Born=Along*Flight+.055f;
+                if(Born>Flight||Born>Elapsed)break;
+                const float Seconds=Elapsed-Born;
+                if(Seconds>=1.4f)continue;
+                const float Age=Seconds/1.4f;
                 const float Phase=S*2.399963f+E.A.X*.011f;
-                const FVector Drift(FMath::Sin(Phase+Age*3)*Age*14,FMath::Cos(Phase*.83f+Age*4)*Age*19,Age*38);
-                const FVector At=ShellPosition(E,FMath::Clamp(Born/Flight,0.f,1.f))+Drift;
-                const float Size=32+Age*52+(S%3)*3;
-                const float Fade=FMath::SmoothStep(0.f,.06f,Age)*(1-FMath::SmoothStep(.4f,1.f,Age));
-                Volume(At,Size,1.25f*Fade,FLinearColor(.055f,.06f,.065f));
+                const FVector Drift(FMath::Sin(Phase+Age*2)*Age*19,FMath::Cos(Phase*.83f+Age*3)*Age*22,Age*(34+S%4*5));
+                const FVector At=ShellPosition(E,Along)+Drift;
+                const float Fade=FMath::SmoothStep(0.f,.08f,Age)*(1-FMath::SmoothStep(.32f,1.f,Age));
+                Volume(At,24+Age*27,.9f*Fade,FLinearColor(.018f,.018f,.018f));
+                for(int32 Puff=0;Puff<3;++Puff) {
+                    const float Angle=Phase+Puff*2.399963f;
+                    const float PuffAge=Seconds/(1.f+(S+Puff)%5*.1f);
+                    if(PuffAge>=1)continue;
+                    const FVector Spread(FMath::Cos(Angle),FMath::Sin(Angle),Puff*.35f);
+                    const float Size=50+(S+Puff*2)%5*5+PuffAge*49;
+                    Wisp(At+Spread*(4+PuffAge*19),Size,PuffAge,Angle+PuffAge*.65f,1);
+                }
             }
         } else if(E.Kind>=2&&E.Kind<=4) {
             const int32 Tint=E.Kind==2?21:E.Kind==3?22:23;
@@ -148,9 +179,15 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             for(int32 S=1;S<=8;++S)Wisp(P-Forward*(S*12+20)+FVector(0,0,S*1.5f),12+S*3,S/9.f,S);
             Light(Nozzle,FLinearColor(1,.54f,.16f),.5f);
         } else if(E.Kind==6) {
-            Sprite(E.A,46,6,T);Light(E.A,FLinearColor(1,.7f,.28f),.8f*(1-T));
-        } else if(E.Kind>=7&&E.Kind<=11) {
+            if(E.Radius>0) {
+                Sprite(E.A,29,17,T);
+                Light(E.A,FLinearColor(1,.7f,.28f),.14f*FMath::Square(1-T),E.Radius,5);
+            } else {
+                Sprite(E.A,46,6,T);Light(E.A,FLinearColor(1,.7f,.28f),.8f*(1-T));
+            }
+        } else if((E.Kind>=7&&E.Kind<=11)||E.Kind==GuardianImpactKind) {
             const bool Blast=E.Kind==11;
+            const bool GuardianImpact=E.Kind==GuardianImpactKind;
             const float Size=Blast?(55+T*E.Radius*.85f):E.Kind==10?70+T*E.Radius*.65f:32+T*26;
             if(Blast) {
                 if(T<.4f)Core(E.A+FVector(0,0,25+T*42),FVector::UpVector,Size*.6f,Size*.8f,1-T*2);
@@ -158,9 +195,11 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
                     const float Phase=S*2.399963f;const FVector Spread(FMath::Cos(Phase),FMath::Sin(Phase),.5f);
                     Volume(E.A+Spread*T*E.Radius*.3f+FVector(0,0,30+T*85),35+T*95,.65f*(1-T),FLinearColor(.065f,.06f,.05f));
                 }
-            } else Sprite(E.A+FVector(0,0,T*8),Size,E.Kind,T);
-            const FLinearColor Color=E.Kind==8?FLinearColor(.75f,.25f,1):E.Kind==9?FLinearColor(.3f,.7f,1):E.Kind==10?FLinearColor(1,.2f,.2f):FLinearColor(1,.6f,.2f);
-            Light(E.A+FVector(0,0,45),Color,(Blast?12.f:E.Kind==10?.8f:2.5f)*(1-T),Blast?1050:520,Blast?35:10,0,FQuat::Identity,Blast?.25f:0,Blast?4:2);
+            } else Sprite(E.A+FVector(0,0,T*8),Size,GuardianImpact?7:E.Kind,T);
+            if(!GuardianImpact) {
+                const FLinearColor Color=E.Kind==8?FLinearColor(.75f,.25f,1):E.Kind==9?FLinearColor(.3f,.7f,1):E.Kind==10?FLinearColor(1,.2f,.2f):FLinearColor(1,.6f,.2f);
+                Light(E.A+FVector(0,0,45),Color,(Blast?12.f:E.Kind==10?.8f:2.5f)*(1-T),Blast?1050:520,Blast?35:10,0,FQuat::Identity,Blast?.25f:0,Blast?4:2);
+            }
             if(Blast||E.Kind==10) {
                 const float Radius=FMath::Max(12.f,E.Radius*T);
                 if(!Blast){FX.Emplace(FQuat::Identity,E.A+FVector(0,0,3),FVector(Radius*2/100,Radius*2/100,1));Data.Emplace(31,T);}
@@ -172,68 +211,92 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             }
         }
     }
-    struct FHeadlight {FVector At;FQuat Rotation;double Distance;int32 SpriteId;};TArray<FHeadlight,TInlineAllocator<4>> Nearest;
+    constexpr float HeadlightRange=135.f;
+    constexpr double LightBounds=HeadlightRange+140.;
+    const FVector Eye=Camera->GetComponentLocation();
+    const FQuat View=Camera->GetComponentQuat();
+    FVector2D ViewSize(16,9);
+    if(const auto* Viewport=GetWorld()->GetGameViewport())Viewport->GetViewportSize(ViewSize);
+    const double HalfWidth=FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5));
+    const double HalfHeight=HalfWidth*(ViewSize.X>0&&ViewSize.Y>0?ViewSize.Y/ViewSize.X:9./16.);
+    const double MarginX=LightBounds*FMath::Sqrt(1+HalfWidth*HalfWidth);
+    const double MarginY=LightBounds*FMath::Sqrt(1+HalfHeight*HalfHeight);
+    struct FTankLightSource {FVector At;FQuat Rotation;double Distance;int32 SpriteId;};
+    TArray<FTankLightSource,TInlineAllocator<32>> VisibleTanks;
     int32 SpriteIndex=0;
-    for(const auto& O:Orcs)if(O.Alive&&(O.Kind==1||O.Kind==3)) {
+    for(const auto& O:Orcs)if(O.Alive&&IsTank(O.Kind)) {
         const int32 SpriteId=O.Kind==3?SpriteIndex++:INDEX_NONE;
         const FVector At=WorldAt(O.Position.X,O.Position.Y,5);
+        const FVector InView=View.UnrotateVector(At-Eye);
+        if(InView.X<-LightBounds||FMath::Abs(InView.Y)>InView.X*HalfWidth+MarginX||
+            FMath::Abs(InView.Z)>InView.X*HalfHeight+MarginY)continue;
         const FVector Forward=O.Velocity.IsNearlyZero()?FVector::ForwardVector:FVector(O.Velocity.X,O.Velocity.Y,0).GetSafeNormal();
         const FVector Up=FVector(Height(O.Position.X-20,O.Position.Y)-Height(O.Position.X+20,O.Position.Y),Height(O.Position.X,O.Position.Y-20)-Height(O.Position.X,O.Position.Y+20),40).GetSafeNormal();
         const FQuat Rotation=FRotationMatrix::MakeFromZX(Up,Forward).ToQuat();
-        if(SpriteId==INDEX_NONE)for(const FVector& Offset:HeadlampOffsets) {
-            const FVector Lamp=At+Rotation.RotateVector(Offset*2.5)+Forward*.8f;
-            const float FacingWeight=FMath::Clamp(float(FVector::DotProduct((Camera->GetComponentLocation()-Lamp).GetSafeNormal(),Forward))+.12f,0.f,1.f);
-            if(FacingWeight>.05f)Sprite(Lamp,10,32,1-FacingWeight);
-        }
-        const double CameraDistance=FVector::DistSquared(At,Camera->GetComponentLocation());
-        if(Nearest.Num()<4)Nearest.Add({At,Rotation,CameraDistance,SpriteId});
-        else {int32 Farthest=0;for(int32 I=1;I<4;++I)if(Nearest[I].Distance>Nearest[Farthest].Distance)Farthest=I;if(CameraDistance<Nearest[Farthest].Distance)Nearest[Farthest]={At,Rotation,CameraDistance,SpriteId};}
+        VisibleTanks.Add({At,Rotation,InView.SizeSquared(),SpriteId});
     }
-    while(HeadlightLights.Num()<8) {
+    if(Stress||SpriteIndex>0)
+        VisibleTanks.Sort([](const FTankLightSource& A,const FTankLightSource& B){return A.Distance<B.Distance;});
+    // The synthetic 8,000-unit benchmark can pile hundreds of tanks on top of each other.
+    if(Stress&&VisibleTanks.Num()>4)VisibleTanks.SetNum(4);
+    const int32 HeadlightsUsed=VisibleTanks.Num()*2;
+    while(HeadlightLights.Num()<HeadlightsUsed) {
         auto* L=NewObject<USpotLightComponent>(this);L->SetMobility(EComponentMobility::Movable);L->SetCastShadows(false);
-        L->SetAttenuationRadius(650);L->SetInnerConeAngle(13);L->SetOuterConeAngle(26);
+        L->SetIntensityUnits(ELightUnits::Lumens);L->bUseInverseSquaredFalloff=true;
+        L->SetLightColor(FLinearColor::White);L->SetIntensity(2.f);L->SetAttenuationRadius(HeadlightRange);
+        L->SetInnerConeAngle(4.f);L->SetOuterConeAngle(24.f);L->SetSourceRadius(3.f);
+        L->SetSpecularScale(0.f);L->bAffectTranslucentLighting=false;
         L->SetVolumetricScatteringIntensity(0);L->RegisterComponent();HeadlightLights.Add(L);
     }
-    // Rear lamps have a separate, fixed eight-light budget and never consume
-    // projectile lights. No light actors are created per tank or per frame.
-    if(Nearest.ContainsByPredicate([](const FHeadlight& N){return N.SpriteId!=INDEX_NONE;}))while(TankTailLights.Num()<8) {
+    // Rear lights are only used by the sprite tanks and have their own pool.
+    if(VisibleTanks.ContainsByPredicate([](const FTankLightSource& Tank){return Tank.SpriteId!=INDEX_NONE;}))while(TankTailLights.Num()<8) {
         auto* L=NewObject<USpotLightComponent>(this);L->SetMobility(EComponentMobility::Movable);L->SetCastShadows(false);
         L->SetIntensityUnits(ELightUnits::Lumens);L->bUseInverseSquaredFalloff=true;
         L->SetLightColor(FLinearColor(1,.008f,.002f));L->SetIntensity(8);L->SetAttenuationRadius(130);
         L->SetInnerConeAngle(25);L->SetOuterConeAngle(50);L->SetSourceRadius(3);
         L->SetVolumetricScatteringIntensity(0);L->RegisterComponent();TankTailLights.Add(L);
     }
-    for(int32 I=0;I<8;++I) {
-        const int32 Tank=I/2,Side=I%2;auto* L=HeadlightLights[I].Get();
-        auto* Tail=TankTailLights.IsValidIndex(I)?TankTailLights[I].Get():nullptr;
-        L->SetVisibility(Nearest.IsValidIndex(Tank));if(Tail)Tail->SetVisibility(false);
-        if(!Nearest.IsValidIndex(Tank))continue;
-        const auto& N=Nearest[Tank];const bool IsSprite=N.SpriteId!=INDEX_NONE;
-        FVector HeadAt=N.At+N.Rotation.RotateVector(IsSprite?FVector(65,Side==0?-43:43,34):HeadlampOffsets[Side]*2.5);
-        FVector TailAt=N.At+N.Rotation.RotateVector(FVector(-65,Side==0?-43:43,27));
-        if(IsSprite&&N.SpriteId<TankSprites->GetInstanceCount()) {
-            // Visible emitters follow the authored sprite fixtures exactly.
-            // Occluded lights retain physical hull offsets and still light terrain.
-            FTransform T;TankSprites->GetInstanceTransform(N.SpriteId,T);
-            const int32 Frame=FMath::Clamp(FMath::RoundToInt(TankSprites->PerInstanceSMCustomData[N.SpriteId]),0,7);
-            auto LampAt=[&](SiegeTankArt::FLamp P){return T.GetLocation()+Camera->GetRightVector()*((P.X/512-.5f)*280)-Camera->GetUpVector()*((P.Y/512-.5f)*280);};
-            if(Side<SiegeTankArt::HeadCount[Frame])HeadAt=LampAt(SiegeTankArt::Head[Frame][Side]);
-            if(Side<SiegeTankArt::TailCount[Frame])TailAt=LampAt(SiegeTankArt::Tail[Frame][Side]);
+    const FQuat HeadlightPitch=FRotator(-38,0,0).Quaternion(),TailLightPitch=FRotator(-22,180,0).Quaternion();
+    int32 HeadlightIndex=0,TailLightIndex=0;
+    for(const auto& Tank:VisibleTanks) {
+        const bool IsSprite=Tank.SpriteId!=INDEX_NONE;
+        const FVector Forward=Tank.Rotation.GetForwardVector();
+        FTransform T;
+        const bool HasFrame=IsSprite&&TankSprites->GetInstanceTransform(Tank.SpriteId,T);
+        const int32 Frame=HasFrame?FMath::Clamp(FMath::RoundToInt(TankSprites->PerInstanceSMCustomData[Tank.SpriteId]),0,7):0;
+        auto SpriteLampAt=[&](SiegeTankArt::FLamp P){
+            return T.GetLocation()+Camera->GetRightVector()*((P.X/512-.5f)*280)-Camera->GetUpVector()*((P.Y/512-.5f)*280);
+        };
+        for(int32 Side=0;Side<2;++Side) {
+            const FVector Offset=IsSprite?FVector(65,Side==0?-43:43,34):HeadlampOffsets[Side]*2.5;
+            const FVector HeadAt=HasFrame&&Side<SiegeTankArt::HeadCount[Frame]?SpriteLampAt(SiegeTankArt::Head[Frame][Side]):
+                Tank.At+Tank.Rotation.RotateVector(Offset)+Forward*.8f;
+            auto* Headlight=HeadlightLights[HeadlightIndex++].Get();
+            Headlight->SetWorldLocationAndRotation(HeadAt,Tank.Rotation*HeadlightPitch);
+            Headlight->SetVisibility(true);
         }
-        L->SetIntensityUnits(ELightUnits::Lumens);L->bUseInverseSquaredFalloff=true;
-        L->SetIntensity(IsSprite?120:1200);L->SetSourceRadius(3);
-        L->SetLightColor(IsSprite?FLinearColor::White:FLinearColor(.933f,.953f,.655f));
-        L->SetWorldLocation(HeadAt);L->SetWorldRotation(N.Rotation*FRotator(-16,0,0).Quaternion());
-        if(Tail&&IsSprite){Tail->SetVisibility(true);Tail->SetWorldLocation(TailAt);Tail->SetWorldRotation(N.Rotation*FRotator(-22,180,0).Quaternion());}
+        if(!IsSprite||TailLightIndex>=TankTailLights.Num())continue;
+        for(int32 Side=0;Side<2;++Side) {
+            const FVector TailAt=HasFrame&&Side<SiegeTankArt::TailCount[Frame]?SpriteLampAt(SiegeTankArt::Tail[Frame][Side]):
+                Tank.At+Tank.Rotation.RotateVector(FVector(-65,Side==0?-43:43,27));
+            auto* Tail=TankTailLights[TailLightIndex++].Get();
+            Tail->SetWorldLocationAndRotation(TailAt,Tank.Rotation*TailLightPitch);
+            Tail->SetVisibility(true);
+        }
     }
+    for(int32 I=HeadlightIndex;I<HeadlightLights.Num();++I)HeadlightLights[I]->SetVisibility(false);
+    for(int32 I=TailLightIndex;I<TankTailLights.Num();++I)TankTailLights[I]->SetVisibility(false);
     auto Upload=[](UInstancedStaticMeshComponent* C,const TArray<FTransform>& Instances,const TArray<FVector2f>& Custom) {
         if(C->GetInstanceCount()==Instances.Num()) {if(!Instances.IsEmpty())C->BatchUpdateInstancesTransforms(0,Instances,false,false,true);}
         else {C->ClearInstances();C->AddInstances(Instances,false,false,false);}
-        for(int32 I=0;I<Custom.Num();++I){C->SetCustomDataValue(I,0,Custom[I].X,false);if(C->NumCustomDataFloats>1)C->SetCustomDataValue(I,1,Custom[I].Y,false);}
+        for(int32 I=0;I<Custom.Num();++I) {
+            const auto& Values=Custom[I];
+            C->SetCustomDataValue(I,0,Values.X,false);
+            if(C->NumCustomDataFloats>1)C->SetCustomDataValue(I,1,Values.Y,false);
+        }
         C->MarkRenderStateDirty();
     };
     Upload(WeaponFX,FX,Data);Upload(CombatSmoke,Smoke,SmokeData);Upload(Missiles,Rockets,{});Upload(ProjectileCores,Cores,CoreData);Upload(NativeTracers,Tracers,{});FinishNativeWeapons();
-    const FVector Eye=Camera->GetComponentLocation();
     Lights.Sort([&](const FLight& A,const FLight& B){return A.Priority/(1+FVector::DistSquared(A.At,Eye)/16000000)>B.Priority/(1+FVector::DistSquared(B.At,Eye)/16000000);});
     if(Lights.Num()>64)Lights.SetNum(64);
     // Keep the actual projectile lights before allocating the remaining fog

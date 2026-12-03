@@ -252,7 +252,10 @@ void ASiegeGameMode::CreateTower(int32 Index) {
 
 void ASiegeGameMode::CreateTower(FSiegePad& Pad) {
     for(auto* P:Pad.Parts)if(P)P->DestroyComponent();Pad.Parts.Reset();Pad.Head=nullptr;
-    if(Pad.Kind<0)return;
+    if(Pad.Kind<0) {
+        Pad.RankAnimationStart=-1.0;
+        return;
+    }
     const FVector P=Pad.Position;
     auto Add=[&](FName Mesh,FVector Offset,FVector S,UMaterialInstanceDynamic* M,FRotator R=FRotator::ZeroRotator){auto* C=Piece(Mesh,P+Offset,S,M,R);Pad.Parts.Add(C);return C;};
     Add(TEXT("Cylinder"),FVector(0,0,37),FVector(1.02f,1.02f,.45f),StoneMaterial);
@@ -264,7 +267,7 @@ void ASiegeGameMode::CreateTower(FSiegePad& Pad) {
     auto Head=[&](FName Mesh,FVector Offset,FVector S,UMaterialInstanceDynamic* M,FRotator R=FRotator::ZeroRotator){
         auto* C=Add(Mesh,Offset,S,M,R);C->AttachToComponent(Pad.Head,FAttachmentTransformRules::KeepWorldTransform);return C;
     };
-    UMaterialInstanceDynamic* Glow=WeaponTints[Pad.Kind];
+    UMaterialInstanceDynamic* Glow=Pad.Kind==6&&IsVeteran(Pad)?VeteranElectricTint.Get():WeaponTints[Pad.Kind].Get();
     const float Armor=1+(Pad.Level-1)*.08f;
     if(Pad.Kind==0) {
         Head(TEXT("Cube"),FVector(0,0,118),FVector(.80f*Armor,.65f*Armor,.40f),BlueMaterial);

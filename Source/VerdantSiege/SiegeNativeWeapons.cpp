@@ -1,23 +1,12 @@
 #include "SiegeWorld.h"
+#include "Algo/Count.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/ParticleEmitter.h"
-#include "Particles/ParticleLODLevel.h"
-#include "Particles/ParticleModuleRequired.h"
-#include "Particles/Color/ParticleModuleColorOverLife.h"
-#include "Particles/Beam/ParticleModuleBeamSource.h"
-#include "Particles/Beam/ParticleModuleBeamTarget.h"
-#include "Particles/Beam/ParticleModuleBeamNoise.h"
-#include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
-#include "Distributions/DistributionVectorConstant.h"
-#include "Distributions/DistributionVectorConstantCurve.h"
-#include "Distributions/DistributionVectorUniform.h"
-#include "Distributions/DistributionFloatConstant.h"
-#include "Particles/Spawn/ParticleModuleSpawn.h"
-#include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 namespace {
@@ -27,14 +16,6 @@ float ParticleClock(bool Frozen,int32 Speed,const UWorld* World) {
     // on that same clock, so a slow frame cannot age/shrink/restart the beam
     // while the actual tower shot is still near the start of its lifetime.
     return Frozen?0.f:Speed*FMath::Min(Dt,.05f)/FMath::Max(Dt,.0001f);
-}
-FVector Gold(FVector V){const double Energy=FMath::Max3(V.X,V.Y,V.Z);return FVector(Energy,Energy*.80,Energy*.003);}
-void Yellow(FRawDistributionVector& Value) {
-    auto* D=Value.Distribution.Get();if(!D)return;
-    if(auto* Constant=Cast<UDistributionVectorConstant>(D)){Constant->bLockAxes=false;Constant->LockedAxes=EDVLF_None;Constant->Constant=Gold(Constant->Constant);}
-    else if(auto* Curve=Cast<UDistributionVectorConstantCurve>(D)){Curve->bLockAxes=false;Curve->LockedAxes=EDVLF_None;for(auto& P:Curve->ConstantCurve.Points){P.OutVal=Gold(P.OutVal);P.ArriveTangent=FVector(P.ArriveTangent.X,P.ArriveTangent.X*.8,P.ArriveTangent.X*.003);P.LeaveTangent=FVector(P.LeaveTangent.X,P.LeaveTangent.X*.8,P.LeaveTangent.X*.003);}}
-    else if(auto* Uniform=Cast<UDistributionVectorUniform>(D)){Uniform->bLockAxes=false;Uniform->LockedAxes=EDVLF_None;Uniform->Min=Gold(Uniform->Min);Uniform->Max=Gold(Uniform->Max);}
-    D->bIsDirty=true;Value.Initialize();
 }
 }
 
@@ -52,50 +33,33 @@ void ASiegeGameMode::LoadNativeWeapons() {
     TracerAxis=FVector::ZeroVector;TracerAxis[Along]=1;
     for(int32 I=0;I<3;++I)TracerScale[I]=(I==Along?65.f:8.f)/FMath::Max(.01,Size[I]);
     NativeTracers->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),TracerScale));
-    auto* Source=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Ribbon_proj/Proj_00_R_S_YLight.Proj_00_R_S_YLight"));
-    checkf(Source,TEXT("Missing original M5 artillery effect"));Resources.Add(Source);M5Artillery=DuplicateObject<UParticleSystem>(Source,this);
-    Source=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning.Proj_00_B_S_Lightning"));
-    checkf(Source,TEXT("Missing original M5 electric beam"));M5Lightning=Source;
-    // ThirdPersonCharacter_Fix.Default__... Beam_00: copy the complete preset,
-    // including the three supporting systems used by Proj_Beam_BP. These four
-    // assets are used directly, with their original modules and materials.
+    M5Lightning=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning.Proj_00_B_S_Lightning"));
+    checkf(M5Lightning,TEXT("Missing original M5 electric beam"));
     M5LightningMuzzle=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning.MF_00_B_S_Lightning"));
-    M5LightningImpact=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning.IMP_B_S_00_Lightning"));
-    M5LightningEnd=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End.IMP_B_S_00_End"));
-    check(M5LightningMuzzle&&M5LightningImpact&&M5LightningEnd);
-    // Beam_01 is the pack's complete orange preset, used without overrides.
     M5VeteranLightning=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning1.Proj_00_B_S_Lightning1"));
     M5VeteranMuzzle=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1.MF_00_B_S_Lightning1"));
-    M5VeteranImpact=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning1.IMP_B_S_00_Lightning1"));
-    M5VeteranEnd=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End1.IMP_B_S_00_End1"));
-    check(M5VeteranLightning&&M5VeteranMuzzle&&M5VeteranImpact&&M5VeteranEnd);
-    for(auto Emitter:M5Artillery->Emitters)for(auto LOD:Emitter->LODLevels)for(auto Module:LOD->Modules)
-        if(auto* Color=Cast<UParticleModuleColorOverLife>(Module))Yellow(Color->ColorOverLife);
+    check(M5LightningMuzzle&&M5VeteranLightning&&M5VeteranMuzzle);
     // Compile the actual particle material permutations before gameplay.
     FSiegeEffect Warm;Warm.A=FVector(100000,100000,0);Warm.B=Warm.A+FVector(100,0,0);
-    Warm.Kind=1;Warm.VisualId=0;RenderNativeWeapon(Warm,Warm.A,FQuat::Identity);
-    Warm.Kind=13;Warm.VisualId=0;RenderNativeWeapon(Warm,Warm.A,FQuat::Identity);
+    Warm.Kind=13;RenderNativeWeapon(Warm,Warm.A,FQuat::Identity);
     Warm.VeteranBeam=true;Warm.VisualId=0;RenderNativeWeapon(Warm,Warm.A,FQuat::Identity);
-    UE_LOG(LogTemp,Display,TEXT("Native weapons: M5 yellow projectile (%d emitters), M5 lightning (%d emitters), instanced tracer mesh size %s."),M5Artillery->Emitters.Num(),M5Lightning->Emitters.Num(),*Size.ToString());
+    UE_LOG(LogTemp,Display,TEXT("Native weapons: M5 lightning (%d emitters), instanced tracer mesh size %s."),M5Lightning->Emitters.Num(),*Size.ToString());
 }
 
-void ASiegeGameMode::RenderNativeWeapon(FSiegeEffect& E,FVector At,FQuat Rotation,int32 Layer) {
+void ASiegeGameMode::RenderNativeWeapon(FSiegeEffect& E,FVector At,FQuat Rotation,bool Muzzle) {
     if(E.VisualId==0)E.VisualId=++NativeVisualSerial;
-    const int32 Binding=Layer==0?E.VisualId:-(E.VisualId*4+Layer);
-    UParticleSystem* Template=E.Kind==1?M5Artillery.Get():E.VeteranBeam?
-        (Layer==0?M5VeteranLightning.Get():Layer==1?M5VeteranMuzzle.Get():Layer==2?M5VeteranImpact.Get():M5VeteranEnd.Get()):
-        (Layer==0?M5Lightning.Get():Layer==1?M5LightningMuzzle.Get():Layer==2?M5LightningImpact.Get():M5LightningEnd.Get());
+    const int32 Binding=Muzzle?-E.VisualId:E.VisualId;
+    UParticleSystem* Template=E.VeteranBeam?
+        (Muzzle?M5VeteranMuzzle.Get():M5VeteranLightning.Get()):
+        (Muzzle?M5LightningMuzzle.Get():M5Lightning.Get());
     int32 Index=NativeParticleIds.Find(Binding);bool Fresh=Index==INDEX_NONE;
     if(Fresh) {
-        if(Layer>0&&NativeParticleIds.FilterByPredicate([](int32 Id){return Id<0;}).Num()>=12)return;
+        if(Muzzle&&Algo::CountIf(NativeParticleIds,[](int32 Id){return Id<0;})>=12)return;
         Index=NativeParticleIds.Find(0);
-        // A ribbon and a beam have different native emitter-instance layouts.
-        // Keep components with their template family instead of retaining a
-        // recycled ribbon's instance/cache when it becomes a beam.
+        // Prefer reusing an existing component with the same emitter layout.
         for(int32 I=0;I<NativeParticleIds.Num();++I)if(NativeParticleIds[I]==0&&NativeParticles[I]->Template==Template){Index=I;break;}
-        // Keep a visible main beam ahead of optional muzzle/impact decorations
-        // if the shared 48-component budget is full.
-        if(Index==INDEX_NONE&&Layer==0&&NativeParticles.Num()>=48)for(int32 I=0;I<NativeParticleIds.Num();++I)if(NativeParticleIds[I]<0){Index=I;break;}
+        // Keep a visible main beam ahead of muzzle flashes at the pool limit.
+        if(Index==INDEX_NONE&&!Muzzle&&NativeParticles.Num()>=48)for(int32 I=0;I<NativeParticleIds.Num();++I)if(NativeParticleIds[I]<0){Index=I;break;}
         if(Index!=INDEX_NONE&&NativeParticles[Index]->Template!=Template) {
             NativeParticles[Index]->DestroyComponent();NativeParticles[Index]=nullptr;
         }
@@ -112,16 +76,39 @@ void ASiegeGameMode::RenderNativeWeapon(FSiegeEffect& E,FVector At,FQuat Rotatio
         NativeParticleIds[Index]=Binding;
     }
     auto* C=NativeParticles[Index].Get();NativeParticlesUsed.Add(Index);
-    C->SetWorldLocationAndRotation(At,Rotation);C->SetWorldScale3D(FVector(E.Kind==1?1.2f:1));
+    C->SetWorldLocationAndRotation(At,Rotation);
     C->CustomTimeDilation=ParticleClock(Paused||MenuOpen||Finished,Speed,GetWorld());C->SetVisibility(true);
-    if(Fresh){C->ResetParticles(true);C->SetTemplate(Template);C->ActivateSystem(true);}
-    if(E.Kind==13&&Layer==0)for(int32 I=0;I<Template->Emitters.Num();++I){C->SetBeamSourcePoint(I,E.A,0);C->SetBeamTargetPoint(I,E.B,0);C->SetBeamEndPoint(I,E.B);}
-    if(Fresh){const float Clock=C->CustomTimeDilation;C->CustomTimeDilation=1;AdvanceNativeWeapon(*C,.001f);C->CustomTimeDilation=Clock;}
-    if(E.Kind==13&&Layer==0) {
-        RenderNativeWeapon(E,E.A,Rotation,1);
-        RenderNativeWeapon(E,E.B,(-((E.B-E.A).GetSafeNormal())).Rotation().Quaternion(),2);
-        RenderNativeWeapon(E,E.B,Rotation,3);
+    if(Fresh) {
+        C->ResetParticles(true);
+        if(C->Template!=Template)C->SetTemplate(Template);
+        C->ActivateSystem(true);
     }
+    if(!Muzzle) {
+        const float RepeatScale=FMath::Max(1.f,float(FVector::Dist(E.A,E.B)/950.0));
+        for(int32 I=0;I<Template->Emitters.Num();++I) {
+            C->SetBeamSourcePoint(I,E.A,0);
+            C->SetBeamTargetPoint(I,E.B,0);
+            if(!Fresh)continue;
+            auto* Material=Cast<UMaterialInstanceDynamic>(C->GetMaterial(I));
+            if(!Material) {
+                Material=UMaterialInstanceDynamic::Create(C->GetMaterial(I),C);
+                C->SetMaterial(I,Material);
+            }
+            // Cascade's noisy beam uses normalized U along the whole shot.
+            // Reuse the archive's panners and sample the pattern at a fixed
+            // world scale past 9.5 m. Two V repeats draw two orange tracks.
+            static const FName TileX(TEXT("TileX")),TileY(TEXT("TileY"));
+            float AuthoredTileX=1;
+            Material->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(TileX),AuthoredTileX);
+            Material->SetScalarParameterValue(TileX,AuthoredTileX*RepeatScale);
+            if(E.VeteranBeam)Material->SetScalarParameterValue(TileY,1.f);
+            // The archive mask occasionally dims the core below a pixel at
+            // gameplay zoom. Keep its thin arcs visible between flashes.
+            Material->SetScalarParameterValue(TEXT("LowBrightAdd"),.6f);
+        }
+    }
+    if(Fresh){const float Clock=C->CustomTimeDilation;C->CustomTimeDilation=1;AdvanceNativeWeapon(*C,.001f);C->CustomTimeDilation=Clock;}
+    if(!Muzzle)RenderNativeWeapon(E,E.A,Rotation,true);
 }
 
 void ASiegeGameMode::AdvanceNativeWeapon(UParticleSystemComponent& C,float Dt) {
@@ -140,8 +127,7 @@ void ASiegeGameMode::FinishNativeWeapons() {
         C->CustomTimeDilation=ParticleClock(Paused||MenuOpen||Finished,Speed,GetWorld());
         if(!NativeParticlesUsed.Contains(I)&&NativeParticleIds[I]!=0) {
             if(!C->bWasDeactivated)C->DeactivateSystem();
-            // The preset's muzzle/impact particles finish their authored
-            // fade, as in Proj_Beam_BP; main projectiles stop on impact.
+            // Muzzle particles finish their authored fade after the beam stops.
             if(NativeParticleIds[I]<0&&!C->HasCompleted())continue;
             C->ResetParticles(true);C->SetVisibility(false);NativeParticleIds[I]=0;
         }

@@ -453,7 +453,8 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     } else if(Kind==5) {
         for(const TCHAR* T:{TEXT("Guardian"),TEXT("Giant"),TEXT("Fortress"),TEXT("Commander"),TEXT("Glow")})Tex(T);
         Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));Add(TEXT("T"),Expr<UMaterialExpressionTime>(M));
-        for(int32 I=0;I<2;++I){auto* Data=Expr<UMaterialExpressionPerInstanceCustomData>(M);Data->DataIndex=I;auto* VI=Expr<UMaterialExpressionVertexInterpolator>(M);VI->Input.Expression=Data;Add(I==0?TEXT("Kind"):TEXT("Age"),VI);}
+        const TCHAR* Inputs[]={TEXT("Kind"),TEXT("Age")};
+        for(int32 I=0;I<UE_ARRAY_COUNT(Inputs);++I){auto* Data=Expr<UMaterialExpressionPerInstanceCustomData>(M);Data->DataIndex=I;auto* VI=Expr<UMaterialExpressionVertexInterpolator>(M);VI->Input.Expression=Data;Add(Inputs[I],VI);}
         C->IncludeFilePaths.Add(TEXT("/VerdantSiege/TechFrontWeapons.ush"));
         C->Code=TEXT("FTechFrontWeapons f;return f.color(Guardian,GuardianSampler,Giant,GiantSampler,Fortress,FortressSampler,Commander,CommanderSampler,Glow,GlowSampler,UV,Kind,Age,T);");
     } else if(Kind==15) {
@@ -480,10 +481,18 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         C->Code=TEXT("float2 d=(UV-.5)*2;return float4(0,0,0,pow(saturate(1-dot(d,d)),1.6)*.40);");
     } else if(Kind==1 || Kind==3) {
         Tex(TEXT("Atlas"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));Add(TEXT("T"),Expr<UMaterialExpressionTime>(M));
-        auto* Phase=Expr<UMaterialExpressionPerInstanceCustomData>(M);Phase->DataIndex=0;
-        auto* Interpolator=Expr<UMaterialExpressionVertexInterpolator>(M);Interpolator->Input.Expression=Phase;Add(TEXT("Phase"),Interpolator);
-        C->Code=Kind==1?TEXT("float2 u=float2((UV.x+fmod(floor(T*9+Phase*6),6))/6,UV.y);float4 c=Texture2DSample(Atlas,AtlasSampler,u);return float4(c.rgb*1.05,c.a);"):
-            TEXT("return Texture2DSample(Atlas,AtlasSampler,UV)*float4(.65,.65,.65,1);");
+        if(Kind==1) {
+            const TCHAR* Inputs[]={TEXT("Phase"),TEXT("Direction")};
+            for(int32 I=0;I<UE_ARRAY_COUNT(Inputs);++I) {
+                auto* Data=Expr<UMaterialExpressionPerInstanceCustomData>(M);Data->DataIndex=I;
+                auto* Value=Expr<UMaterialExpressionVertexInterpolator>(M);Value->Input.Expression=Data;
+                Add(Inputs[I],Value);
+            }
+            C->Code=TEXT("float row=round(Direction); float frames=row==0 ? 6 : 4;\n")
+                TEXT("float column=floor(frac(T*1.5+Phase)*frames);\n")
+                TEXT("float4 c=Texture2DSample(Atlas,AtlasSampler,(UV+float2(column,row))/float2(6,8));\n")
+                TEXT("return float4(c.rgb*1.05,c.a);");
+        } else C->Code=TEXT("return Texture2DSample(Atlas,AtlasSampler,UV)*float4(.65,.65,.65,1);");
     } else if(Kind==11) {
         auto* Tint=Expr<UMaterialExpressionVectorParameter>(M);Tint->ParameterName=TEXT("Tint");Tint->DefaultValue=FLinearColor(.08f,1.f,.22f);Add(TEXT("Tint"),Tint);Add(TEXT("N"),N);
         C->Code=TEXT("float light=.6+.4*saturate(dot(N,normalize(float3(-.4,-.5,.9))));return float4(Tint.rgb*light,.46);");
@@ -509,7 +518,7 @@ void ASiegeGameMode::CreateMaterials() {
         return LoadObject<UMaterial>(nullptr,*(FString(TEXT("/Game/Materials/"))+Name+TEXT(".")+Name));
 #endif
     };
-    auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_GreenOrcs_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
+    auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_InfantryRun_Directions"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
     for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
@@ -547,7 +556,7 @@ void ASiegeGameMode::CreateMaterials() {
             Resources.Add(Map);Material->SetTextureParameterValue(FName(*(FString(TEXT("Scan"))+Channel)),Map);
         }
     }
-    auto* InfantryAtlas=LoadArt(TEXT("Units/InfantryRun.png"),false,true,TF_Bilinear);
+    auto* InfantryAtlas=LoadArt(TEXT("Units/InfantryRunDirections.png"),false,true,TF_Bilinear);
     auto* InfantryMaterial=UMaterialInstanceDynamic::Create(Sprite,this);
     InfantryMaterial->SetTextureParameterValue(TEXT("Atlas"),InfantryAtlas);
     Crowd->SetMaterial(0,InfantryMaterial);
@@ -568,9 +577,12 @@ void ASiegeGameMode::CreateMaterials() {
     // Otherwise the first sprite wave can briefly show opaque fallback cards.
     const FTransform Warmup(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1));
     TankSprites->AddInstance(Warmup);TankSpriteShadows->AddInstance(Warmup);
+    WeaponFX->AddInstance(Warmup);
     auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
     for(const TCHAR* Name:{TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")}) {
         auto* Mat=UMaterialInstanceDynamic::Create(Model,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
+        if(FCString::Strcmp(Name,TEXT("Hunter"))==0)
+            Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.055f,.13f,.40f));
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Surface"),TEXT("Normal")}) {
             const bool Normal=FCString::Strcmp(Channel,TEXT("Normal"))==0;
             if(Normal&&FCString::Strcmp(Name,TEXT("AAMissile"))==0){Mat->SetTextureParameterValue(TEXT("NormalMap"),LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")));continue;}
@@ -578,6 +590,7 @@ void ASiegeGameMode::CreateMaterials() {
         }
     }
     for(int32 I=0;I<TowerTypes;++I){auto* M=MakeTint(TowerSpec(I).Color*2.7f);WeaponTints.Add(M);}
+    VeteranElectricTint=MakeTint(FLinearColor(1.65f,.30f,.012f));
     UIAssets.SetNum(TowerTypes);
     ResourceFrame=LoadArt(TEXT("UI/ResourceBarFrame.png"),false);
     EscMenuFrame=LoadArt(TEXT("UI/EscMenuFrame.png"),false,true,TF_Bilinear);

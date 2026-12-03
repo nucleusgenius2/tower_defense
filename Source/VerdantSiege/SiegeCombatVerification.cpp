@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "Algo/Count.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Camera/CameraComponent.h"
@@ -66,8 +67,22 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         if(Render->LODResources.Num()==3)CheapLODs&=Render->LODResources[1].GetNumTriangles()<=Render->LODResources[0].GetNumTriangles()*.35f&&Render->LODResources[2].GetNumTriangles()<=Render->LODResources[0].GetNumTriangles()*.12f;
     }
     Check(TEXT("each real 3D model has medium and distant geometry budgets below 35 and 12 percent"),CheapLODs);
-    UpdateWeaponFX(0);int32 LitHeadlights=0;for(auto L:HeadlightLights)LitHeadlights+=L->IsVisible();
-    Check(TEXT("two authored headlights per Hunter use at most eight real shadowless spotlights"),HeadlampOffsets.Num()==2&&HeadlightLights.Num()==8&&LitHeadlights==8);
+    Reset();SpawnHorde(6);
+    for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=1;Orcs[I].Position=FVector2f(2000+(I/3)*360,((I%3)-1)*185);}
+    const FTransform SavedCamera=Camera->GetComponentTransform();
+    const FVector LightTarget=WorldAt(2200,0,40),LightEye=LightTarget+FVector(1050,600,850);
+    Camera->SetWorldLocationAndRotation(LightEye,(LightTarget-LightEye).Rotation());
+    UpdateWeaponFX(0);
+    const auto IsLit=[](auto L){return L->IsVisible();};
+    Check(TEXT("six visible Hunters each have two short soft headlights"),HeadlampOffsets.Num()==2&&
+        Algo::CountIf(HeadlightLights,IsLit)==12&&Algo::CountIf(HeadlightLights,[](auto L){
+            return L->IsVisible()&&L->IntensityUnits==ELightUnits::Lumens&&L->Intensity<20.f&&
+                L->AttenuationRadius<250.f&&L->InnerConeAngle<L->OuterConeAngle*.25f;
+        })==12);
+    Camera->SetWorldRotation((LightEye-LightTarget).Rotation());
+    UpdateWeaponFX(0);
+    Check(TEXT("tank spotlights turn off when their reach is outside the camera view"),Algo::CountIf(HeadlightLights,IsLit)==0);
+    Camera->SetWorldTransform(SavedCamera);
     Reset();Gold=100000;Build(0,3);SpawnHorde(2);
     for(int32 I=0;I<2;++I){Orcs[I].Kind=2;Orcs[I].Health=10000;Orcs[I].Position=FVector2f(Pads[0].Position.X+400+I*18,Pads[0].Position.Y);}
     UpdateTowers(.11f);const int32 Victim=1;Damage(Victim,20000,3);UpdateCrowd();
@@ -115,10 +130,11 @@ void ASiegeGameMode::ReviewCombat() {
             auto R=MakeShared<FJsonObject>();R->SetNumberField(TEXT("units"),Alive);R->SetNumberField(TEXT("infantry"),4000);
             R->SetNumberField(TEXT("real_tank_instances"),TankBodies->GetInstanceCount());R->SetNumberField(TEXT("real_copter_instances"),Copters->GetInstanceCount());
             R->SetNumberField(TEXT("mean_fps"),1000/Mean);R->SetNumberField(TEXT("p95_frame_ms"),Frames[FMath::Min(Frames.Num()-1,FMath::FloorToInt(Frames.Num()*.95f))]);
-            R->SetNumberField(TEXT("simulation_ms"),SimMilliseconds);R->SetNumberField(TEXT("real_headlights"),HeadlightLights.Num());
+            const int32 LitHeadlights=Algo::CountIf(HeadlightLights,[](auto L){return L->IsVisible();});
+            R->SetNumberField(TEXT("simulation_ms"),SimMilliseconds);R->SetNumberField(TEXT("real_headlights"),LitHeadlights);
             R->SetNumberField(TEXT("weapon_light_budget"),CombatLights.Num());R->SetStringField(TEXT("gpu"),FPlatformMisc::GetPrimaryGPUBrand());
             bool Finite=true;for(const auto& O:Orcs)Finite&=!O.Position.ContainsNaN()&&!O.Velocity.ContainsNaN();
-            const bool OK=Finite&&Alive==8000&&TankBodies->GetInstanceCount()==2000&&Copters->GetInstanceCount()==2000&&HeadlightLights.Num()==8&&Frames.Num()>10;
+            const bool OK=Finite&&Alive==8000&&TankBodies->GetInstanceCount()==2000&&Copters->GetInstanceCount()==2000&&LitHeadlights==8&&Frames.Num()>10;
             R->SetBoolField(TEXT("all_positions_and_velocities_finite"),Finite);
             R->SetBoolField(TEXT("passed"),OK);FString JSON;auto W=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(R,W);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("MixedArmyPerformance.json")));
             FScreenshotRequest::RequestScreenshot(Dir/TEXT("MixedArmy8000.png"),true,false);
@@ -152,8 +168,8 @@ void ASiegeGameMode::ReviewCombat() {
         for(int32 I=0;I<Pads.Num();++I)Build(I,I%TowerTypes);Wave=3;SpawnHorde(100,true);UpdateCrowd();UpdateTowers(.11f);UpdateWeaponFX(0);
         const FVector Target(2400,0,0),Eye(3150,4000,5700);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());Selected=4;
     } else {
-        SpawnHorde(3);for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=1;Orcs[I].Position=FVector2f(1900+I*200,-60+I*130);}
-        const FVector Target=WorldAt(2200,40,45),Eye=Target+FVector(1050,600,650);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
+        SpawnHorde(6);for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=1;Orcs[I].Position=FVector2f(2000+(I/3)*360,((I%3)-1)*185);}
+        const FVector Target=WorldAt(2200,0,45),Eye=Target+FVector(1050,600,850);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
     }
     NoticeTime=0;UpdateCrowd();UpdateWeaponFX(0);
     UE_LOG(LogTemp,Display,TEXT("COMBAT PHOTO prepared %s"),Names[Shot]);Last=Now;

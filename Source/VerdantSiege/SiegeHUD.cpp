@@ -1,6 +1,7 @@
 #include "SiegeWorld.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "CanvasItem.h"
 #include "Engine/Texture2D.h"
@@ -11,7 +12,80 @@
 namespace {
 const FLinearColor Ivory(.90f,.88f,.76f,1),Muted(.45f,.53f,.48f,1),Gold(.78f,.59f,.27f,1),Cyan(.25f,.76f,.78f,1);
 const FLinearColor Panel(.018f,.030f,.028f,.95f),EdgeColor(.19f,.25f,.21f,1);
+const FLinearColor RankGold(1,.73f,.12f),RankHighlight(1,.93f,.52f),RankOutline(.09f,.055f,.012f,.9f);
 constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
+
+template <int32 PointCount, int32 RingCount>
+void DrawBadgePolygon(UCanvas& Canvas, const FVector2D& Center, const FVector2D (&Points)[PointCount],
+                      const float (&Distances)[RingCount], const FLinearColor (&Colors)[RingCount], FLinearColor CenterColor) {
+    FVector2D Normals[PointCount];
+    for(int32 I=0;I<PointCount;++I) {
+        const FVector2D Edge=(Points[(I+1)%PointCount]-Points[I]).GetSafeNormal();
+        Normals[I]=FVector2D(Edge.Y,-Edge.X);
+    }
+    FVector2D Rings[RingCount][PointCount];
+    for(int32 I=0;I<PointCount;++I) {
+        const FVector2D& Previous=Normals[(I+PointCount-1)%PointCount];
+        const FVector2D& Next=Normals[I];
+        const FVector2D Miter=(Previous+Next)/(1+FVector2D::DotProduct(Previous,Next));
+        for(int32 Ring=0;Ring<RingCount;++Ring)
+            Rings[Ring][I]=Center+Points[I]+Miter*Distances[Ring];
+    }
+
+    TArray<FCanvasUVTri> Triangles;
+    Triangles.Reserve(PointCount*(2*RingCount-1));
+    const auto AddTriangle=[&](const FVector2D& A,const FVector2D& B,const FVector2D& C,
+                               const FLinearColor& ColorA,const FLinearColor& ColorB,const FLinearColor& ColorC) {
+        FCanvasUVTri& Triangle=Triangles.AddDefaulted_GetRef();
+        Triangle.V0_Pos=A;Triangle.V1_Pos=B;Triangle.V2_Pos=C;
+        Triangle.V0_Color=ColorA;Triangle.V1_Color=ColorB;Triangle.V2_Color=ColorC;
+    };
+    for(int32 I=0;I<PointCount;++I) {
+        const int32 Next=(I+1)%PointCount;
+        AddTriangle(Center,Rings[0][I],Rings[0][Next],CenterColor,Colors[0],Colors[0]);
+        for(int32 Ring=0;Ring<RingCount-1;++Ring) {
+            const auto& Inner=Rings[Ring];
+            const auto& Outer=Rings[Ring+1];
+            AddTriangle(Inner[I],Outer[I],Outer[Next],Colors[Ring],Colors[Ring+1],Colors[Ring+1]);
+            AddTriangle(Inner[I],Outer[Next],Inner[Next],Colors[Ring],Colors[Ring+1],Colors[Ring]);
+        }
+    }
+    FCanvasTriangleItem Badge(Triangles,GWhiteTexture);
+    Badge.BlendMode=SE_BLEND_Translucent;
+    Canvas.DrawItem(Badge);
+}
+
+template <int32 PointCount>
+void DrawGoldBadge(UCanvas& Canvas, const FVector2D& Center, const FVector2D (&Points)[PointCount],
+                   float Scale, float StrokeWidth, float Opacity=1.f) {
+    // Measure the edge transitions in output pixels so HUD scaling preserves the smoothing.
+    const float InnerFeather=FMath::Min(.65f,.7f*Scale);
+    const float OuterEdge=StrokeWidth*Scale;
+    const float Distances[]={-InnerFeather,InnerFeather,FMath::Max(InnerFeather,OuterEdge-.7f),OuterEdge+.7f};
+    const FLinearColor Outline=RankOutline.CopyWithNewOpacity(RankOutline.A*Opacity);
+    const FLinearColor Colors[]={RankGold.CopyWithNewOpacity(Opacity),Outline,Outline,Outline.CopyWithNewOpacity(0)};
+    DrawBadgePolygon(Canvas,Center,Points,Distances,Colors,RankHighlight.CopyWithNewOpacity(Opacity));
+}
+
+void DrawVeteranStar(UCanvas& Canvas, const FVector2D& Center, float Scale) {
+    FVector2D Points[10];
+    for(int32 I=0;I<UE_ARRAY_COUNT(Points);++I) {
+        const float Angle=-PI*.5f+I*PI/5;
+        Points[I]=FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*(I%2?5.f:12.f)*Scale;
+    }
+    DrawGoldBadge(Canvas,Center,Points,Scale,1.65f);
+}
+
+void DrawRankChevron(UCanvas& Canvas, const FVector2D& Anchor, float Scale, float Progress) {
+    const float Rise=1-FMath::Square(1-Progress);
+    const FVector2D Center=Anchor-FVector2D(0,(7+44*Rise)*Scale);
+    constexpr float HalfStroke=1.15f;
+    FVector2D Points[]={FVector2D(-16,8),FVector2D(0,-HalfStroke),FVector2D(16,8),
+                        FVector2D(15,10),FVector2D(0,HalfStroke),FVector2D(-15,10)};
+    for(FVector2D& Point:Points)Point*=Scale;
+    const float Opacity=1-FMath::SmoothStep(.30f,1.f,Progress);
+    DrawGoldBadge(Canvas,Center,Points,Scale,1.1f,Opacity);
+}
 }
 void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,bool Center) {
     // Rasterize vector glyphs at the final display size instead of enlarging
@@ -27,24 +101,29 @@ void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,
 }
 void ASiegeHUD::Rect(float X,float Y,float W,float H,FLinearColor C){DrawRect(C,X*Scale,Y*Scale,W*Scale,H*Scale);}
 void ASiegeHUD::VeteranMarkers() {
-    // Project tiny vector badges above towers. No textures, actors, lights or
-    // per-unit components; the cost depends only on the occupied platforms.
-    const FLinearColor BrightGold(1,.73f,.12f),Highlight(1,.93f,.52f),Shadow(.09f,.055f,.012f,.9f);
+    constexpr float RankAnimationDuration=1.1f;
+    const double Now=GetWorld()->GetRealTimeSeconds();
     for(const auto& P:Game->Pads) {
-        if(P.Kind<0||P.Experience<ASiegeGameMode::KillsPerBar)continue;
+        if(!P.Head||P.Experience<ASiegeGameMode::KillsPerBar)continue;
+        const int32 Upgrades=P.Level-1;
+        const FTransform& Head=P.Head->GetComponentTransform();
+        const FVector RearAnchor=Head.TransformPositionNoScale(FVector(-95-4*Upgrades,0,145+12*Upgrades));
         FVector2D S;
-        if(!PlayerOwner->ProjectWorldLocationToScreen(P.Position+FVector(0,0,295+(P.Level-1)*12),S))continue;
-        S/=Scale;if(S.X<16||S.Y<20||S.X>Canvas->ClipX/Scale-16||S.Y>Canvas->ClipY/Scale-20)continue;
-        if(!ASiegeGameMode::IsVeteran(P)) {
-            const int32 Count=ASiegeGameMode::VeteranBars(P);
-            for(int32 I=0;I<Count;++I){const float Y=S.Y-I*6;Rect(S.X-11,Y-1,22,6,Shadow);Rect(S.X-9,Y,18,4,BrightGold);Rect(S.X-9,Y,18,1,Highlight);}
-        } else {
-            FVector2D Points[10];
-            for(int32 I=0;I<10;++I){const float A=-PI*.5f+I*PI/5,R=I%2?5.f:12.f;Points[I]=S+FVector2D(FMath::Cos(A)*R,FMath::Sin(A)*R);}
-            TArray<FCanvasUVTri> Tri;
-            for(int32 I=0;I<10;++I){FCanvasUVTri T;T.V0_Pos=S*Scale;T.V1_Pos=Points[I]*Scale;T.V2_Pos=Points[(I+1)%10]*Scale;T.V0_Color=Highlight;T.V1_Color=T.V2_Color=BrightGold;Tri.Add(T);}
-            for(int32 I=0;I<10;++I)DrawLine(Points[I].X*Scale,Points[I].Y*Scale,Points[(I+1)%10].X*Scale,Points[(I+1)%10].Y*Scale,Shadow,4*Scale);
-            FCanvasTriangleItem Star(Tri,GWhiteTexture);Star.BlendMode=SE_BLEND_Translucent;Canvas->DrawItem(Star);
+        if(PlayerOwner->ProjectWorldLocationToScreen(RearAnchor,S)&&
+           S.X>=16*Scale&&S.Y>=20*Scale&&S.X<=Canvas->ClipX-16*Scale&&S.Y<=Canvas->ClipY-20*Scale) {
+            if(ASiegeGameMode::IsVeteran(P)) {
+                DrawVeteranStar(*Canvas,S,Scale);
+            } else {
+                const FVector2D Marker=S/Scale;
+                const int32 Count=ASiegeGameMode::VeteranBars(P);
+                for(int32 I=0;I<Count;++I){const float Y=Marker.Y-I*6;Rect(Marker.X-11,Y-1,22,6,RankOutline);Rect(Marker.X-9,Y,18,4,RankGold);Rect(Marker.X-9,Y,18,1,RankHighlight);}
+            }
+        }
+        const double Elapsed=Now-P.RankAnimationStart;
+        if(P.RankAnimationStart>=0&&Elapsed<RankAnimationDuration) {
+            const FVector ChevronOrigin=Head.TransformPositionNoScale(FVector(-28-4*Upgrades,0,45));
+            if(PlayerOwner->ProjectWorldLocationToScreen(ChevronOrigin,S))
+                DrawRankChevron(*Canvas,S,Scale,float(Elapsed/RankAnimationDuration));
         }
     }
 }
@@ -60,18 +139,17 @@ void ASiegeHUD::ResourceBar() {
                 U[Col],V[Row],U[Col+1]-U[Col],V[Row+1]-V[Row],FLinearColor::White,BLEND_Translucent);
     } else Rect(X,Y,W,H,Panel);
 
-    const float Health=Game->Stress?1.f:FMath::Clamp(Game->Lives/float(ASiegeGameMode::MaxLives),0.f,1.f);
+    const float Health=FMath::Clamp(Game->Lives/float(ASiegeGameMode::MaxLives),0.f,1.f);
     const FLinearColor HP=Health<=.3f?FLinearColor(1,.28f,.28f):Health<=.6f?FLinearColor(.96f,.87f,.34f):FLinearColor(.40f,.89f,.40f);
     const FLinearColor ResourceGold(1,.75f,.34f),Label(.60f,.69f,.74f);
     Text(TEXT("HP БАЗЫ"),X+16,Y+12,11,Label);
-    const FString HPText=Game->Stress?TEXT("∞"):FString::Printf(TEXT("%d / %d"),Game->Lives,ASiegeGameMode::MaxLives);
-    Text(HPText,X+164,Y+10,15,HP);
+    Text(FString::Printf(TEXT("%d / %d"),Game->Lives,ASiegeGameMode::MaxLives),X+164,Y+10,15,HP);
     Rect(X+16,Y+32,W-32,7,FLinearColor(.025f,.045f,.055f));
     Rect(X+17,Y+33,(W-34)*Health,5,HP);
     if(Health>0)Rect(X+17,Y+33,(W-34)*Health,1,FLinearColor(.8f,1,.85f,.55f));
     Rect(X+16,Y+46,W-32,1,FLinearColor(.32f,.39f,.43f));
     Text(TEXT("РЕСУРСЫ"),X+16,Y+57,10,Label);
-    Text(FString::FromInt(Game->Gold),X+91,Y+53,17,ResourceGold);
+    Text(Game->UsesTestRules()?TEXT("∞"):FString::FromInt(Game->Gold),X+91,Y+53,17,ResourceGold);
     Text(FString::Printf(TEXT("+%d / убийство"),ASiegeGameMode::KillReward),X+165,Y+57,10,ResourceGold);
 }
 bool ASiegeHUD::Button(const FString& Label,float X,float Y,float W,float H,bool Active) {
@@ -183,7 +261,7 @@ void ASiegeHUD::DrawHUD() {
         Text(FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),P.Kind==3?TEXT("Только воздух"):Spec.Splash>0?TEXT("По площади"):TEXT("Одна цель")),X+18,Y+78,11,Muted);
         if(P.Level<ASiegeGameMode::MaxTowerLevel) {
             const int32 Price=100*P.Level;
-            if(Button(FString::Printf(TEXT("УЛУЧШИТЬ  [U]   %d"),Price),X+330,Y+103,260,32,Game->Gold>=Price))Game->Upgrade(Game->Selected);
+            if(Button(FString::Printf(TEXT("УЛУЧШИТЬ  [U]   %d"),Price),X+330,Y+103,260,32,Game->CanAfford(Price)))Game->Upgrade(Game->Selected);
         } else Text(TEXT("МАКСИМАЛЬНОЕ УЛУЧШЕНИЕ"),X+330,Y+112,10,Gold);
         Text(ASiegeGameMode::IsVeteran(P)?TEXT("ВЕТЕРАН  ·  УРОН +30%"):FString::Printf(TEXT("Ветеранство: %d / %d убийств"),P.Experience,ASiegeGameMode::VeteranKills),X+18,Y+113,10,ASiegeGameMode::IsVeteran(P)?Gold:Muted);
     }

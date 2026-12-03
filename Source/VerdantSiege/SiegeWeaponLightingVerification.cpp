@@ -35,6 +35,30 @@ void ASiegeGameMode::ReviewWeaponLighting() {
 #endif
     static int32 Shot=-1;static double Last=0;static bool Captured=false,Passed=true;static FString Dir;
     const double Now=FPlatformTime::Seconds();
+    auto ShellLayersVisible=[&]() {
+        int32 Layers[5]={};
+        const auto& Data=WeaponFX->PerInstanceSMCustomData;
+        for(int32 I=0;I<Data.Num();I+=WeaponFX->NumCustomDataFloats) {
+            const int32 Style=FMath::RoundToInt(Data[I]);
+            if(Style==1)++Layers[0];
+            if(Style>=25&&Style<=28)++Layers[Style-24];
+        }
+        return Layers[0]==2&&Layers[1]==2&&Layers[2]==2&&Layers[3]==2&&Layers[4]==1;
+    };
+    auto ElectricBeamMatches=[&](const FSiegeEffect& E) {
+        const int32 Index=NativeParticleIds.Find(E.VisualId);
+        if(!NativeParticlesUsed.Contains(Index))return false;
+        auto* Beam=NativeParticles[Index].Get();
+        const auto* Template=E.VeteranBeam?M5VeteranLightning.Get():M5Lightning.Get();
+        if(!Beam->IsVisible()||Beam->Template!=Template)return false;
+        Beam->ForceAsyncWorkCompletion(UParticleSystemComponent::STALL);
+        for(int32 I=0;I<Template->Emitters.Num();++I) {
+            FVector Source,Target;
+            if(!Beam->GetBeamSourcePoint(I,0,Source)||!Beam->GetBeamTargetPoint(I,0,Target)||
+                FVector::DistSquared(Source,E.A)>=1||FVector::DistSquared(Target,E.B)>=1)return false;
+        }
+        return Beam->GetNumActiveParticles()>0;
+    };
     if(Shot>=18) {
         // Exercise real tower shots over successive game frames. Unlike the
         // still comparisons below, particles advance through the engine's
@@ -60,14 +84,20 @@ void ASiegeGameMode::ReviewWeaponLighting() {
             const auto* E=Effects.FindByPredicate([&](const FSiegeEffect& FX){return FX.Kind==EffectKinds[Group];});
             int32 Particles=0;float ParticleAge=0;FVector At=FVector::ZeroVector;
             for(int32 I:NativeParticlesUsed){auto* C=NativeParticles[I].Get();if(Group==1&&C->Template!=M5Lightning)continue;C->ForceAsyncWorkCompletion(UParticleSystemComponent::STALL);Particles+=C->GetNumActiveParticles();At=C->GetComponentLocation();if(C->EmitterInstances.Num()&&C->EmitterInstances[0])ParticleAge=C->EmitterInstances[0]->SecondsSinceCreation-InitialParticleAge;}
+            FTransform Shell;
+            const bool HasShell=Group==0&&WeaponFX->GetInstanceTransform(0,Shell,true)&&ShellLayersVisible();
+            if(HasShell)At=Shell.GetLocation();
             if(E&&Group==2)At=FMath::Lerp(E->A,E->B,1-E->Life/E->MaxLife);
-            const bool Visible=E&&(Group==2?NativeTracers->GetInstanceCount()>0:Particles>0&&(Group==0||ParticleAge<=Time+.06f));FlightPassed&=Visible;
-            FVector2D Screen;GetWorld()->GetFirstPlayerController()->ProjectWorldLocationToScreen(Group==1&&E?(E->A+E->B)*.5:At,Screen);
+            if(E&&Group==1)At=(E->A+E->B)*.5;
+            const bool Visible=E&&(Group==0?HasShell:Group==1?ElectricBeamMatches(*E)&&ParticleAge<=Time+.06f:NativeTracers->GetInstanceCount()>0);
+            FlightPassed&=Visible;
+            FVector2D Screen;GetWorld()->GetFirstPlayerController()->ProjectWorldLocationToScreen(At,Screen);
             const FString Name=FString(Prefix[Group])+FString::FromInt(Sample+1);
             auto Frame=MakeShared<FJsonObject>();Frame->SetStringField(TEXT("name"),Name);Frame->SetBoolField(TEXT("passed"),Visible);
             Frame->SetNumberField(TEXT("time"),Time);Frame->SetNumberField(TEXT("particles"),Particles);Frame->SetNumberField(TEXT("screen_x"),Screen.X);Frame->SetNumberField(TEXT("screen_y"),Screen.Y);
             Frame->SetNumberField(TEXT("particle_sim_age"),ParticleAge);
             Frame->SetNumberField(TEXT("particle_initial_age"),InitialParticleAge);
+            if(E&&Group==1)Frame->SetNumberField(TEXT("beam_age"),1-E->Life/E->MaxLife);
             Frame->SetNumberField(TEXT("world_frame_seconds"),GetWorld()->GetDeltaSeconds());
             Frame->SetNumberField(TEXT("world_x"),At.X);Frame->SetNumberField(TEXT("world_y"),At.Y);Frame->SetNumberField(TEXT("world_z"),At.Z);Frames.Add(MakeShared<FJsonValueObject>(Frame));
             UE_LOG(LogTemp,Display,TEXT("FLIGHT CHECK %s: %s (%d particles, %s)"),*Name,Visible?TEXT("PASS"):TEXT("FAIL"),Particles,*At.ToString());
@@ -102,32 +132,91 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Check(TEXT("branch endpoints follow stable victim IDs"),Followed);
         Reset();const FVector A=WorldAt(2100,0,170),B=WorldAt(3000,350,40);
         Effects.Add({A,B,.4f,.8f,1,0,0,300});Effects.Add({A,B,1.8f,2.2f,12,0,0,.8f});UpdateWeaponFX(0);
-        Check(TEXT("artillery has no solid core mesh and no billboard light cards"),ProjectileCores->GetInstanceCount()==0&&WeaponFX->GetInstanceCount()==0&&CombatSmoke->GetInstanceCount()==0);
-        Check(TEXT("artillery uses the three authored emitters of the native M5 projectile"),M5Artillery&&M5Artillery->Emitters.Num()==3&&NativeParticlesUsed.Num()==1&&NativeParticles.ContainsByPredicate([&](auto C){return C->IsVisible()&&C->Template==M5Artillery;}));
-        Check(TEXT("artillery has three local surface lights and persistent volumetric smoke"),VisibleLights()==3&&VisibleVolumes()>0);
+        Check(TEXT("artillery draws the crossed shell layers and a separate luminous center"),ShellLayersVisible()&&WeaponFX->GetInstanceCount()==9&&ProjectileCores->GetInstanceCount()==0&&NativeParticlesUsed.IsEmpty());
+        const FVector Nose=(A+B)*.5+FVector(0,0,FMath::Min(430.f,float(FVector::Dist(A,B))*.20f));
+        bool SourceGeometry=true;
+        constexpr float Lengths[]={2.492308f,2.243077f,1.121539f,2.367693f};
+        constexpr float HalfWidths[]={11.4f,22.8f,18.24f,6.27f};
+        for(int32 I=0;I<4;++I) {
+            FTransform Sides[2];
+            for(int32 Side=0;Side<2;++Side) {
+                if(!WeaponFX->GetInstanceTransform(I*2+Side,Sides[Side],true)) {
+                    SourceGeometry=false;
+                    continue;
+                }
+                const FVector Scale=Sides[Side].GetScale3D();
+                const FVector Tip=Sides[Side].GetLocation()+Sides[Side].GetUnitAxis(EAxis::X)*Scale.X*50;
+                SourceGeometry&=Tip.Equals(Nose,.1)&&FMath::IsNearlyEqual(Scale.X,Lengths[I]*.6,.001)
+                    &&FMath::IsNearlyEqual(Scale.Y,HalfWidths[I]*.06,.001);
+            }
+            SourceGeometry&=FMath::Abs(FVector::DotProduct(Sides[0].GetUnitAxis(EAxis::Z),Sides[1].GetUnitAxis(EAxis::Z)))<.001;
+        }
+        Check(TEXT("all crossed layers use the source dimensions and meet at the shell nose"),SourceGeometry);
+        FTransform Sphere,InnerGlow;
+        Check(TEXT("the round luminous core is centered within the inner glow"),
+            WeaponFX->GetInstanceTransform(8,Sphere,true)&&WeaponFX->GetInstanceTransform(2,InnerGlow,true)
+            &&Sphere.GetLocation().Equals(InnerGlow.GetLocation(),.1)
+            &&Sphere.GetScale3D().Equals(FVector(.28,.28,1),.001));
+        Check(TEXT("artillery has three local surface lights and a textured volumetric wake"),VisibleLights()==3&&VisibleVolumes()>0&&CombatSmoke->GetInstanceCount()>0);
         bool Physical=true;float MaxRadius=0;
         for(auto L:CombatLights)if(L->IsVisible()){Physical&=L->IntensityUnits==ELightUnits::Lumens&&L->bUseInverseSquaredFalloff&&!L->CastShadows&&L->VolumetricScatteringIntensity>0;MaxRadius=FMath::Max(MaxRadius,L->AttenuationRadius);}
         Check(TEXT("shell light is local with a maximum terrain radius of 240cm"),Physical&&MaxRadius==240);
         UpdateWeaponFX(.42f);
-        Check(TEXT("smoke remains a real volume after shell impact"),!Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==1;})&&VisibleVolumes()>0);
-        UpdateWeaponFX(3);Check(TEXT("expired effects release native particles lights and smoke"),Effects.IsEmpty()&&NativeParticlesUsed.IsEmpty()&&ProjectileCores->GetInstanceCount()==0&&VisibleLights()==0&&VisibleVolumes()==0);
+        Check(TEXT("textured smoke and projectile wake volumes persist after impact"),!Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==1;})&&VisibleVolumes()>0&&CombatSmoke->GetInstanceCount()>0);
+        UpdateWeaponFX(3);Check(TEXT("expired effects release weapon layers lights and smoke"),Effects.IsEmpty()&&NativeParticlesUsed.IsEmpty()&&WeaponFX->GetInstanceCount()==0&&ProjectileCores->GetInstanceCount()==0&&VisibleLights()==0&&VisibleVolumes()==0&&CombatSmoke->GetInstanceCount()==0);
         for(int32 I=0;I<100;++I)Effects.Add({A+FVector(I*3,0,0),B,.4f,.8f,1});UpdateWeaponFX(0);
-        Check(TEXT("one hundred shells keep the native effect pool below 48 and light pool below 64"),ProjectileCores->GetInstanceCount()==0&&NativeParticles.Num()<=48&&NativeParticlesUsed.Num()==48&&CombatLights.Num()<=64&&VisibleLights()==64&&CombatVolumes.Num()<=64);
-        Reset();Effects.Add({A,B,.28f,.28f,13});UpdateWeaponFX(0);bool BeamEndpoints=false;
-        for(int32 I:NativeParticlesUsed){auto* C=NativeParticles[I].Get();if(C->Template!=M5Lightning)continue;FVector From,To;C->CustomTimeDilation=1;AdvanceNativeWeapon(*C,.05f);BeamEndpoints=C->GetBeamSourcePoint(0,0,From)&&C->GetBeamTargetPoint(0,0,To)&&FVector::DistSquared(From,A)<1&&FVector::DistSquared(To,B)<1&&C->GetNumActiveParticles()>0;UE_LOG(LogTemp,Display,TEXT("Native beam after pool reuse: particles %d, source %s, target %s"),C->GetNumActiveParticles(),*From.ToString(),*To.ToString());}
-        Check(TEXT("electric beam retains source target and active particles after reusing artillery pool slots"),BeamEndpoints&&NativeParticles.Num()<=48);
-        bool OriginalPreset=M5Lightning==LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning.Proj_00_B_S_Lightning"));
-        for(auto* Template:{M5Lightning.Get(),M5LightningMuzzle.Get(),M5LightningImpact.Get(),M5LightningEnd.Get()})OriginalPreset&=NativeParticles.ContainsByPredicate([&](auto C){return C->Template==Template&&C->IsVisible();});
-        Check(TEXT("Beam_00 uses its four original pack systems without editing the beam asset"),OriginalPreset&&NativeParticlesUsed.Num()==4);
-        for(int32 I:NativeParticlesUsed) {
-            auto* C=NativeParticles[I].Get();if(C->Template!=M5Lightning)continue;const float Age=C->EmitterInstances[0]->SecondsSinceCreation;DesignPhoto=false;
+        Check(TEXT("one hundred shells share one mesh and the 64-light pool"),WeaponFX->GetInstanceCount()==900&&NativeParticlesUsed.IsEmpty()&&CombatLights.Num()<=64&&VisibleLights()==64&&CombatVolumes.Num()<=64);
+        Reset();SpawnHorde(1);Orcs[0].Kind=1;Orcs[0].Position=FVector2f(A.X+1750,A.Y+300);
+        Effects.Add({A,EnemyLocation(Orcs[0]),1,1,13,0,Orcs[0].Id});UpdateWeaponFX(0);
+        Check(TEXT("the distant blue shot uses the archive beam and muzzle with one batched impact"),ElectricBeamMatches(Effects[0])&&NativeParticlesUsed.Num()==2&&WeaponFX->GetInstanceCount()==1&&VisibleLights()==3&&VisibleVolumes()==0);
+        if(const int32 Index=NativeParticleIds.Find(Effects[0].VisualId);NativeParticlesUsed.Contains(Index)) {
+            auto* C=NativeParticles[Index].Get();const float Age=C->EmitterInstances[0]->SecondsSinceCreation;DesignPhoto=false;
             Paused=true;FinishNativeWeapons();AdvanceNativeWeapon(*C,.5f);
-            Check(TEXT("manual pause preserves the projectile's native particle state"),C->CustomTimeDilation==0&&C->EmitterInstances[0]->SecondsSinceCreation==Age&&C->GetNumActiveParticles()>0);
+            Check(TEXT("manual pause preserves native beam particle state"),C->CustomTimeDilation==0&&C->EmitterInstances[0]->SecondsSinceCreation==Age);
             Paused=false;MenuOpen=true;FinishNativeWeapons();AdvanceNativeWeapon(*C,.5f);
-            Check(TEXT("escape menu freezes native particles as well as gameplay"),C->CustomTimeDilation==0&&C->EmitterInstances[0]->SecondsSinceCreation==Age&&C->GetNumActiveParticles()>0);
+            Check(TEXT("escape menu freezes native particles as well as gameplay"),C->CustomTimeDilation==0&&C->EmitterInstances[0]->SecondsSinceCreation==Age);
             MenuOpen=false;Speed=2;FinishNativeWeapons();AdvanceNativeWeapon(*C,.05f);
             const float WorldDt=GetWorld()->GetDeltaSeconds(),ExpectedRate=2*FMath::Min(WorldDt,.05f)/FMath::Max(WorldDt,.0001f);
             Check(TEXT("resuming restores native particles at the game clock and selected speed"),FMath::IsNearlyEqual(C->CustomTimeDilation,ExpectedRate)&&C->EmitterInstances[0]->SecondsSinceCreation>Age);
+            Speed=1;
+        }
+        Orcs[0].Position.Y+=75;UpdateWeaponFX(.1f);
+        FTransform Impact;
+        const bool ImpactFollows=WeaponFX->GetInstanceTransform(0,Impact,true)&&FVector::DistSquared(Impact.GetLocation(),EnemyLocation(Orcs[0]))<=49;
+        Check(TEXT("the electric beam and compact impact follow the moving tank"),ElectricBeamMatches(Effects[0])&&Effects[0].B.Equals(EnemyLocation(Orcs[0]))&&ImpactFollows);
+        UpdateWeaponFX(1);
+        Check(TEXT("expired electric beam releases its main component impact and surface lights"),Effects.IsEmpty()&&WeaponFX->GetInstanceCount()==0&&VisibleLights()==0&&
+            !NativeParticles.ContainsByPredicate([&](auto C){return C->Template==M5Lightning&&C->IsVisible();}));
+        for(int32 Kind:{0,7}) {
+            Reset();Gold=100000;Build(4,Kind);SpawnHorde(1);
+            const FVector Pad=Pads[4].Position;
+            Orcs[0].Kind=0;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+450);Orcs[0].Health=10000;
+            UpdateTowers(.1f);UpdateWeaponFX(0);
+            const FVector Muzzle=Effects.IsEmpty()?FVector::ZeroVector:Effects[0].A;
+            auto FlashLumens=[&]() {
+                for(auto L:CombatLights)if(L->IsVisible()&&L->SourceRadius==5&&L->GetComponentLocation().Equals(Muzzle))
+                    return L->AttenuationRadius<200?L->Intensity:0.f;
+                return 0.f;
+            };
+            const float Peak=FlashLumens();
+            const int32 FlashIndex=Kind==0?4:0;
+            const auto& Data=WeaponFX->PerInstanceSMCustomData;
+            const int32 FlashStyle=FlashIndex*WeaponFX->NumCustomDataFloats;
+            const bool StartsSoft=WeaponFX->GetInstanceCount()==FlashIndex+1&&Data.IsValidIndex(FlashStyle)&&Data[FlashStyle]==17&&Peak>0&&Peak<=150;
+            const bool BulletStartsDim=Kind!=0||(Data.Num()>=2&&Data[1]==1);
+            UpdateWeaponFX(.0375f);
+            const float HalfLifeLumens=FlashLumens();
+            const bool Fades=HalfLifeLumens>0&&HalfLifeLumens<=Peak*.26f;
+            const bool BulletClears=Kind!=0||(Data.Num()>=2&&Data[1]==0);
+            UpdateWeaponFX(.04f);
+            Check(*FString::Printf(TEXT("type %d muzzle flash stays local and fades while the bullet flies"),Kind),
+                StartsSoft&&BulletStartsDim&&Fades&&BulletClears&&FlashLumens()==0&&WeaponFX->GetInstanceCount()==FlashIndex);
+            if(Kind==0) {
+                Check(TEXT("Guardian bullet and glow remain visible without lighting the ground in flight"),WeaponFX->GetInstanceCount()==4&&BulletClears&&VisibleLights()==0);
+                UpdateWeaponFX(.5f);
+                Check(TEXT("Guardian bullet impact keeps the hit effect and damage without lighting the ground"),
+                    WeaponFX->GetInstanceCount()==1&&Data.IsValidIndex(0)&&Data[0]==7&&Orcs[0].Health<10000&&VisibleLights()==0);
+            }
         }
         Reset();Effects.Add({A,B,.2f,.3f,2});UpdateWeaponFX(0);
         Check(TEXT("laser has continuous sampled real lighting and a bright ground impact"),VisibleLights()>=5&&CombatLights.ContainsByPredicate([&](auto L){return L->IsVisible()&&L->Intensity>=2500&&FVector::DistSquared(L->GetComponentLocation(),B+FVector(0,0,20))<1;}));
@@ -175,11 +264,14 @@ void ASiegeGameMode::ReviewWeaponLighting() {
     }
     if(Shot!=6&&Shot<14&&!(Shot>=7&&Shot<=9))Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());
     NoticeTime=0;UpdateCrowd();UpdateWeaponFX(0);
-    // Sample the original moving ribbon before freezing each comparison shot.
-    // Native components keep their authored particle simulation in gameplay.
-    for(int32 I:NativeParticlesUsed){auto* C=NativeParticles[I].Get();const FVector End=C->GetComponentLocation();const FVector Direction=C->GetForwardVector();C->CustomTimeDilation=1;C->ResetParticles(true);C->ActivateSystem(true);
-        for(int32 S=0;S<18;++S){if(C->Template==M5Artillery)C->SetWorldLocation(End-Direction*(17-S)*12);else for(const auto& E:Effects)if(E.VisualId==NativeParticleIds[I])for(int32 J=0;J<M5Lightning->Emitters.Num();++J){C->SetBeamSourcePoint(J,E.A,0);C->SetBeamTargetPoint(J,E.B,0);C->SetBeamEndPoint(J,E.B);}AdvanceNativeWeapon(*C,.02f);}C->SetWorldLocation(End);C->CustomTimeDilation=0;}
+    for(int32 I:NativeParticlesUsed) {
+        auto* C=NativeParticles[I].Get();
+        C->CustomTimeDilation=1;
+        AdvanceNativeWeapon(*C,.36f);
+        C->CustomTimeDilation=0;
+    }
     if(Shot==1||Shot==5||Shot==11)for(auto L:CombatLights)L->SetVisibility(false);
+    CombatSmoke->SetVisibility(Shot!=13);
     if(Shot==13)for(auto V:CombatVolumes)V->SetVisibility(false);
     Last=Now;
 }

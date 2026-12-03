@@ -341,7 +341,27 @@ void ASiegeGameMode::Verify() {
         Reset();Gold=5000;
         Check(TEXT("restart clears placement state"),BuildKind==-1&&!PlacementVisible&&PlacementGhost.Parts.IsEmpty());
         Check(TEXT("resource widget frame is loaded within the 2048px texture limit"),ResourceFrame&&ResourceFrame->GetSizeX()==1120&&ResourceFrame->GetSizeY()==440);
-        SpawnHorde(1);Orcs[0].Position=FVector2f(4675,RoadCenter(4675));
+        SpawnHorde(1);
+        const FVector InfantryTarget=WorldAt(2200,0,20);
+        const FVector InfantryEye=InfantryTarget+FVector(-1000,0,1500);
+        Camera->SetWorldLocationAndRotation(InfantryEye,(InfantryTarget-InfantryEye).Rotation());
+        Orcs[0].Position=FVector2f(2200,0);
+        bool InfantryDirections=true;
+        const FVector2f Headings[]={{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1},{0,-1},{1,-1}};
+        for(int32 I=0;I<UE_ARRAY_COUNT(Headings);++I) {
+            Orcs[0].InfantryHeading=Headings[I];
+            UpdateCrowd();
+            InfantryDirections&=Crowd->PerInstanceSMCustomData.IsValidIndex(1)&&Crowd->PerInstanceSMCustomData[1]==I;
+        }
+        Orcs[0].InfantryHeading=FVector2f(1,0);
+        const FVector ReverseEye=InfantryTarget+FVector(1000,0,1500);
+        Camera->SetWorldLocationAndRotation(ReverseEye,(InfantryTarget-ReverseEye).Rotation());
+        UpdateCrowd();
+        InfantryDirections&=Crowd->PerInstanceSMCustomData.IsValidIndex(1)&&Crowd->PerInstanceSMCustomData[1]==4;
+        Camera->SetWorldLocationAndRotation(OldEye,OldRotation);
+        PC->PlayerCameraManager->UpdateCamera(0);
+        Check(TEXT("infantry uses eight movement-facing views and updates when the camera orbits"),InfantryDirections);
+        Orcs[0].Position=FVector2f(4675,RoadCenter(4675));
         Simulate(0);
         Check(TEXT("breach removes one base HP without giving kill resources"),Lives==MaxLives-1&&Leaks==1&&Alive==0&&Kills==0&&Gold==5000);
         Damage(0,1000,0);Simulate(0);
@@ -350,9 +370,15 @@ void ASiegeGameMode::Verify() {
         SpawnHorde(2);for(auto& O:Orcs)O.Position=FVector2f(4675,RoadCenter(4675));
         Simulate(0);
         Check(TEXT("multiple breaches clamp base HP at zero"),Lives==0&&Leaks==2&&Gold==5000);
+        Reset();TestMode=true;Gold=0;
+        BeginPlacement(2);UpdatePlacement(PadScreen(3),true);
+        Check(TEXT("test mode previews and builds with zero gold"),PlacementValid&&ConfirmPlacement()&&Pads[3].Kind==2&&Gold==0);
+        Upgrade(3);Upgrade(3);Upgrade(3);
+        Check(TEXT("test mode upgrades to level four with zero gold"),Pads[3].Level==4&&Gold==0);
+        Sell(3);TestMode=false;
         Reset();Gold=5000;
         Check(TEXT("build all three tower types"),Build(1,0)&&Build(4,1)&&Build(13,2));
-        Check(TEXT("reject occupied and invalid foundations"),!Build(1,0)&&!Build(-1,0)&&!Build(0,7));
+        Check(TEXT("reject occupied and invalid foundations"),!Build(1,0)&&!Build(-1,0)&&!Build(0,TowerTypes));
         Gold=0;Check(TEXT("reject unaffordable build"),!Build(2,0));Gold=5000;
         Upgrade(1);Upgrade(1);Upgrade(1);int32 Before=Gold;Upgrade(1);Check(TEXT("three upgrades capped at level 4"),Pads[1].Level==4&&Gold==Before);
         Sell(1);Check(TEXT("sell clears foundation and returns investment fraction"),Pads[1].Kind==-1&&Gold==Before+504);
@@ -371,7 +397,7 @@ void ASiegeGameMode::Verify() {
     }
     if(Stage==1&&Now-Start>7) {
         Check(TEXT("towers damage moving horde"),Kills>1);
-        Reset();Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);
+        Reset();Stress=true;SpawnHorde(8000,true);
         for(auto& O:Orcs)O.Health=1000000;
         for(int32 I=0;I<Pads.Num();++I)Build(I,I%TowerTypes);
         Check(TEXT("8000 simultaneous visible orcs"),Alive==8000&&Crowd->GetInstanceCount()==8000);
@@ -516,12 +542,17 @@ void ASiegeGameMode::Verify() {
     if(Stage==13&&Now-Start>.5){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("PlacementValid.png"),true,false);Stage=14;Start=Now;return;}
     if(Stage==14&&Now-Start>.5) {
         Reset();PreviewPointer=FVector2D(-1,-1);NoticeTime=0;
-        SpawnHorde(64);for(int32 I=0;I<63;++I)Orcs[I].Position=FVector2f(4675,RoadCenter(4675));
-        Simulate(0);Damage(63,Orcs[63].Health+1,0);UpdateCrowd();Paused=true;
-        Check(TEXT("resource widget state follows real breaches and a rewarded kill"),Lives==37&&Leaks==63&&Gold==600+KillReward&&Kills==1);
+        TestMode=true;Lives=1;Wave=1;SpawnHorde(MaxLives+1);
+        for(int32 I=0;I<MaxLives;++I)Orcs[I].Position=FVector2f(4675,RoadCenter(4675));
+        Simulate(0);Damage(MaxLives,Orcs[MaxLives].Health+1,0);UpdateCrowd();
+        Check(TEXT("test mode immediately restores base HP after breaches"),Lives==MaxLives&&Leaks==MaxLives&&Gold==600+KillReward&&Kills==1);
         Stage=35;Start=Now;return;
     }
-    if(Stage==35&&Now-Start>.5){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ResourceBar.png"),true,false);Stage=36;Start=Now;return;}
+    if(Stage==35&&Now-Start>.5) {
+        Check(TEXT("test mode waves continue after lethal breaches"),!Finished&&Intermission>0);
+        TestMode=false;
+        FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ResourceBar.png"),true,false);Stage=36;Start=Now;return;
+    }
     if(Stage==37&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("GrassStonesDetail.png"),true,false);Stage=38;Start=Now;return;}
     if(Stage==38&&Now-Start>.8) {
         Reset();DesignPhoto=true;Paused=true;NoticeTime=0;

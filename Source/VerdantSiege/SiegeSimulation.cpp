@@ -5,6 +5,7 @@
 #include "Particles/ParticleSystemComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UnrealClient.h"
@@ -36,7 +37,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game);
 ASiegeGameMode::ASiegeGameMode() {
     PrimaryActorTick.bCanEverTick=true;HUDClass=ASiegeHUD::StaticClass();DefaultPawnClass=nullptr;
     Crowd=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Horde"));
-    Crowd->SetCollisionEnabled(ECollisionEnabled::NoCollision);Crowd->SetCastShadow(false);Crowd->NumCustomDataFloats=1;
+    Crowd->SetCollisionEnabled(ECollisionEnabled::NoCollision);Crowd->SetCastShadow(false);Crowd->NumCustomDataFloats=2;
     Crowd->SetRemoveSwap();
     Corpses=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Corpses"));
     Corpses->SetCollisionEnabled(ECollisionEnabled::NoCollision);Corpses->SetCastShadow(false);Corpses->NumCustomDataFloats=1;
@@ -110,10 +111,12 @@ void ASiegeGameMode::BeginPlay() {
     Notice=TEXT("Выберите башню в меню, наведите на платформу и нажмите ЛКМ.");NoticeTime=9;
     VerifyMode=FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))
         ||FParse::Param(FCommandLine::Get(),TEXT("SiegeVegetationMotion"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeTankSpriteReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeLightReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeVeteranReview"));
+    TestMode=!VerifyMode&&!FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))
+        &&FParse::Param(FCommandLine::Get(),TEXT("SiegeTest"));
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))) {
         if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(0.f,ECVF_SetByCode);
     }
-    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeStress"))) {Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);}
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeStress"))) {Stress=true;SpawnHorde(8000,true);}
     int32 ConcretePads=0;
     TInlineComponentArray<UProceduralMeshComponent*> Foundations(this);
     for(const auto* Mesh:Foundations)ConcretePads+=Mesh->ComponentHasTag(TEXT("ConcreteFoundation"))?1:0;
@@ -186,19 +189,22 @@ void ASiegeGameMode::StartWave() {
 
 bool ASiegeGameMode::Build(int32 Pad,int32 Kind) {
     if(!Pads.IsValidIndex(Pad)||Kind<0||Kind>=TowerTypes||Pads[Pad].Kind>=0||Finished)return false;
-    if(Gold<TowerCost(Kind)){Notice=TEXT("Недостаточно золота для этой башни.");NoticeTime=2;return false;}
-    Gold-=TowerCost(Kind);Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;
+    const int32 Cost=TowerCost(Kind);
+    if(!CanAfford(Cost)){Notice=TEXT("Недостаточно золота для этой башни.");NoticeTime=2;return false;}
+    if(!UsesTestRules())Gold-=Cost;
+    Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;
     Pads[Pad].TowerId=NextTowerId++;Pads[Pad].Experience=0;CreateTower(Pad);return true;
 }
 void ASiegeGameMode::Upgrade(int32 Pad) {
     if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];
     if(P.Kind<0||P.Level>=MaxTowerLevel)return;int32 Cost=100*P.Level;
-    if(Gold<Cost){Notice=TEXT("Недостаточно золота для улучшения.");NoticeTime=2;return;}
-    Gold-=Cost;++P.Level;CreateTower(Pad);Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
+    if(!CanAfford(Cost)){Notice=TEXT("Недостаточно золота для улучшения.");NoticeTime=2;return;}
+    if(!UsesTestRules())Gold-=Cost;
+    ++P.Level;CreateTower(Pad);Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
 }
 void ASiegeGameMode::Sell(int32 Pad) {
     if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];if(P.Kind<0)return;
-    Gold+=FMath::FloorToInt((TowerCost(P.Kind)+50*P.Level*(P.Level-1))*.7f);
+    if(!UsesTestRules())Gold+=FMath::FloorToInt((TowerCost(P.Kind)+50*P.Level*(P.Level-1))*.7f);
     P.Kind=-1;P.Level=1;P.TowerId=0;P.Experience=0;CreateTower(Pad);
 }
 void ASiegeGameMode::Reset() {
@@ -221,7 +227,11 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
         if(SourceTowerId>0)for(auto& P:Pads)if(P.Kind>=0&&P.TowerId==SourceTowerId) {
             const bool WasVeteran=IsVeteran(P);
             P.Experience=FMath::Min(P.Experience+1,VeteranKills);
-            if(!WasVeteran&&IsVeteran(P)){Notice=FString::Printf(TEXT("%s — ВЕТЕРАН: урон +30%%"),TowerSpec(P.Kind).Name);NoticeTime=3;}
+            if(!WasVeteran&&P.Experience%KillsPerBar==0)P.RankAnimationStart=GetWorld()->GetRealTimeSeconds();
+            if(!WasVeteran&&IsVeteran(P)) {
+                if(P.Kind==6)for(auto* Part:P.Parts)if(Part->GetMaterial(0)==WeaponTints[6].Get())Part->SetMaterial(0,VeteranElectricTint.Get());
+                Notice=FString::Printf(TEXT("%s — ВЕТЕРАН: урон +30%%"),TowerSpec(P.Kind).Name);NoticeTime=3;
+            }
             break;
         }
         if(O.Kind==0) {
@@ -284,13 +294,17 @@ void ASiegeGameMode::Simulate(float Dt) {
             if(Walkable(Forward.X,Forward.Y,18))P=Forward;
             else {P=O.Position;O.Velocity=FVector2f(0,0);}
         }
+        const FVector2f Displacement=P-O.Position;
+        if(Displacement.SizeSquared()>FMath::Square(Dt*2.f))O.InfantryHeading=Displacement;
         NextPositions[I]=P;
     });
     for(int32 I=Orcs.Num()-1;I>=0;--I) {
         auto& O=Orcs[I];if(!O.Alive)continue;O.Position=NextPositions[I];
         if(O.Position.X>4670) {
+            Lives=FMath::Max(0,Lives-1);
+            if(UsesTestRules())Lives=MaxLives;
             if(Stress){O.Position.X=65;O.Position.Y=FMath::Clamp(O.Position.Y,-330.f,330.f);}
-            else {O.Alive=false;--Alive;++Leaks;Lives=FMath::Max(0,Lives-1);}
+            else {O.Alive=false;--Alive;++Leaks;}
         }
     }
     SimMilliseconds=(FPlatformTime::Seconds()-Start)*1000;
@@ -301,32 +315,37 @@ void ASiegeGameMode::UpdateCrowd() {
     for(int32 I=Orcs.Num()-1;I>=0;--I)if(!Orcs[I].Alive) {
         int32 Last=Orcs.Num()-1;Crowd->RemoveInstance(I);Orcs.RemoveAtSwap(I,1,EAllowShrinking::No);
         // Both CPU records and GPU instances use swap removal.
-        if(I<Last)Crowd->SetCustomDataValue(I,0,Orcs[I].Phase,false);
+        if(I<Last) {
+            Crowd->SetCustomDataValue(I,0,Orcs[I].Phase,false);
+            Orcs[I].InfantrySpriteRow=INDEX_NONE;
+        }
     }
     CrowdViewRotation=Camera->GetComponentQuat();
-    const FVector ViewRight=Camera->GetRightVector();
-    const FQuat Billboard=FRotationMatrix::MakeFromXY(ViewRight,-Camera->GetUpVector()).ToQuat();
-    const float Lean=FMath::DegreesToRadians(13.f);
-    const FQuat Orientations[]={
-        Billboard*FQuat(FVector::UpVector,-Lean),
-        Billboard,
-        Billboard*FQuat(FVector::UpVector,Lean)
-    };
-    const FVector FootOffset(0,-42,0);
-    const FVector Centers[]={
-        Orientations[0].RotateVector(FootOffset),
-        Orientations[1].RotateVector(FootOffset),
-        Orientations[2].RotateVector(FootOffset)
-    };
-    const FVector2f ScreenRight(ViewRight.X,ViewRight.Y);
+    const FQuat Billboard=FRotationMatrix::MakeFromXY(Camera->GetRightVector(),-Camera->GetUpVector()).ToQuat();
+    const FVector CenterOffset=Camera->GetUpVector()*42.;
+    const FVector2f CameraPosition(FVector2D(Camera->GetComponentLocation()));
+    const FVector2f CameraForward(FVector2D(Camera->GetForwardVector()));
     const FVector Scale(InfantrySpriteScale);
     Transforms.SetNumUninitialized(Orcs.Num());
     for(int32 I=0;I<Orcs.Num();++I) {
-        const auto& O=Orcs[I];
-        const float Motion=FVector2f::DotProduct(O.Velocity,ScreenRight);
-        const int32 Facing=Motion>16.f?2:Motion<-16.f?0:1;
+        auto& O=Orcs[I];
+        if(O.Kind==0) {
+            // The atlas starts with the rear view, then turns clockwise on screen.
+            FVector2f Heading=O.InfantryHeading;
+            if(Heading.IsNearlyZero())Heading=O.Velocity;
+            if(Heading.IsNearlyZero())Heading=FVector2f(1,0);
+            FVector2f AwayFromCamera=O.Position-CameraPosition;
+            if(AwayFromCamera.IsNearlyZero())AwayFromCamera=CameraForward;
+            const float Angle=FMath::Atan2(FVector2f::CrossProduct(AwayFromCamera,Heading),
+                FVector2f::DotProduct(AwayFromCamera,Heading));
+            const int32 Row=(FMath::RoundToInt(Angle*(4.f/PI))+8)%8;
+            if(Row!=O.InfantrySpriteRow) {
+                Crowd->SetCustomDataValue(I,1,Row,false);
+                O.InfantrySpriteRow=Row;
+            }
+        }
         const FVector Foot=WorldAt(O.Position.X,O.Position.Y,4);
-        Transforms[I]=FTransform(Orientations[Facing],Foot+Centers[Facing],O.Kind==0?Scale:FVector(.00001));
+        Transforms[I]=FTransform(Billboard,Foot+CenterOffset,O.Kind==0?Scale:FVector(.00001));
     }
     if(Transforms.Num())Crowd->BatchUpdateInstancesTransforms(0,Transforms,false,true,true);
     RefreshCombatMeshes();
@@ -353,11 +372,14 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
         const int32 FXKind=P.Kind==3?5:P.Kind==4?3:P.Kind==5?4:P.Kind==6?13:P.Kind==7?14:P.Kind;
         const bool Projectile=P.Kind==0||P.Kind==1||P.Kind==3||P.Kind==7;
         const float Life=Projectile?FMath::Max(.08f,float(FVector::Dist(Muzzle,Destination))/(P.Kind==0||P.Kind==7?5200.f:P.Kind==1?1800.f:2300.f)):P.Kind==2?.30f:P.Kind==4?.34f:P.Kind==6?1.f:.17f;
+        if(P.Kind==6)Effects.RemoveAllSwap([&P](const FSiegeEffect& Effect){return Effect.Kind==13&&Effect.SourceTowerId==P.TowerId;});
         Effects.Add({Muzzle,Destination,Life,Life,FXKind,Projectile?Amount:0,Orcs[Target].Id,Radius});
         Effects.Last().SourceTowerId=P.TowerId;Effects.Last().VeteranBeam=P.Kind==6&&IsVeteran(P);
         if(P.Kind==1)Effects.Add({Muzzle,Destination,Life+1.4f,Life+1.4f,12,0,0,Life});
-        if(Projectile)Effects.Add({Muzzle,Muzzle,.075f,.075f,6});
-        else if(Radius>0) {
+        if(Projectile) {
+            const float FlashLightRadius=P.Kind==0||P.Kind==7?170.f:0.f;
+            Effects.Add({Muzzle,Muzzle,.075f,.075f,6,0,0,FlashLightRadius});
+        } else if(Radius>0) {
             const FVector2f Center=Orcs[Target].Position;
             // Snapshot endpoints before damage can kill any of the victims.
             // Every secondary victim gets one visible branch and exactly one hit.
@@ -474,7 +496,7 @@ void ASiegeGameMode::Tick(float Dt) {
             if(IconsReady)StartupRenderFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
             return;
         }
-        TankSprites->ClearInstances();TankSpriteShadows->ClearInstances();ProjectileCores->ClearInstances();NativeTracers->ClearInstances();NativeParticlesUsed.Reset();FinishNativeWeapons();ReadyToPlay=true;
+        TankSprites->ClearInstances();TankSpriteShadows->ClearInstances();WeaponFX->ClearInstances();ProjectileCores->ClearInstances();NativeTracers->ClearInstances();NativeParticlesUsed.Reset();FinishNativeWeapons();ReadyToPlay=true;
         UE_LOG(LogTemp,Display,TEXT("Startup resources ready: shaders, textures, scene and build icons prepared before gameplay."));
         return;
     }
@@ -503,7 +525,8 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
     if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();Selected=-1;}
-    if(PC->WasInputKeyJustPressed(EKeys::F9)){Reset();Stress=true;Lives=1000000;Gold=99999;SpawnHorde(8000,true);}
+    if(PC->WasInputKeyJustPressed(EKeys::F9)){Reset();Stress=true;SpawnHorde(8000,true);}
+    const FVector PreviousViewLocation=Camera->GetComponentLocation();
     FinishNativeWeapons();UpdateCamera(*PC,Dt);
     if(!Paused&&!Finished) {
         float SimDt=FMath::Min(Dt,.05f)*Speed;GameTime+=SimDt;
@@ -526,7 +549,7 @@ void ASiegeGameMode::Tick(float Dt) {
         } else Intermission=0;
         if(Lives<=0)Finished=true;
     }
-    else if(!CrowdViewRotation.Equals(Camera->GetComponentQuat())) {
+    else if(!CrowdViewRotation.Equals(Camera->GetComponentQuat())||!PreviousViewLocation.Equals(Camera->GetComponentLocation())) {
         UpdateCrowd();UpdateWeaponFX(0);
     }
     if(VerifyMode)Verify();

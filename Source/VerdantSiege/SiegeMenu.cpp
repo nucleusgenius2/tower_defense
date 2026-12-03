@@ -139,10 +139,13 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     if(!Save){MenuMessage=TEXT("Сохранение отсутствует или повреждено.");MenuConfirm=false;return false;}
     // Validate the complete snapshot before changing the current match.
     Reset();
-    Gold=Save->Gold;Lives=Save->Lives;Wave=Save->Wave;Kills=Save->Kills;
+    Gold=Save->Gold;Wave=Save->Wave;Kills=Save->Kills;
     WaveRemaining=Save->WaveRemaining;TotalSpawned=Save->TotalSpawned;Leaks=Save->Leaks;
     GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
-    Paused=Save->Paused;Finished=Save->Finished;Stress=Save->Stress;TankSpriteWave=Save->TankSpriteWave;
+    Stress=Save->Stress;
+    Lives=UsesTestRules()?MaxLives:Save->Lives;
+    // A previous defeat can be resumed when base healing is enabled.
+    Paused=Save->Paused;Finished=Save->Finished&&(!UsesTestRules()||Save->Lives>0);TankSpriteWave=Save->TankSpriteWave;
     NextTowerId=Save->Version>=3?Save->NextTowerId:1;
     for(int32 I=0;I<Pads.Num();++I) {
         auto& P=Pads[I];const auto& S=Save->Pads[I];

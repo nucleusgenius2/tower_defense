@@ -28,6 +28,8 @@ struct FSiegeTowerSpec {
 
 struct FSiegeOrc {
     FVector2f Position=FVector2f::ZeroVector,Velocity=FVector2f::ZeroVector;
+    FVector2f InfantryHeading=FVector2f::ZeroVector;
+    int32 InfantrySpriteRow=INDEX_NONE;
     float Health=60, Phase=0, Slow=0;
     int32 Next=-1;
     bool Alive=true;
@@ -41,6 +43,7 @@ struct FSiegePad {
     UStaticMeshComponent* Head=nullptr;
     TArray<UStaticMeshComponent*> Parts;
     int32 TowerId=0,Experience=0;
+    double RankAnimationStart=-1.0;
 };
 struct FSiegeEffect {
     FVector A,B;
@@ -91,6 +94,8 @@ public:
     static bool IsTank(int32 Kind){return Kind==1||Kind==3;}
     static constexpr float TankGap=360.f;
     bool Build(int32 Pad,int32 Kind);
+    bool UsesTestRules() const {return TestMode||Stress;}
+    bool CanAfford(int32 Cost) const {return UsesTestRules()||Gold>=Cost;}
     static int32 TowerCost(int32 Kind){return Kind>=0&&Kind<TowerTypes?TowerSpec(Kind).Cost:MAX_int32;}
     static bool CanTarget(int32 TowerKind,int32 EnemyKind){return (TowerKind==3)==(EnemyKind==2);}
     FVector EnemyLocation(const FSiegeOrc& Enemy) const;
@@ -161,15 +166,10 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Missiles;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CombatLights;
     UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> CombatVolumes;
-    UPROPERTY() TObjectPtr<UParticleSystem> M5Artillery;
     UPROPERTY() TObjectPtr<UParticleSystem> M5Lightning;
     UPROPERTY() TObjectPtr<UParticleSystem> M5LightningMuzzle;
-    UPROPERTY() TObjectPtr<UParticleSystem> M5LightningImpact;
-    UPROPERTY() TObjectPtr<UParticleSystem> M5LightningEnd;
     UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranLightning;
     UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranMuzzle;
-    UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranImpact;
-    UPROPERTY() TObjectPtr<UParticleSystem> M5VeteranEnd;
     UPROPERTY() TArray<TObjectPtr<UParticleSystemComponent>> NativeParticles;
     TArray<int32> NativeParticleIds;
     TSet<int32> NativeParticlesUsed;
@@ -179,6 +179,7 @@ public:
     TArray<FVector> HeadlampOffsets;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> CombatModelMaterials;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WeaponTints;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> VeteranElectricTint;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> UIAssets;
     UPROPERTY() TObjectPtr<UTexture2D> ResourceFrame;
     UPROPERTY() TObjectPtr<UTexture2D> EscMenuFrame;
@@ -220,7 +221,7 @@ private:
     void UpdateWeaponFX(float Dt);
     void LoadNativeWeapons();
     void AdvanceNativeWeapon(UParticleSystemComponent& Component,float Dt);
-    void RenderNativeWeapon(FSiegeEffect& Effect,FVector At,FQuat Rotation,int32 Layer=0);
+    void RenderNativeWeapon(FSiegeEffect& Effect,FVector At,FQuat Rotation,bool Muzzle=false);
     void FinishNativeWeapons();
     void CreateCombatMeshes();
     void VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check);
@@ -262,7 +263,7 @@ private:
     void RenderBuildIcons();
     UStaticMeshComponent* Piece(FName Mesh,FVector Position,FVector Scale,UMaterialInstanceDynamic* Material,FRotator Rotation=FRotator::ZeroRotator);
     float VerifyClock=0;
-    bool VerifyMode=false,Verified=false;
+    bool TestMode=false,VerifyMode=false,Verified=false;
     bool IconsReady=false;
     bool StartupFenceQueued=false;
     int32 StartupStableFrames=0;

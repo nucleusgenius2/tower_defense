@@ -43,10 +43,14 @@ void ASiegeGameMode::ReviewTankSprites() {
         Reset();StartTankSpriteWave();
         Check(TEXT("extra wave adds twelve sprites without consuming a normal wave"),Alive==12&&Wave==0&&TankSpriteWave&&TankSprites->GetInstanceCount()==12&&TankBodies->GetInstanceCount()==0);
         Check(TEXT("spawn queues have real gaps between tanks"),TrafficOK());
+        const FTransform SavedCamera=Camera->GetComponentTransform();
+        const FVector Target=WorldAt(-480,0,45),Eye=Target+FVector(850,850,2100);
+        Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());UpdateCrowd();
         UpdateWeaponFX(0);int32 White=0,Red=0;
         for(auto L:HeadlightLights)White+=L->IsVisible()&&L->GetLightColor().Equals(FLinearColor::White,.01f)&&L->IntensityUnits==ELightUnits::Lumens;
         for(auto L:TankTailLights)Red+=L->IsVisible()&&L->GetLightColor().R>.95f&&L->GetLightColor().G<.02f&&L->IntensityUnits==ELightUnits::Lumens;
-        Check(TEXT("sprite tanks have eight white headlights and eight red tail lights with real surface lighting"),White==8&&Red==8);
+        Check(TEXT("all twelve visible sprite tanks have paired white headlights and share eight red tail lights"),White==24&&Red==8);
+        Camera->SetWorldTransform(SavedCamera);
         Check(TEXT("tank sprites use only a view index and no running gear phase"),TankSprites->NumCustomDataFloats==1);
         for(int32 Step=0;Step<600;++Step)Simulate(1.f/60);
         Check(TEXT("tanks accelerate and keep straight parallel lanes and gaps for ten seconds"),TrafficOK()&&Orcs[0].Velocity.X>90&&Orcs[0].Velocity.X<=96.01f);

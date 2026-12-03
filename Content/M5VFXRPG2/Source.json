@@ -4,15 +4,10 @@
   "selected_effects": [
     "/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning",
     "/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning1",
-    "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End",
-    "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End1",
-    "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning",
-    "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning1",
     "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning",
-    "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1",
-    "/Game/M5VFXRPG2/Projectile/Ribbon_proj/Proj_00_R_S_YLight"
+    "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1"
   ],
-  "changes": "Complete original Beam_00 and orange Beam_01 presets from ThirdPersonCharacter_Fix defaults: native beam, muzzle, impact and beam-end systems, with original materials, curves, noise and texture settings. Beam_01 is used by veteran electric turrets. No custom lightning material. Artillery is tinted yellow on a separate runtime copy.",
+  "changes": "Beam_00 and Beam_01 use the original Cascade beams and muzzle flashes. The game draws the contact spark in its shared weapon mesh. Runtime beam materials repeat the pattern along long shots, use a single transverse tile for orange and keep the thin arcs visible between flashes.",
   "files": [
     {
       "file": "Content/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_03_Inst.uasset",
@@ -23,38 +18,11 @@
       ]
     },
     {
-      "file": "Content/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_18_Inst.uasset",
-      "sha256": "a10e6977de5cb570415b45918f91eea5257133ecf5aab1f3ed4e22f057bfcae0",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/ff_circle/ff_circle18",
-        "/Game/M5VFXRPG2/Materials/Master/Basic_Add_Mat"
-      ]
-    },
-    {
       "file": "Content/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_20_Inst.uasset",
       "sha256": "e9d2ab7d3c5ec49bf9bf26f8fe0b67fecff8cad9a9f6ca256e3fbbdd06e48d11",
       "registry_dependencies": [
         "/Game/M5VFXRPG2/Textures/ff_circle/ff_circle20",
         "/Game/M5VFXRPG2/Materials/Master/Basic_Add_Mat"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/Inst/Basic_Mat_Inst2.uasset",
-      "sha256": "0923292f5ab32b3cc200def46634ea3e310b90c65b3620fd748e39bbd031a696",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/Master/Basic_Mat",
-        "/Game/M5VFXRPG2/Textures/Fav_tex/circle_00"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/Inst/Beam_Mat_Inst4.uasset",
-      "sha256": "63070efa629cd95b4e8aec6d7ba942151198878ec8de26a13a215c22cbab8ec7",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/Master/Beam_Mat",
-        "/Game/M5VFXRPG2/Textures/Fav_tex/ColorGradientMap",
-        "/Game/M5VFXRPG2/Textures/Fav_tex/Tale_flow_06",
-        "/Game/M5VFXRPG2/Textures/ff_flow/ff_flow24_2",
-        "/Game/M5VFXRPG2/Textures/ff_flow/ff_flow25"
       ]
     },
     {
@@ -82,38 +50,6 @@
       ]
     },
     {
-      "file": "Content/M5VFXRPG2/Materials/Inst/Lightning5_Inst.uasset",
-      "sha256": "b0f7f1d811376fe91ec7ddef5b6ba5fde4e4f6fe989501a24fb995f8a689ebae",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/Fav_tex/Lightning5",
-        "/Game/M5VFXRPG2/Materials/Master/SubUV_Mat"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/Inst/SubUV_Mat_Inst.uasset",
-      "sha256": "f574170dfa89bf99f313cb1bc3572e663284db50e47a07209191e59cf5083ebb",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/ff_debris/ff_debris11",
-        "/Game/M5VFXRPG2/Materials/Master/SubUV_Mat"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/LF_Inst/LF_05_Inst.uasset",
-      "sha256": "471475c69d947f6199a9929a59174f8ff506871de94c6e6e102589c95c54d721",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/lf/LF_05",
-        "/Game/M5VFXRPG2/Materials/Master/Basic_Add_Mat"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/LF_Inst/LF_14_Inst.uasset",
-      "sha256": "1e17698cb9e59748235b6405ac8aef738760e3a0b1f6499b59dd1dd08760cda4",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/lf/LF_14",
-        "/Game/M5VFXRPG2/Materials/Master/Basic_Add_Mat"
-      ]
-    },
-    {
       "file": "Content/M5VFXRPG2/Materials/Master/Basic_Add_Mat.uasset",
       "sha256": "b0779612adbd87795bbafd6f1f1d36d446cac35fecbeb43f859586c620885b87",
       "registry_dependencies": [
@@ -122,34 +58,11 @@
       ]
     },
     {
-      "file": "Content/M5VFXRPG2/Materials/Master/Basic_Mat.uasset",
-      "sha256": "292d7ac380427c772289ec1774f78fb260f3ba485d38c384ab9366f0b53d0c97",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/lf/LF_18"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/Master/Beam_Mat.uasset",
-      "sha256": "ab21bf3ab1e2c997feb9d857796d9b7bac2cf038e84299de59d8ca90c6c129f7",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/Fav_tex/Tale_flow_mask",
-        "/Game/M5VFXRPG2/Textures/ff_flow/ff_flow22",
-        "/Game/M5VFXRPG2/Textures/ff_flow/ff_flow25"
-      ]
-    },
-    {
       "file": "Content/M5VFXRPG2/Materials/Master/ColorMask_Test_Mat.uasset",
       "sha256": "5f92c23e69fd5cf0fc5906e13f610e0a694e02ef0b6ab6a04dd824c5e60f27b4",
       "registry_dependencies": [
         "/Game/M5VFXRPG2/Textures/ff_etc/ColorMask_Test2",
         "/Game/M5VFXRPG2/Textures/ff_etc/Lightning"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Materials/Master/SubUV_Mat.uasset",
-      "sha256": "9d913c36aebf4dff1e80f0147a82c7785c4c66b90483af48c177724937f0df50",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Textures/Fav_tex/bk_fu_b"
       ]
     },
     {
@@ -165,44 +78,6 @@
       "registry_dependencies": [
         "/Game/M5VFXRPG2/Materials/Inst/ColorMask_Test_Mat_Inst2",
         "/Game/M5VFXRPG2/Materials/Inst/ColorMask_Test_Mat_Inst3"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End.uasset",
-      "sha256": "f1b198b2dbef8dd8397a7641df7faf67b17a4884b36b5e9ec0c4b7eafe37c5f0",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_18_Inst",
-        "/Game/M5VFXRPG2/Materials/LF_Inst/LF_05_Inst"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End1.uasset",
-      "sha256": "cc3fa88a23d06c13bf182ad156daa7c3e6a6499c02f3c041dd162af7663f9ea7",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_18_Inst",
-        "/Game/M5VFXRPG2/Materials/LF_Inst/LF_05_Inst"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning.uasset",
-      "sha256": "23aef7821f458c5d2567aa03dbe4290c666503392af902a9954504c06e0bd75c",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_18_Inst",
-        "/Game/M5VFXRPG2/Materials/Inst/Lightning5_Inst",
-        "/Game/M5VFXRPG2/Materials/Inst/SubUV_Mat_Inst",
-        "/Game/M5VFXRPG2/Materials/LF_Inst/LF_05_Inst",
-        "/Game/M5VFXRPG2/Materials/LF_Inst/LF_14_Inst"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning1.uasset",
-      "sha256": "0d2df3567f18f484d89cb9ea71f02558cfcc97d38cc9cd7c6e27bf479dcd3b57",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_18_Inst",
-        "/Game/M5VFXRPG2/Materials/Inst/Lightning5_Inst",
-        "/Game/M5VFXRPG2/Materials/Inst/SubUV_Mat_Inst",
-        "/Game/M5VFXRPG2/Materials/LF_Inst/LF_05_Inst",
-        "/Game/M5VFXRPG2/Materials/LF_Inst/LF_14_Inst"
       ]
     },
     {
@@ -222,46 +97,8 @@
       ]
     },
     {
-      "file": "Content/M5VFXRPG2/Projectile/Ribbon_proj/Proj_00_R_S_YLight.uasset",
-      "sha256": "17c4a6f1dbc25fc9c43e41680ddf91eaf14ae9c4411da66ed4a5a1c19ab14e6a",
-      "registry_dependencies": [
-        "/Game/M5VFXRPG2/Materials/Inst/Basic_Mat_Inst2",
-        "/Game/M5VFXRPG2/Materials/Inst/Beam_Mat_Inst4"
-      ]
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/Fav_tex/ColorGradientMap.uasset",
-      "sha256": "f27c6f0a1537f4da95b28f0a99903b4014e404b7bbf88c45b186a0fdf654270d",
-      "registry_dependencies": []
-    },
-    {
       "file": "Content/M5VFXRPG2/Textures/Fav_tex/HitSpark_E.uasset",
       "sha256": "12d36de02520cfeac73dd12b33979f6b11f030610af2c5db9377c2be92e08aa7",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/Fav_tex/Lightning5.uasset",
-      "sha256": "2be71bfc08898927b3c05ac2cfbb55d21a60dc79b72197ce310e9bd6273c8b58",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/Fav_tex/Tale_flow_06.uasset",
-      "sha256": "edc043ab1270dedc09fa759b23a455c9df85e9e8800264e9899122bd9032400f",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/Fav_tex/Tale_flow_mask.uasset",
-      "sha256": "045ec953cb163f3517be5d5d1401d1d6d852a98833f2b963cabaed7e8b3b12a7",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/Fav_tex/bk_fu_b.uasset",
-      "sha256": "54c6f06e5995cde5ca1d5d03b509d02f627041c535116ec7ad59159e43fc2bd3",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/Fav_tex/circle_00.uasset",
-      "sha256": "4325d1dcd082d1e22609a3e91b08b52f148bbc196511086cb03ea31c0392ba68",
       "registry_dependencies": []
     },
     {
@@ -270,58 +107,23 @@
       "registry_dependencies": []
     },
     {
-      "file": "Content/M5VFXRPG2/Textures/ff_circle/ff_circle18.uasset",
-      "sha256": "d14f954a7603b4a34c8540d00a8ab3ee739564b2491e45b0d7a5d817df927169",
-      "registry_dependencies": []
-    },
-    {
       "file": "Content/M5VFXRPG2/Textures/ff_circle/ff_circle20.uasset",
       "sha256": "4a6f3c0bfafd44800af44b6e03dfc3cebcdc8841dae40a1a4b2f111a94586848",
       "registry_dependencies": []
     },
     {
-      "file": "Content/M5VFXRPG2/Textures/ff_debris/ff_debris11.uasset",
-      "sha256": "965675435dcb3eb0c600ff42bd1171513ecd2896cf4972b7a41a9e4c9e59b052",
-      "registry_dependencies": []
-    },
-    {
       "file": "Content/M5VFXRPG2/Textures/ff_etc/ColorMask_Test2.uasset",
-      "sha256": "a4f5d794784e13b4611c591e84f0a0df930f51ccaacaa4881caf2d76a7642961",
+      "sha256": "dc4ed9592e50b229ca227589b3fbab565ac404a310bd779a16e9d2f2a9e6e869",
       "registry_dependencies": []
     },
     {
       "file": "Content/M5VFXRPG2/Textures/ff_etc/Lightning.uasset",
-      "sha256": "f33dd9c11412af9f0785eeea80ab5af1f8cb77edec61b0e2920b28c5f548ad56",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/ff_flow/ff_flow22.uasset",
-      "sha256": "33c609c7d8a8e9c76ccd03ac268414238b1ee4832293ea37925d96a1492bb5fb",
+      "sha256": "1ba1483db1b9dda157d402c138a4faaaf64089c3dc9fa5e39b7ffb8fb66b89a7",
       "registry_dependencies": []
     },
     {
       "file": "Content/M5VFXRPG2/Textures/ff_flow/ff_flow24_2.uasset",
-      "sha256": "fd05034f91c19ef2843838baa2367de854366b761771982efe6a0953ae2c69fe",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/ff_flow/ff_flow25.uasset",
-      "sha256": "b85c7572cd3b95e11e6da60a67f17ddf93a1a901b80903c408dde40c2d3fa0e2",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/lf/LF_05.uasset",
-      "sha256": "010647a27b7e2231e8727567c68a206321e3c4a109bf147efb9fcc73afbb64d4",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/lf/LF_14.uasset",
-      "sha256": "d6f90b9bb48d93bb07a5eed88c248f4eba0fb931e58ab6e9663a26eb7c6c48e3",
-      "registry_dependencies": []
-    },
-    {
-      "file": "Content/M5VFXRPG2/Textures/lf/LF_18.uasset",
-      "sha256": "db0ee8de661d90bb58796ef201794c67a1b519398642121bdb162e502fd0b058",
+      "sha256": "1acd45a7c453cf1f874228c15607b6065fefdd0b3ff4abfae9b53ce44eccb855",
       "registry_dependencies": []
     }
   ],

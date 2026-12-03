@@ -55,6 +55,11 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
         Corpses->GetInstanceCount()==1&&Effects.Num()==1&&Effects[0].Damage==128&&
         Orcs[0].Position.Equals(Position)&&Orcs[0].Phase==Phase&&Orcs[0].Health==23&&Orcs[0].Slow==1.75f&&
         Camera->GetComponentLocation().Equals(Eye,.01));
+    Lives=0;Finished=true;
+    TestMode=true;
+    Check(TEXT("test mode resumes a save with an old defeat"),
+        SaveSlot(4)&&LoadSlot(4)&&!Finished&&Lives==MaxLives&&Wave==3&&Orcs.Num()==11);
+    TestMode=false;
     const TArray<uint8> Bad={0,1,2,3};
     const bool Wrote=FFileHelper::SaveArrayToFile(Bad,*Path);
     Check(TEXT("corrupt save is rejected without changing the current match"),

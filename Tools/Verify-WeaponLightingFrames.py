@@ -45,14 +45,14 @@ check('one flying shell no longer lights the distant terrain',abs(d.mean())<2 an
       mean_distant_rgb_increase=d.mean(axis=(0,1)).tolist(),lit_pixel_fraction=float(np.mean(d.max(axis=2)>5)))
 d=pair('ElectricTower','ElectricBefore',(500,440,1070,610))
 visible=int(np.sum((d[:,:,2]>30)&(d[:,:,1]>15)))
-check('native electric beam is visibly rendered between tower and target',visible>1500,
+check('electric beam is visibly rendered between tower and target',visible>1500,
       beam_pixels_above_user_missing_beam_reference=visible)
 tracer=np.asarray(Image.open(folder/'NewTracerTower.png').convert('RGB').crop((675,520,755,565)),dtype=float)
 visible=int(np.sum(tracer.min(axis=2)>215))
 check('new tracer renders as an emissive projectile',visible>30,bright_projectile_pixels=visible)
 d=pair('SmokeOnly','SmokeDisabled',(300,260,1150,600))
 dark=int(np.sum(d.mean(axis=2)<-3))
-check('unlit artillery smoke darkens the scene without any smoke billboard',dark>2000 and d.mean()<-.3,
+check('the lingering artillery wake darkens the scene after impact',dark>2000 and d.mean()<-.3,
       darkened_pixels=dark,mean_rgb_change=d.mean(axis=(0,1)).tolist())
 tread=np.abs(pair('TracksPhase0','TracksPhase1',(612,574,790,608)))
 hull=np.abs(pair('TracksPhase0','TracksPhase1',(640,495,745,540)))
@@ -66,7 +66,7 @@ for frame in flight['checks']:
     if name.startswith('Electric'):
         d=pair(name,'ElectricBefore',(500,440,1070,610))
         visible=int(np.sum((d[:,:,2]>30)&(d[:,:,1]>15)))
-        check(name+' renders the native beam during an ordinary game tick',frame['passed'] and visible>150,
+        check(name+' renders the archive beam during an ordinary game tick',frame['passed'] and visible>150,
               beam_pixels=visible,active_particles=frame['particles'])
     else:
         x,y=frame['screen_x'],frame['screen_y']
@@ -90,14 +90,10 @@ def beam_width(path):
     return float(np.median(bright.sum(axis=0)))
 approved=beam_width(reference)
 widths=[beam_width(folder/('ElectricFlight'+str(i)+'.png')) for i in (1,2,3)]
-# The original preset has authored opacity/width curves. Record its phases
-# against the reference instead of overriding those curves to force equality.
-(folder/'NativeBeamWidthMeasurements.json').write_text(json.dumps(dict(approved_width_pixels=approved,phase_width_pixels=widths,mode='original Beam_00 authored curves'),indent=2)+'\n')
-# Ribbon emitters maintain internal source-history time; their visible output
-# and travel are checked above. This elapsed clock check applies to the beam.
+(folder/'BeamWidthMeasurements.json').write_text(json.dumps(dict(approved_width_pixels=approved,phase_width_pixels=widths,mode='original Cascade beam'),indent=2)+'\n')
 ages=[f for f in flight['checks'] if f['name'].startswith('Electric')]
-check('native particles follow gameplay time without ageing early on slow frames',
-      all(f['particle_sim_age']<=f['time']+.06 for f in ages),
+check('electric particles follow the shot clock on slow frames',
+      all(f['particle_sim_age']<=f['time']+.06 and f['particles']>0 for f in ages),
       maximum_particle_time_lead=max(f['particle_sim_age']-f['time'] for f in ages))
 passed=all(c['passed'] for c in checks)
 (folder/'RenderedFrameChecks.json').write_text(json.dumps(dict(passed=passed,checks=checks),indent=2)+'\n',encoding='utf-8')

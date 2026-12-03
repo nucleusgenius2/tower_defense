@@ -80,7 +80,7 @@ void ASiegeGameMode::UpdatePlacement(FVector2D Screen,bool PointerInWorld) {
             PlacementVisible=ScreenToWorld(Screen,Ground);
             if(PlacementVisible)PlacementPosition=WorldAt(Ground.X,Ground.Y,8);
         }
-        PlacementValid=PlacementVisible&&Pads.IsValidIndex(PlacementPad)&&Pads[PlacementPad].Kind<0&&Gold>=TowerCost(BuildKind);
+        PlacementValid=PlacementVisible&&Pads.IsValidIndex(PlacementPad)&&Pads[PlacementPad].Kind<0&&CanAfford(TowerCost(BuildKind));
     }
     if(PlacementVisible) {
         if(PlacementGhost.Kind!=BuildKind) {
