@@ -1,0 +1,171 @@
+#include "SiegeWorld.h"
+#include "SiegeSaveGame.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
+
+namespace {
+bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
+    if(!Save||Save->Version<1||Save->Version>3||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
+        Save->Effects.Num()>32000||Save->Corpses.Num()>600||Save->Gold<0||Save->Lives<0||
+        Save->Wave<0||Save->Wave>10||Save->WaveRemaining<0||Save->WaveRemaining>10000||
+        Save->Kills<0||Save->TotalSpawned<0||Save->Leaks<0||
+        !FMath::IsFinite(Save->GameTime)||Save->GameTime<0||
+        (Save->Speed!=1&&Save->Speed!=2&&Save->Speed!=3)||
+        !FMath::IsFinite(Save->SpawnClock)||Save->SpawnClock<0||
+        !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
+        Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
+        !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
+    for(const auto& P:Save->Pads)if(P.Kind< -1||P.Kind>=ASiegeGameMode::TowerTypes||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
+        !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim))return false;
+    if(Save->Version>=3) {
+        if(Save->NextTowerId<1)return false;
+        TSet<int32> TowerIds;
+        for(const auto& P:Save->Pads) {
+            if(P.Experience<0||P.Experience>ASiegeGameMode::VeteranKills||P.TowerId<0)return false;
+            if(P.Kind<0){if(P.TowerId!=0||P.Experience!=0)return false;continue;}
+            if(P.TowerId==0||P.TowerId>=Save->NextTowerId||TowerIds.Contains(P.TowerId))return false;
+            TowerIds.Add(P.TowerId);
+        }
+        for(const auto& E:Save->Effects)if(E.SourceTowerId<0||E.SourceTowerId>=Save->NextTowerId||(E.VeteranBeam&&E.Kind!=13))return false;
+    }
+    for(const auto& O:Save->Orcs)if(O.Position.ContainsNaN()||O.Velocity.ContainsNaN()||
+        FMath::Abs(O.Position.X)>30000||FMath::Abs(O.Position.Y)>30000||
+        !FMath::IsFinite(O.Health)||!FMath::IsFinite(O.Phase)||!FMath::IsFinite(O.Slow)||
+        (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>3||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
+    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>14||
+        !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
+        !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
+    for(const auto& T:Save->Corpses)if(T.ContainsNaN())return false;
+    return true;
+}
+
+USiegeSaveGame* ReadSave(const FString& Path,int32 PadCount) {
+    const int64 Size=IFileManager::Get().FileSize(*Path);
+    if(Size<64||Size>16*1024*1024)return nullptr;
+    TArray<uint8> Bytes;
+    if(!FFileHelper::LoadFileToArray(Bytes,*Path))return nullptr;
+    // Reject damaged/truncated snapshots before Unreal deserializes array sizes.
+    uint8 Digest[16];const int32 PayloadSize=Bytes.Num()-16;
+    FMD5 Hash;Hash.Update(Bytes.GetData(),PayloadSize);Hash.Final(Digest);
+    if(Bytes[0]!='G'||Bytes[1]!='V'||Bytes[2]!='A'||Bytes[3]!='S'||
+        FMemory::Memcmp(Digest,Bytes.GetData()+PayloadSize,16)!=0)return nullptr;
+    Bytes.SetNum(PayloadSize,EAllowShrinking::No);
+    auto* Save=Cast<USiegeSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+    return ValidSave(Save,PadCount)?Save:nullptr;
+}
+}
+
+void ASiegeGameMode::ToggleMenu() {
+    MenuOpen=!MenuOpen;MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();
+    CameraDragging=false;
+    if(MenuOpen){CancelPlacement();Selected=-1;}
+}
+
+void ASiegeGameMode::OpenSaveMenu(bool Loading) {
+    MenuScreen=Loading?2:1;MenuSlot=0;MenuConfirm=false;MenuMessage.Empty();RefreshSaveSlots();
+}
+
+FString ASiegeGameMode::SaveSlotPath(int32 Slot) const {
+    if(Slot<0||Slot>=5)return FString();
+    FString Root=FPaths::ProjectSavedDir()/TEXT("SaveGames");
+    FParse::Value(FCommandLine::Get(),TEXT("SiegeSaveDir="),Root);
+    Root=FPaths::ConvertRelativePathToFull(Root);FPaths::NormalizeDirectoryName(Root);
+    if(!Root.StartsWith(TEXT("F:/"),ESearchCase::IgnoreCase))return FString();
+    return Root/FString::Printf(TEXT("Slot%02d.sav"),Slot+1);
+}
+
+void ASiegeGameMode::RefreshSaveSlots() {
+    SaveSlotLabels.SetNum(5);SaveSlotExists.Init(false,5);
+    for(int32 I=0;I<5;++I) {
+        const FString Path=SaveSlotPath(I);
+        if(Path.IsEmpty()){SaveSlotLabels[I]=TEXT("Недоступен");continue;}
+        const bool Exists=IFileManager::Get().FileExists(*Path);
+        auto* Save=Exists?ReadSave(Path,Pads.Num()):nullptr;
+        SaveSlotExists[I]=Save!=nullptr;
+        SaveSlotLabels[I]=Save?FString::Printf(TEXT("Волна %d · HP %d · %s"),Save->Wave,Save->Lives,
+            *IFileManager::Get().GetTimeStamp(*Path).ToString(TEXT("%d.%m %H:%M"))):
+            Exists?TEXT("Повреждённое сохранение"):TEXT("Пустой слот");
+    }
+}
+
+bool ASiegeGameMode::SaveSlot(int32 Slot) {
+    const FString Path=SaveSlotPath(Slot);
+    if(Path.IsEmpty()){MenuMessage=TEXT("Сохранения доступны только на диске F:.");return false;}
+    auto* Save=NewObject<USiegeSaveGame>();
+    Save->NextTowerId=NextTowerId;
+    Save->Gold=Gold;Save->Lives=Lives;Save->Wave=Wave;Save->Kills=Kills;
+    Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
+    Save->GameTime=GameTime;Save->Speed=Speed;Save->SpawnClock=SpawnClock;Save->Intermission=Intermission;
+    Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->TankSpriteWave=TankSpriteWave;
+    Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
+    for(const auto& P:Pads) {
+        FSiegeSavedPad S;S.Kind=P.Kind;S.Level=P.Level;S.Cooldown=P.Cooldown;
+        S.Aim=P.Head?P.Head->GetComponentRotation().Yaw:P.Aim;S.TowerId=P.TowerId;S.Experience=P.Experience;Save->Pads.Add(S);
+    }
+    for(const auto& O:Orcs) {
+        FSiegeSavedOrc S;S.Position=FVector2D(O.Position);S.Velocity=FVector2D(O.Velocity);
+        S.Health=O.Health;S.Phase=O.Phase;S.Slow=O.Slow;S.Alive=O.Alive;S.Kind=O.Kind;S.Id=O.Id;S.TankLane=O.TankLane;Save->Orcs.Add(S);
+    }
+    for(const auto& E:Effects) {
+        FSiegeSavedEffect S;S.A=E.A;S.B=E.B;S.Life=E.Life;S.MaxLife=E.MaxLife;
+        S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;Save->Effects.Add(S);
+    }
+    for(int32 I=0;I<Corpses->GetInstanceCount();++I){FTransform T;Corpses->GetInstanceTransform(I,T);Save->Corpses.Add(T);}
+    TArray<uint8> Bytes;
+    // Write a sibling file first so a failed save preserves the previous slot.
+    const FString Pending=Path+TEXT(".pending");
+    const bool Serialized=ValidSave(Save,Pads.Num())&&UGameplayStatics::SaveGameToMemory(Save,Bytes);
+    if(Serialized){uint8 Digest[16];FMD5 Hash;Hash.Update(Bytes.GetData(),Bytes.Num());Hash.Final(Digest);Bytes.Append(Digest,16);}
+    const bool OK=Serialized&&
+        IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path),true)&&
+        FFileHelper::SaveArrayToFile(Bytes,*Pending)&&
+        IFileManager::Get().Move(*Path,*Pending,true,true);
+    if(!OK&&IFileManager::Get().FileExists(*Pending))IFileManager::Get().Delete(*Pending);
+    MenuMessage=OK?TEXT("Игра сохранена."):TEXT("Не удалось сохранить игру.");
+    MenuConfirm=false;RefreshSaveSlots();return OK;
+}
+
+bool ASiegeGameMode::LoadSlot(int32 Slot) {
+    const FString Path=SaveSlotPath(Slot);
+    auto* Save=Path.IsEmpty()?nullptr:ReadSave(Path,Pads.Num());
+    if(!Save){MenuMessage=TEXT("Сохранение отсутствует или повреждено.");MenuConfirm=false;return false;}
+    // Validate the complete snapshot before changing the current match.
+    Reset();
+    Gold=Save->Gold;Lives=Save->Lives;Wave=Save->Wave;Kills=Save->Kills;
+    WaveRemaining=Save->WaveRemaining;TotalSpawned=Save->TotalSpawned;Leaks=Save->Leaks;
+    GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
+    Paused=Save->Paused;Finished=Save->Finished;Stress=Save->Stress;TankSpriteWave=Save->TankSpriteWave;
+    NextTowerId=Save->Version>=3?Save->NextTowerId:1;
+    for(int32 I=0;I<Pads.Num();++I) {
+        auto& P=Pads[I];const auto& S=Save->Pads[I];
+        P.Kind=S.Kind;P.Level=S.Level;P.Cooldown=S.Cooldown;P.Aim=S.Aim;
+        P.TowerId=Save->Version>=3?S.TowerId:P.Kind>=0?NextTowerId++:0;
+        P.Experience=Save->Version>=3?S.Experience:0;CreateTower(I);
+        if(P.Head)P.Head->SetWorldRotation(FRotator(0,S.Aim,0));
+    }
+    for(const auto& S:Save->Orcs) {
+        FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
+        O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=S.Kind;O.TankLane=S.TankLane;O.Id=Save->Version>=2?S.Id:Orcs.Num()+1;Orcs.Add(O);
+        const int32 Instance=Crowd->AddInstance(FTransform::Identity);
+        Crowd->SetCustomDataValue(Instance,0,O.Phase,false);Alive+=O.Alive?1:0;
+    }
+    if(Save->Version>=2)for(const auto& S:Save->Effects) {
+        Effects.Add({S.A,S.B,S.Life,S.MaxLife,S.Kind,S.Damage,S.TargetId,S.Radius});
+        if(Save->Version>=3){Effects.Last().SourceTowerId=S.SourceTowerId;Effects.Last().VeteranBeam=S.VeteranBeam;}
+    }
+    Corpses->AddInstances(Save->Corpses,false,false,false);
+    CameraFocus=Save->CameraFocus;CameraOrbit=Save->CameraOrbit;CameraZoom=Save->CameraZoom;
+    const FVector Offset=CameraOrbit.Vector()*CameraZoom;
+    Camera->SetWorldLocationAndRotation(CameraFocus+Offset,(-Offset).Rotation());
+    UpdateCrowd();Crowd->MarkRenderStateDirty();UpdateWeaponFX(0);
+    MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();Notice=TEXT("Игра загружена.");NoticeTime=3;
+    return true;
+}

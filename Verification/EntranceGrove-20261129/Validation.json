@@ -1,0 +1,29 @@
+{
+  "entranceGrovePassed": true,
+  "fullSuitePassed": false,
+  "verifiedModule": "UnrealEditor-VerdantSiege-6467.dll",
+  "ownBuildSucceeded": true,
+  "loggedChecks": 81,
+  "failedChecks": 1,
+  "remainingFailure": [
+    "additional organic shelves expose more foothill rock with shallow positive relief"
+  ],
+  "remainingFailureContext": "Concurrent sand-shelf changes produced 9 shelves; that separate test requires at least 18.",
+  "shaderErrors": 0,
+  "groveTrees": 3,
+  "grovePlants": 384,
+  "groveStones": 8,
+  "rockShoulderHeightsCm": [
+    145,
+    190
+  ],
+  "roadSandAndPlatformsClear": true,
+  "visualReview": "Close and overview captures show two connected mossy rock shoulders, uneven grass and flowers, staggered trees and partly buried stone fragments.",
+  "newTextures": 0,
+  "sourceHashes": {
+    "vegetation": "6DB2EF88A1243134C9D65CD123DFBEA327715C6F004333433236B75B868BA9DC",
+    "forest": "E6416F9077E2744C078B5B8B856496975E19E63A573BB78A41238009877494F2",
+    "profile": "4C45C41D930FC6F6FBEFC50A135D3152DD9AAAF0E91551491033E3983D37C3A9",
+    "region": "E01E2AC108B240912E01998E2F267626342F6F92911B3A247B05C9A732690806"
+  }
+}

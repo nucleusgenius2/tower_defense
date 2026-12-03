@@ -1,0 +1,24 @@
+{
+  "build": "Succeeded",
+  "nativeChecks": 12,
+  "renderedChecks": 38,
+  "passed": true,
+  "files": [
+    {
+      "path": "Binaries/Win64/UnrealEditor-VerdantSiege-26122.dll",
+      "sha256": "DA178826410EC5770FD3D85DBA60EF9A5AE69E282024E1E1EF088E3842BDFD45"
+    },
+    {
+      "path": "Content/Art/TankSprites/HeavyTankAtlas.png",
+      "sha256": "0821EA2A75089C8627283933D29D69D0AD20C8B1CD4989C44C1422652643C152"
+    },
+    {
+      "path": "Content/Art/TankSprites/RunningGear.png",
+      "sha256": "C5319C99D72B3B916AE4B2933BC2EFA4AC78C5C55D96224F1A9182DAE39ED61F"
+    },
+    {
+      "path": "Shaders/TankRunningGear.ush",
+      "sha256": "FC472E575E89606E4C839F51ECC5B16C87B51B3A77A3855D652022F94B5EA113"
+    }
+  ]
+}

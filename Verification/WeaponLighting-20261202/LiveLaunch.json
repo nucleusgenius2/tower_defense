@@ -1,0 +1,13 @@
+{
+  "processId": 44948,
+  "window": "VerdantSiege (64-бит Development PCD3D_SM5) ",
+  "module": "F:\\TOWER_defense\\Binaries\\Win64\\UnrealEditor-VerdantSiege-26024.dll",
+  "log": "F:\\TOWER_defense\\Saved\\Runtime\\Game_4.log",
+  "startupReady": true,
+  "gameChecksPassed": true,
+  "gameChecks": 35,
+  "renderChecksPassed": true,
+  "renderChecks": 5,
+  "screenshot": "F:\\TOWER_defense\\Verification\\WeaponLighting-20261202\\LiveLaunch.png",
+  "taskCleaned": true
+}

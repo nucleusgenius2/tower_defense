@@ -1,0 +1,161 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "name": "Giant physically illuminates terrain with its own colour",
+      "passed": true,
+      "mean_rgb_increase": [
+        68.76234385964912,
+        45.30004210526316,
+        83.35146666666667
+      ],
+      "lit_pixel_fraction": 0.939766081871345
+    },
+    {
+      "name": "Fortress physically illuminates terrain with its own colour",
+      "passed": true,
+      "mean_rgb_increase": [
+        47.90642807017544,
+        68.41096140350878,
+        83.22052397660819
+      ],
+      "lit_pixel_fraction": 0.9402713450292398
+    },
+    {
+      "name": "projectile core stays yellow rather than white after tone mapping",
+      "passed": true,
+      "mean_core_rgb": [
+        247.03174132304954,
+        245.7036487689113,
+        152.9477899733017
+      ],
+      "yellow_core_fraction": 0.6440225452388015,
+      "white_core_fraction": 0.0
+    },
+    {
+      "name": "one flying shell no longer lights the distant terrain",
+      "passed": true,
+      "mean_distant_rgb_increase": [
+        -0.0512406015037594,
+        -0.04302631578947368,
+        -0.002530075187969925
+      ],
+      "lit_pixel_fraction": 2.255639097744361e-05
+    },
+    {
+      "name": "native electric beam is visibly rendered between tower and target",
+      "passed": true,
+      "beam_pixels_above_user_missing_beam_reference": 30809
+    },
+    {
+      "name": "new tracer renders as an emissive projectile",
+      "passed": true,
+      "bright_projectile_pixels": 164
+    },
+    {
+      "name": "unlit artillery smoke darkens the scene without any smoke billboard",
+      "passed": true,
+      "darkened_pixels": 76668,
+      "mean_rgb_change": [
+        -5.957117647058824,
+        -6.0840034602076125,
+        -3.549024221453287
+      ]
+    },
+    {
+      "name": "plain tank atlas remains fixed without running gear deformation",
+      "passed": true,
+      "changed_tread_pixels": 2,
+      "hull_changed_fraction": 0.0004232804232804233,
+      "tread_mean_change": 0.4011896893588896,
+      "hull_mean_change": 0.6458553791887125
+    },
+    {
+      "name": "ArtilleryFlight1 shows a flying projectile in the rendered frame",
+      "passed": true,
+      "bright_projectile_pixels": 1484,
+      "screen_position": [
+        992.8642578125,
+        352.4213562011719
+      ]
+    },
+    {
+      "name": "ArtilleryFlight2 shows a flying projectile in the rendered frame",
+      "passed": true,
+      "bright_projectile_pixels": 1518,
+      "screen_position": [
+        830.1466064453125,
+        363.0029602050781
+      ]
+    },
+    {
+      "name": "ArtilleryFlight3 shows a flying projectile in the rendered frame",
+      "passed": true,
+      "bright_projectile_pixels": 1564,
+      "screen_position": [
+        666.1339721679688,
+        421.4904479980469
+      ]
+    },
+    {
+      "name": "ElectricFlight1 renders the native beam during an ordinary game tick",
+      "passed": true,
+      "beam_pixels": 13546,
+      "active_particles": 1
+    },
+    {
+      "name": "ElectricFlight2 renders the native beam during an ordinary game tick",
+      "passed": true,
+      "beam_pixels": 67406,
+      "active_particles": 1
+    },
+    {
+      "name": "ElectricFlight3 renders the native beam during an ordinary game tick",
+      "passed": true,
+      "beam_pixels": 67818,
+      "active_particles": 1
+    },
+    {
+      "name": "TracerFlight1 shows a flying projectile in the rendered frame",
+      "passed": true,
+      "bright_projectile_pixels": 106,
+      "screen_position": [
+        872.2408447265625,
+        497.4101257324219
+      ]
+    },
+    {
+      "name": "TracerFlight2 shows a flying projectile in the rendered frame",
+      "passed": true,
+      "bright_projectile_pixels": 103,
+      "screen_position": [
+        645.8331298828125,
+        570.4866333007812
+      ]
+    },
+    {
+      "name": "TracerFlight3 shows a flying projectile in the rendered frame",
+      "passed": true,
+      "bright_projectile_pixels": 98,
+      "screen_position": [
+        422.3278503417969,
+        642.626220703125
+      ]
+    },
+    {
+      "name": "Artillery projectile moves between captured game frames",
+      "passed": true,
+      "travel_cm": 346.8192508990919
+    },
+    {
+      "name": "Tracer projectile moves between captured game frames",
+      "passed": true,
+      "travel_cm": 519.9999637384892
+    },
+    {
+      "name": "native particles follow gameplay time without ageing early on slow frames",
+      "passed": true,
+      "maximum_particle_time_lead": 0.0
+    }
+  ]
+}

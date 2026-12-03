@@ -1,0 +1,18 @@
+{
+  "name": "Beam_01",
+  "source": "/Game/M5VFXRPG2/Blueprint/ThirdPersonCharacter_Fix",
+  "controller": "/Game/M5VFXRPG2/Blueprint/Proj_Beam_BP",
+  "systems": {
+    "beam": "/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning1",
+    "muzzle": "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1",
+    "impact": "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning1",
+    "end": "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End1"
+  },
+  "component_scale": [
+    1,
+    1,
+    1
+  ],
+  "endpoint_control": "SetBeamSourcePoint / SetBeamTargetPoint for every main emitter",
+  "purpose": "Veteran electric turret, original orange preset without overrides"
+}

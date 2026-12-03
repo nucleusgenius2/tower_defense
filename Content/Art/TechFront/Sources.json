@@ -1,0 +1,796 @@
+{
+  "source_game": "F:\\game3\\games\\techfront.sdd",
+  "files": [
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\trail_guardian2.tga",
+      "output": "Content/Art/TechFront/GuardianTrail.png",
+      "sha256": "10973196585b25d37cfdd9aa14491a0ce8b0b01ee146335d80225d402932fffa",
+      "original_size": [
+        128,
+        64
+      ],
+      "size": [
+        128,
+        64
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          251
+        ],
+        [
+          0,
+          251
+        ],
+        [
+          0,
+          251
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\glow3.tga",
+      "output": "Content/Art/TechFront/Glow.png",
+      "sha256": "6247e7a2cab6bcd4f4b2f3a1ae64c71e0cb8fa51530ca08e75ae41840b691b3b",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\ng_beam_4.png",
+      "output": "Content/Art/TechFront/GiantBeam.png",
+      "sha256": "5ed5fd5bcbf1320ccfad483ee77a2fbcf6d2fd11c877545afe56abb417fb7efa",
+      "original_size": [
+        128,
+        128
+      ],
+      "size": [
+        128,
+        128
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\edf_dreadnought.png",
+      "output": "Content/Art/TechFront/FortressBeam.png",
+      "sha256": "147b96835f3161bda227fd68b4604662a29aa797b8bcedc6ab9fbe54a40f757b",
+      "original_size": [
+        128,
+        128
+      ],
+      "size": [
+        128,
+        128
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\ng_beam_1.png",
+      "output": "Content/Art/TechFront/CommanderBeam.png",
+      "sha256": "88177c5d821fd022d9e351a880357b514dad3ac1bebae292c70c9e3fd0910f04",
+      "original_size": [
+        700,
+        205
+      ],
+      "size": [
+        700,
+        205
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          254
+        ],
+        [
+          0,
+          253
+        ],
+        [
+          0,
+          253
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\techfront_halo_smoke_wisps.png",
+      "output": "Content/Art/TechFront/SmokeWisps.png",
+      "sha256": "dd05f7294c5ae82e5006534fe047f95825d6de3711dae581b6041640716af43a",
+      "original_size": [
+        128,
+        64
+      ],
+      "size": [
+        128,
+        64
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          252
+        ],
+        [
+          0,
+          252
+        ],
+        [
+          0,
+          252
+        ],
+        [
+          0,
+          252
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/Hunter.mesh",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "pieces": [
+        {
+          "name": "Base",
+          "vertices": 0,
+          "origin": [
+            2.7671491400343973e-12,
+            16.5,
+            9.342866178485565e-06
+          ]
+        },
+        {
+          "name": "Body",
+          "vertices": 3840,
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "Smoke1",
+          "vertices": 0,
+          "origin": [
+            4.346989154815674,
+            14.403831481933594,
+            -31.685251235961914
+          ]
+        },
+        {
+          "name": "Smoke2",
+          "vertices": 0,
+          "origin": [
+            -11.604593276977539,
+            13.607994079589844,
+            16.632003784179688
+          ]
+        },
+        {
+          "name": "Smoke3",
+          "vertices": 1,
+          "origin": [
+            14.552997589111328,
+            13.53239631652832,
+            -7.938004016876221
+          ]
+        },
+        {
+          "name": "Turret",
+          "vertices": 1054,
+          "origin": [
+            -1.970687851542011e-06,
+            16.102798461914062,
+            -6.047996714873079
+          ]
+        },
+        {
+          "name": "TurretMGun",
+          "vertices": 348,
+          "origin": [
+            1.970688838366782e-06,
+            18.14399814605713,
+            6.048003956513639
+          ]
+        },
+        {
+          "name": "Flare",
+          "vertices": 1,
+          "origin": [
+            7.006240859948462e-06,
+            18.14399242401123,
+            34.84800510092282
+          ]
+        }
+      ],
+      "vertices": 5244,
+      "triangles": 4286,
+      "bounds": [
+        71.06399707479977,
+        31.75202178955078,
+        30.54250052144198
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\ModelMaterials\\Generated\\shader_material_lights.bin",
+      "output": "Content/Art/TechFront/HunterHeadlights.lamps",
+      "sha256": "cf5ec9936dfb9cc008307ca1759c42f1205487dd2edba0182d7a2e2367e4771b",
+      "offsets": [
+        [
+          24.71639166035402,
+          7.165676116943359,
+          10.528457667132898
+        ],
+        [
+          24.71639738239992,
+          -7.165651798248291,
+          10.528458620807214
+        ]
+      ],
+      "description": "Two original forward-facing Hunter headlamp centres"
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\land\\Hunter.dds",
+      "output": "Content/Art/TechFront/HunterColor.png",
+      "sha256": "524700b6ef49da4165dda26926b3e0b8ef0ac96a4302bbd916e46c5397913536",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          8,
+          255
+        ],
+        [
+          8,
+          243
+        ],
+        [
+          8,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\land\\Hunter2.dds",
+      "output": "Content/Art/TechFront/HunterSurface.png",
+      "sha256": "6492ed328243d5d22bde26642622ddadc19c3eace3115a2af0e6a8b0042fbfa6",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          12,
+          40
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\land\\Hunter_Normal.dds",
+      "output": "Content/Art/TechFront/HunterNormal.png",
+      "sha256": "cd41b2c0844f13aabbf868b287ce21d988ae5580c4bacb7591209738bab8b961",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          115,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
+      "output": "Content/Art/TechFront/Copter.mesh",
+      "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "pieces": [
+        {
+          "name": "Base",
+          "vertices": 0,
+          "origin": [
+            0.0,
+            7.5,
+            9.342865268990863e-06
+          ]
+        },
+        {
+          "name": "Body",
+          "vertices": 2128,
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "EngineL",
+          "vertices": 1,
+          "origin": [
+            6.307200908660889,
+            11.845012664794922,
+            -13.866900444030762
+          ]
+        },
+        {
+          "name": "EngineR",
+          "vertices": 1,
+          "origin": [
+            -6.307208061218262,
+            11.845011711120605,
+            -13.866899490356445
+          ]
+        },
+        {
+          "name": "Smoke1",
+          "vertices": 1,
+          "origin": [
+            -6.709796905517578,
+            14.976245880126953,
+            -1.3419573307037354
+          ]
+        },
+        {
+          "name": "Smoke2",
+          "vertices": 1,
+          "origin": [
+            3.5785508155822754,
+            14.08161449432373,
+            -19.234729766845703
+          ]
+        },
+        {
+          "name": "Smoke3",
+          "vertices": 1,
+          "origin": [
+            6.262470245361328,
+            11.36696720123291,
+            9.502730369567871
+          ]
+        },
+        {
+          "name": "Turret",
+          "vertices": 258,
+          "origin": [
+            -3.648803468029281e-14,
+            5.135234832763672,
+            11.182982444763184
+          ]
+        },
+        {
+          "name": "TurretMGun",
+          "vertices": 505,
+          "origin": [
+            1.7519419419020923e-07,
+            2.003990411758423,
+            11.182982444763184
+          ]
+        },
+        {
+          "name": "Flare1",
+          "vertices": 1,
+          "origin": [
+            1.3802201043572328e-06,
+            2.003989338874817,
+            19.234726905822754
+          ]
+        },
+        {
+          "name": "WingLeft",
+          "vertices": 1510,
+          "origin": [
+            8.499074935913086,
+            13.634296417236328,
+            -5.6350004342675675e-06
+          ]
+        },
+        {
+          "name": "RotortLeft1",
+          "vertices": 240,
+          "origin": [
+            18.787413597106934,
+            13.634284973144531,
+            -5.7220458984375e-06
+          ]
+        },
+        {
+          "name": "RotortLeft2",
+          "vertices": 240,
+          "origin": [
+            18.787413597106934,
+            13.634284973144531,
+            -5.7220458984375e-06
+          ]
+        },
+        {
+          "name": "WingRight",
+          "vertices": 1510,
+          "origin": [
+            -8.499080657958984,
+            13.634296417236328,
+            -2.9527914193749893e-06
+          ]
+        },
+        {
+          "name": "RotortRight1",
+          "vertices": 240,
+          "origin": [
+            -18.78742218017578,
+            13.634284973144531,
+            -1.5608968624292174e-06
+          ]
+        },
+        {
+          "name": "RotortRight2",
+          "vertices": 240,
+          "origin": [
+            -18.78742218017578,
+            13.634284973144531,
+            -1.5608968624292174e-06
+          ]
+        }
+      ],
+      "vertices": 6877,
+      "triangles": 4700,
+      "bounds": [
+        44.284616470336914,
+        53.6783390045166,
+        23.439533710479736
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\air\\BIGS.dds",
+      "output": "Content/Art/TechFront/CopterColor.png",
+      "sha256": "270e29707d628d02b52fa95be133dd76012f9f32a9229854307106bb1623cfca",
+      "original_size": [
+        2048,
+        2048
+      ],
+      "size": [
+        2048,
+        2048
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          12,
+          255
+        ],
+        [
+          24,
+          231
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\air\\GunshipTech1_2.dds",
+      "output": "Content/Art/TechFront/CopterSurface.png",
+      "sha256": "22127d85e007125474ec6e2ef210f1488bdc63f0a85d196163826d803758d23e",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          12,
+          40
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\air\\BIGS_Normal.dds",
+      "output": "Content/Art/TechFront/CopterNormal.png",
+      "sha256": "76f7572867d694f699477d68dfc5926389ec1a457b2b3d8038a55974c63d28c2",
+      "original_size": [
+        2048,
+        2048
+      ],
+      "size": [
+        2048,
+        2048
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          95,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\missile\\Cruiser_Missile_small.s3o",
+      "output": "Content/Art/TechFront/AAMissile.mesh",
+      "sha256": "fcb1abf3cb27d0fd0b53ffb4cefc5613fb36646a58d12b62c54c225b24a1fcab",
+      "pieces": [
+        {
+          "name": "Body",
+          "vertices": 993,
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "Flare1",
+          "vertices": 1,
+          "origin": [
+            0.0,
+            1.2562589972731075e-06,
+            -8.082990646362305
+          ]
+        }
+      ],
+      "vertices": 994,
+      "triangles": 808,
+      "bounds": [
+        16.375980377197266,
+        3.525583267211914,
+        2.419201135635376
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\missile\\Projectiles.dds",
+      "output": "Content/Art/TechFront/AAMissileColor.png",
+      "sha256": "ff1e3a785ce3f3b149893a7863a1104a3d55afb41de494ba93ac716b38481bbd",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          243
+        ],
+        [
+          0,
+          231
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\missile\\Projectiles2.dds",
+      "output": "Content/Art/TechFront/AAMissileSurface.png",
+      "sha256": "c7faf15d2eca8d424c9e3b6fa173c8b702b67100d00b64b756b0dd3b1c3fa5dd",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          12,
+          40
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    }
+  ],
+  "weapon_definitions": {
+    "Guardian2Weapon": {
+      "path": "Weapons/EDF/Guardian2Weapon.lua",
+      "definition": "local weaponName = \"Guardian2Weapon\"\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n    name  = \"Guardian2Weapon\",\n\tweaponType = [[Cannon]],\n\t--damage\n\tdamage = {\n\t\tdefault = 263,\n\t},\n    myGravity = 0.05, -- убиваем гавеную стандартную гравитацию\n\t--physics\n\tweaponVelocity  = 650,\n\treloadtime  = 4, -- полный цикл очереди; прежний средний DPS сохранён\n\trange  = 1300,\n\tsprayAngle = 300,\n\ttolerance = 0,\n\tlineOfSight = true,\n    burst      = 4,     -- четыре последовательных выстрела в очереди\n    projectiles = 1, -- один снаряда за залп\n    burstrate  = 0.2,   -- интервал между выстрелами в очереди\n    soundTrigger = false, -- звук выстрела проигрывается для каждого снаряда очереди\n\tavoidGround = true,\n\tturret = true,\n\tavoidFeature = false,\n\tavoidFriendly    = false, -- не пытаться уворачиваться от союзников\n\tcollideFriendly  = false, -- не сталкиваться с хитбоксами союзников\n\tcraterMult = 0,\n    cegTag = [[edf_guardian2_hunter_projectile]],\n    soundStart = [[NG_Virex_Sentry]],\n\tsoundStartVolume  = 3, --радиус в котором слышен эффект\n    soundHit = [[NG_explosion2Sound]],\n    soundHitVolume = 4,\n\t--apperance\n\trgbColor = [[1 0.95 0.4]],\n    size = 0.1, -- Hunter-sized fallback; the CEG supplies the body and glow.\n\tstages  = 20,\n\tseparation = 1,\n\texplosionGenerator = [[custom:projectile_explosion_3]],\n    -- model = \"EDF/missile/GuardianTech2_Projectile.s3o\",\n\n\t--  теперь с поддержкой перехвата щитом\n    interceptedByShieldType = 1,\n    noSelfDamage = true,\n}\nreturn lowerkeys({[weaponName] = weaponDef})\n"
+    },
+    "GuardianProjectile": {
+      "path": "GameData/explosions/NG_EDF_guardian2_projectile.lua",
+      "definition": "return {\n  [\"edf_guardian2_hunter_projectile\"] = {\n    alwaysvisible = false,\n    usedefaultexplosions = false,\n\n    -- Hunter's exact body width, texture and colors. Its world length is kept\n    -- at speed 650 instead of 1000: -2.8 * 1000 / 650. All layers move with\n    -- the shell and live one frame; no smoke, shaft or stationary trail.\n    projectile = {\n      air = true, ground = true, water = true, underwater = true,\n      class = [[CBitmapMuzzleFlame]], count = 1,\n      properties = {\n        colormap = [[0.72 0.6 0.32 0.006   0.64 0.56 0.24 0.005   0.64 0.4 0.08 0.005   0 0 0 0.01]],\n        pos = [[0, 0, 0]], dir = [[dir]],\n        frontoffset = 0, fronttexture = [[none]],\n        length = -4.307692307692308,\n        sidetexture = [[trail_guardian2]],\n        size = 9.5, sizegrowth = -0.09,\n        particlespeed = 1, airdrag = 1, ttl = 1,\n        useairlos = true, drawOrder = 5,\n      },\n    },\n\n    -- The two warm halos come from EDF stationary T1 artillery. They share\n    -- the nose anchor and follow the projectile instead of leaving a wake.\n    glow = {\n      air = true, ground = true, water = true, underwater = true,\n      class = [[CBitmapMuzzleFlame]], count = 1,\n      properties = {\n        colormap = [[0.10 0.085 0.055 0.004   0.10 0.085 0.055 0.004]],\n        pos = [[0, 0, 0]], dir = [[dir]],\n        fixedsidedir = false,\n        frontoffset = 0, fronttexture = [[null]],\n        length = -1.121539,\n        sidetexture = [[glow]], size = 18.24, sizegrowth = 0,\n        particlespeed = 1, airdrag = 1, ttl = 1,\n        useairlos = true, drawOrder = 3,\n      },\n    },\n    bright_glow = {\n      air = true, ground = true, water = true, underwater = true,\n      class = [[CBitmapMuzzleFlame]], count = 1,\n      properties = {\n        colormap = [[0.24 0.22 0.17 0.004   0.24 0.22 0.17 0.004]],\n        pos = [[0, 0, 0]], dir = [[dir]],\n        fixedsidedir = false,\n        frontoffset = 0, fronttexture = [[null]],\n        length = -2.243077,\n        sidetexture = [[glow]], size = 22.8, sizegrowth = 0,\n        particlespeed = 1, airdrag = 1, ttl = 1,\n        useairlos = true, drawOrder = 2,\n      },\n    },\n  },\n}\n"
+    },
+    "GiantWeapon": {
+      "path": "Weapons/Mentaris/GiantWeapon.lua",
+      "definition": "local weaponName = \"GiantWeapon\"\n\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n\tweaponType              = \"BeamLaser\",\n\tinterceptedByShieldType = 1,\n\tname                    = \"GiantWeapon\",\n\tbeamlaser               = 1,\n\t--physics / aiming--\n    beamTime   = 0.3,\n    reloadtime = 0.3,\n\tweaponVelocity          = 300,\n\tlineOfSight             = false,\n\tminIntensity            = 1,\n\trange                   = 800,\n\tsweepfire               = false,\n\ttargetMoveError         = 0.1,\n\tturret                  = true,\n\ttolerance               = 10000,\n\thardStop                = true,\n\tavoidGround             = false,\n\tcylinderTargeting       = 1,\n\timpactOnly              = 1,\n\t--damage--\n\tdamage                  = {\n\t\tdefault = 1500,\n\t},\n\tareaOfEffect            = 0,\n\tcraterBoost             = 0,\n\tcraterMult              = 0,\n\t--apperance--\n\tthickness               = 9.1,\n\tcoreThickness           = 1.3,\n\tlargeBeamLaser          = true,\n\tavoidFeature            = false,\n\tavoidFriendly           = false, -- не пытаться уворачиваться от союзников\n\tcollideFriendly         = false, -- не сталкиваться с хитбоксами союзников\n\tlaserFlareSize          = 2.6,\n\trenderType              = 0,\n    rgbColor                = [[0.75 0.25 1.00]],\n\tsoundStart              = [[NG_EDF_Dreadnought]],\n\tsoundStartVolume        = 4,\n\tsoundHit = [[NG_LazerHitSound]],\n\t--soundHit = [[Laserhit]],\n\tsoundHitVolume = 4,\n\texplosionGenerator      = [[custom:mentaris_projectile_explosion_1]],\n\t--soundStart              = \"some sound file\",\n\t--soundTrigger            = true,\n\ttexture1                = [[ng_beam_4]],\n\t--texture2                = [[ng_beam_3]],\n    --texture3                = [[ng_beam_3]],\n\t--texture4                =[[ng_beam_3]],\n    customParams = {\n        beam_light_radius = 360,\n        beam_light_intensity = 1.0,\n    },\n    noSelfDamage = true,\n}\n\nreturn lowerkeys({[weaponName] = weaponDef})\n"
+    },
+    "FortressPlasmaBeamWeapon": {
+      "path": "Weapons/EDF/FortressPlasmaBeamWeapon.lua",
+      "definition": "local weaponName = \"FortressPlasmaBeamWeapon\"\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n    weaponType = \"BeamLaser\",\n    name = \"FortressPlasmaBeamWeapon\",\n    beamlaser = 1,\n\n    -- DPS matches old FortressPlasmaWeapon: 1650 / 1.1 = 3000 / 2.\n    damage = {\n        default = 3000,\n    },\n    reloadtime = 2,\n\n    --physics / aiming--\n    beamTime = 0.34,\n    weaponVelocity = 300,\n    lineOfSight = true,\n    minIntensity = 1,\n    range = 2200,\n    sweepfire = false,\n    targetMoveError = 0.1,\n    turret = true,\n    tolerance = 5000,\n    hardStop = true,\n\n    areaOfEffect = 0,\n    craterBoost = 0,\n    craterMult = 0,\n\n    --apperance--\n    thickness = 7,\n    coreThickness = 0.32,\n    largeBeamLaser = true,\n    tileLength = 256,\n    scrollSpeed = 1.5,\n    avoidFeature = false,\n    avoidGround = false, -- Skip the ground-line precheck for this zero-area beam.\n    avoidFriendly = false, -- не пытаться уворачиваться от союзников\n    collideFriendly = false, -- не сталкиваться с хитбоксами союзников\n    laserFlareSize = 2,\n    renderType = 0,\n    rgbColor = [[0.3 0.7 1.0]],\n    soundStart = [[NG_EDF_Dreadnought]],\n    soundStartVolume = 4,\n    soundHit = [[NG_LazerHitSound]],\n    soundHitVolume = 4,\n    explosionGenerator = [[custom:edf_dreadnought_impact]],\n    texture1 = [[edf_dreadnought]],\n\n    customParams = {\n        beam_light_radius = 360,\n        beam_light_intensity = 0.7,\n        beam_light_merge = 1,\n    },\n\n    -- теперь с поддержкой перехвата щитом\n    interceptedByShieldType = 1,\n    noSelfDamage = true,\n}\n\nreturn lowerkeys({[weaponName] = weaponDef})\n"
+    },
+    "EDF_CommanderWeapon": {
+      "path": "Weapons/EDF/EDF_CommanderWeapon.lua",
+      "definition": "local weaponName = \"EDF_CommanderWeapon\"\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n\tweaponType              = \"BeamLaser\",\n\tinterceptedByShieldType = 1,\n\tname                    = \"EDF_CommanderWeapon\",\n\t--physics / aiming--\n\tbeamTime                = 0.17,\n\tweaponVelocity          = 900,\n\tminIntensity            = 1,\n\trange                   = 500,\n\tcylinderTargeting       = 1,\n\ttargetBorder            = 1,\n\treloadtime              = 2,\n\tsweepfire               = false,\n\tturret                  = true,\n\ttolerance               = 10000,\n\t-- Native BAR-style aiming, with avoidance disabled so the commander does\n\t-- not hunt for a firing angle around terrain, allies, or features.\n\tavoidGround             = false,\n\tcollideGround           = false,\n\timpactOnly              = true,\n\t--damage--\n\tdamage                  = {\n\t\tdefault = 200,\n\t},\n\tareaOfEffect            = 12,\n\tedgeEffectiveness       = 1,\n\tcraterBoost             = 0,\n\tcraterMult              = 0,\n\t--apperance--\n\tthickness               = 3.5,\n\tcoreThickness           = 0.5,\n\tlargeBeamLaser          = true,\n\tavoidFeature            = false,\n\tavoidFriendly           = false,\n\tavoidNeutral            = false,\n\tcollideFeature          = false,\n\tcollideFriendly         = false,\n\tcollideNeutral          = false,\n\tlaserFlareSize          = 2,\n\trenderType              = 0,\n\trgbColor                = [[1 0.2 0.2]],\n\tsoundStart = [[NG_EDF_Commander]],\n\tsoundStartVolume = 4,\n\tsoundHit = [[NG_LazerHitSound]],\n\tsoundHitVolume = 4,\n\t--soundHit = [[Laserhit]],\n\t--soundHitVolume = 4,\n\texplosionGenerator = [[custom:projectile_explosion_1]],\n\tsoundTrigger            = true,\n\ttexture1                = [[ng_beam_1]],\n\t--texture2                = [[flare]],\n\t--texture3                = [[flare]],\n\t--texture4                = [[smallflare]],\n    noSelfDamage = true,\n\t}\nreturn lowerkeys({[weaponName] = weaponDef})\n"
+    },
+    "EDF_Battleship_Weapon": {
+      "path": "Weapons/EDF/EDF_Battleship_Weapon.lua",
+      "definition": "local weaponName = \"EDF_Battleship_Weapon\"\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n    name  = \"EDF_Battleship_Weapon\",\n\tweaponType = [[Cannon]],\n\t--damage\n\tdamage = {\n\t\tdefault = 750,\n\t},\n    areaOfEffect = 150,\n    edgeEffectiveness = 1, -- 100% uron ot splasha\n\tmyGravity = 0.1, -- убиваем гавеную стандартную гравитацию\n\t--physics\n\twaterWeapon = false,\n\tweaponVelocity  = 600,\n\treloadtime  = 10,\n\trange  = 2300,\n\tsprayAngle = 300,\n\ttolerance = 0,\n\tlineOfSight = true,\n    projectiles = 1, -- один снаряд за выстрел\n    burst = 3, -- три последовательных выстрела за залп\n    burstrate = 0.3, -- пауза между стволами; reloadtime считается от начала залпа\n    soundTrigger = false,\n\tavoidGround = true,\n\tturret = true,\n\tavoidFeature = false,\n\tavoidFriendly    = false, -- не пытаться уворачиваться от союзников\n\tcollideFriendly  = false, -- не сталкиваться с хитбоксами союзников\n\tcraterMult = 0,\n    cegTag = [[edf_stationary_t1_projectile_trail_smoke_wisps]],\n    soundStart = [[NG_EDF_Battleship]],\n\tsoundStartVolume  = 3, --радиус в котором слышен эффект\n    soundHit = [[NG_explosion6Sound]],\n    soundHitVolume = 4,\n\t--apperance\n\trgbColor = [[1 0.95 0.4]],\n    --size = 4,\n    size = 0.1,\n\tstages  = 20,\n\tseparation = 1,\n\texplosionGenerator = [[custom:edf_projectile_explosion_splash_150]],\n\n\n\t--  теперь с поддержкой перехвата щитом\n    interceptedByShieldType = 1,\n    noSelfDamage = true,\n\n    customParams = {\n        detailed_impact_explosion_effect = \"talon_three_lobe\",\n        detailed_impact_explosion_scale = 1.938,\n        noexplosionlight = 1,\n    },\n}\nreturn lowerkeys({[weaponName] = weaponDef})\n"
+    },
+    "EDF_Cruiser_PvoWeapon": {
+      "path": "Weapons/EDF/EDF_Cruiser_PvoWeapon.lua",
+      "definition": "local weaponName = \"EDF_Cruiser_PvoWeapon\"\n\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n    name = \"EDF_Cruiser_PvoWeapon\",\n    weaponType = [[MissileLauncher]],\n\n    damage = {\n        default = 500,\n    },\n\n    -- Полёт/наведение\n    range = 1000,\n    reloadtime = 2.0,       -- перезарядка после всей серии\n    startVelocity = 300,\n    weaponVelocity = 900,\n    weaponAcceleration = 300,\n    flightTime = 1.9, -- Range-based fuel budget, including acceleration and a small reserve.\n    burnblow = true, -- Self-destruct when fuel expires.\n    tracks = true,\n    turnRate = 76800, -- 20% above the original 64000.\n    predictBoost = 1, -- Use the target's actual speed for launch lead.\n    tolerance = 12000,\n    cylinderTargeting = 1,\n\n    --серия выстрелов\n    burst = 2,              -- 2 ракеты подряд\n    burstrate = 0.2,        -- интервал\n\n    -- Только воздух\n    canAttackGround = false,\n\n    avoidFeature = true,\n    avoidFriendly    = false, -- не пытаться уворачиваться от союзников\n    collideFriendly  = false, -- не сталкиваться с хитбоксами союзников\n    turret = true,\n\n    -- Визуал/звук\n    smokeTrail = false,\n    model = \"EDF/missile/Cruiser_Missile_small.s3o\",\n\n    cegTag = [[edf_rocket_fire_1]],\n    soundStart = [[NG_PVO1Sound]],\n    soundHit = [[NG_PVOExplosion3Sound]],\n    soundHitVolume = 4,\n    soundStartVolume = 4,\n\n    -- Урон/AOE\n    areaOfEffect = 0,\n    edgeEffectiveness = 1, -- 100% uron ot splasha\n    explosionGenerator = [[custom:projectile_explosion_3]],\n\n    -- Прочее\n    lineOfSight = true,\n    noSelfDamage = true,\n}\n\nreturn lowerkeys({ [weaponName] = weaponDef })\n"
+    },
+    "BattleshipProjectileCEG": {
+      "path": "F:\\game3\\games\\techfront.sdd\\GameData\\explosions\\NG_effects_projectile.lua",
+      "sha256": "6466e3cc64dae14bf49761f091bc707defcffea814233f02dd030cf520a568dc",
+      "definition": "    [\"edf_stationary_t1_projectile_trail_smoke_wisps\"] = {\n      alwaysvisible        = false,\n      usedefaultexplosions = false,\n      -- Mace: unchanged compact Hunter body with Rhino-style layered soft light.\n      -- Medium halo: wider outer light, warm subdued emission, and a shared nose anchor.\n      glow = {\n        air        = true,\n        class      = [[CBitmapMuzzleFlame]],\n        count      = 1,\n        ground     = true,\n        underwater = true,\n        water      = true,\n        properties = {\n          colormap     = [[0.10 0.085 0.055 0.004   0.10 0.085 0.055 0.004]],\n          pos          = [[0, 0, 0]],\n          dir          = [[dir]],\n          fixedsidedir = false,\n          frontoffset  = 0,\n          fronttexture = [[null]],\n          length       = -1.121539,\n          sidetexture  = [[glow]],\n          size         = 18.24,\n          sizegrowth   = 0,\n          particlespeed = 1,\n          airdrag      = 1,\n          ttl          = 1,\n          useairlos    = true,\n          drawOrder    = 3,\n        },\n      },\n      bright_glow = {\n        air        = true,\n        class      = [[CBitmapMuzzleFlame]],\n        count      = 1,\n        ground     = true,\n        underwater = true,\n        water      = true,\n        properties = {\n          colormap     = [[0.24 0.22 0.17 0.004   0.24 0.22 0.17 0.004]],\n          pos          = [[0, 0, 0]],\n          dir          = [[dir]],\n          fixedsidedir = false,\n          frontoffset  = 0,\n          fronttexture = [[null]],\n          length       = -2.243077,\n          sidetexture  = [[glow]],\n          size         = 22.8,\n          sizegrowth   = 0,\n          particlespeed = 1,\n          airdrag      = 1,\n          ttl          = 1,\n          useairlos    = true,\n          drawOrder    = 2,\n        },\n      },\n      outer_glow_tail = {\n        air        = true,\n        class      = [[CBitmapMuzzleFlame]],\n        count      = 1,\n        ground     = true,\n        underwater = true,\n        water      = true,\n        properties = {\n          colormap     = [[0.07 0.058 0.035 0.004   0.07 0.058 0.035 0.004]],\n          pos          = [[0, 0, 0]],\n          dir          = [[dir]],\n          fixedsidedir = false,\n          frontoffset  = 0,\n          fronttexture = [[null]],\n          length       = -2.367693,\n          sidetexture  = [[glow]],\n          size         = 6.27,\n          sizegrowth   = 0,\n          particlespeed = 1,\n          airdrag      = 1,\n          ttl          = 1,\n          useairlos    = true,\n          drawOrder    = 2,\n        },\n      },\n      projectile = {\n        air        = true,\n        class      = [[CBitmapMuzzleFlame]],\n        count      = 1,\n        ground     = true,\n        underwater = true,\n        water      = true,\n        properties = {\n          colormap     = [[0.72 0.6 0.32 0.006   0.64 0.56 0.24 0.005   0.64 0.4 0.08 0.005   0 0 0 0.01]],\n          pos          = [[0, 0, 0]],\n          dir          = [[dir]],\n          fixedsidedir = false,\n          frontoffset  = 0,\n          fronttexture = [[null]],\n          length       = -2.492308,\n          sidetexture  = [[trail_guardian2]],\n          size         = 11.4,\n          sizegrowth   = -0.09,\n          particlespeed = 1,\n          airdrag      = 1,\n          ttl          = 1,\n          useairlos    = true,\n          drawOrder    = 5,\n        },\n      },\n      smoke = {\n        air        = true,\n        class      = [[CSimpleParticleSystem]],\n        count      = 1,\n        ground     = true,\n        underwater = true,\n        water      = true,\n        properties = {\n          airdrag             = 0.97,\n          colormap            = [[0.030 0.030 0.030 0.150   0.034 0.034 0.034 0.220   0.022 0.022 0.022 0.130   0.011 0.011 0.011 0.065   0.004 0.004 0.004 0.018   0 0 0 0]],\n          directional         = false,\n          emitrot             = 90,\n          emitrotspread       = 90,\n          emitvector          = [[0, 1, 0]],\n          gravity             = [[d0.11 s0.032 y0 d0.2101 1.1 s0.0096 a0, d0.09 0.4 s0.003 0.008, d0.079 0.7 s0.034 y0 d0.1738 2.1 s0.00952 a0]],\n          numparticles        = 3,\n          particlelife        = 30,\n          particlelifespread  = 12,\n          particlesize        = 10,\n          particlesizespread  = 5,\n          particlespeed       = 0.25,\n          particlespeedspread = 0.55,\n          pos                 = [[-1.5 r3, -1.5 r3, -1.5 r3]],\n          rotParams           = [[-1.2 r2.4, 0, -180 r360]],\n          sizegrowth          = 0.28,\n          sizemod             = 1,\n          texture             = [[techfront_halo_smoke_wisps]],\n        },\n      },\n      gap_smoke = {\n        air        = true,\n        class      = [[CBitmapMuzzleFlame]],\n        count      = 1,\n        ground     = true,\n        underwater = true,\n        water      = true,\n        properties = {\n          colormap     = [[0.016 0.016 0.016 0.100   0 0 0 0]],\n          dir          = [[dir]],\n          fixedsidedir = false,\n          rotParams    = [[0, 0, 0]],\n          frontoffset  = 0,\n          fronttexture = [[null]],\n          length       = -1.15,\n          sidetexture  = [[techfront_halo_smoke_wisps]],\n          size         = 12,\n          sizegrowth   = 0,\n          ttl          = 2,\n          useairlos    = true,\n        },\n      },\n    },\n"
+    }
+  },
+  "material_channels": {
+    "color_alpha": "team colour mask",
+    "surface_red": "emission",
+    "surface_green": "reflectivity",
+    "surface_alpha": "opacity"
+  },
+  "reference_weapons": [
+    "Guardian2Weapon",
+    "GiantWeapon",
+    "FortressPlasmaBeamWeapon",
+    "EDF_CommanderWeapon",
+    "EDF_Battleship_Weapon",
+    "EDF_Cruiser_PvoWeapon"
+  ]
+}

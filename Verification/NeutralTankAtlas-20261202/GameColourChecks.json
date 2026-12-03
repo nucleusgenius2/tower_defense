@@ -1,0 +1,37 @@
+{
+  "passed": true,
+  "frames": [
+    {
+      "view": 0,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 1,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 2,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 3,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 4,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 5,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 6,
+      "blue_pixels_in_game": 0
+    },
+    {
+      "view": 7,
+      "blue_pixels_in_game": 0
+    }
+  ]
+}

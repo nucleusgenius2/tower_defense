@@ -1,0 +1,74 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "SiegeSaveGame.generated.h"
+
+USTRUCT()
+struct FSiegeSavedOrc {
+    GENERATED_BODY()
+    UPROPERTY() FVector2D Position=FVector2D::ZeroVector;
+    UPROPERTY() FVector2D Velocity=FVector2D::ZeroVector;
+    UPROPERTY() float Health=0;
+    UPROPERTY() float Phase=0;
+    UPROPERTY() float Slow=0;
+    UPROPERTY() bool Alive=false;
+    UPROPERTY() int32 Kind=0;
+    UPROPERTY() int32 Id=0;
+    UPROPERTY() int32 TankLane=-1;
+};
+
+USTRUCT()
+struct FSiegeSavedPad {
+    GENERATED_BODY()
+    UPROPERTY() int32 Kind=-1;
+    UPROPERTY() int32 Level=1;
+    UPROPERTY() float Cooldown=0;
+    UPROPERTY() float Aim=0;
+    UPROPERTY() int32 TowerId=0;
+    UPROPERTY() int32 Experience=0;
+};
+
+USTRUCT()
+struct FSiegeSavedEffect {
+    GENERATED_BODY()
+    UPROPERTY() FVector A=FVector::ZeroVector;
+    UPROPERTY() FVector B=FVector::ZeroVector;
+    UPROPERTY() float Life=0;
+    UPROPERTY() float MaxLife=0;
+    UPROPERTY() int32 Kind=0;
+    UPROPERTY() float Damage=0;
+    UPROPERTY() int32 TargetId=0;
+    UPROPERTY() float Radius=0;
+    UPROPERTY() int32 SourceTowerId=0;
+    UPROPERTY() bool VeteranBeam=false;
+};
+
+UCLASS()
+class USiegeSaveGame : public USaveGame {
+    GENERATED_BODY()
+public:
+    UPROPERTY() int32 Version=3;
+    UPROPERTY() int32 NextTowerId=1;
+    UPROPERTY() int32 Gold=600;
+    UPROPERTY() int32 Lives=100;
+    UPROPERTY() int32 Wave=0;
+    UPROPERTY() int32 Kills=0;
+    UPROPERTY() int32 WaveRemaining=0;
+    UPROPERTY() int32 TotalSpawned=0;
+    UPROPERTY() int32 Leaks=0;
+    UPROPERTY() float GameTime=0;
+    UPROPERTY() float Speed=1;
+    UPROPERTY() float SpawnClock=0;
+    UPROPERTY() float Intermission=0;
+    UPROPERTY() bool Paused=false;
+    UPROPERTY() bool Finished=false;
+    UPROPERTY() bool Stress=false;
+    UPROPERTY() bool TankSpriteWave=false;
+    UPROPERTY() FVector CameraFocus=FVector::ZeroVector;
+    UPROPERTY() FRotator CameraOrbit=FRotator::ZeroRotator;
+    UPROPERTY() double CameraZoom=7000;
+    UPROPERTY() TArray<FSiegeSavedPad> Pads;
+    UPROPERTY() TArray<FSiegeSavedOrc> Orcs;
+    UPROPERTY() TArray<FSiegeSavedEffect> Effects;
+    UPROPERTY() TArray<FTransform> Corpses;
+};

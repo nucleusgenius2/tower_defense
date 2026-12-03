@@ -1,0 +1,12 @@
+{
+  "build": "Succeeded",
+  "native_checks_passed": true,
+  "custom_tank_shader_present": false,
+  "running_gear_mask_present": false,
+  "atlas_sha256": "8A7BB20CBDAE326BAAE5A8CCB6F82C7FB60C96CD25F6F9E4C0504AD3A709A964",
+  "material": "M_HeavyTankSprites_Atlas_R1",
+  "locked_retired_tank_materials": [
+    "M_HeavyTankSprites_R1",
+    "M_HeavyTankSprites_R2"
+  ]
+}

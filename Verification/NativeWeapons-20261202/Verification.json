@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-02",
+  "module": "UnrealEditor-VerdantSiege-26028.dll",
+  "sha256": "21A594DA4D3D2EB1C6FA5EE97BA81EFF43E1D780A44D8F008BF0519C449518BC",
+  "beamPreset": "Beam_00",
+  "presetSystems": 4,
+  "unmodifiedOriginalBeamAsset": true,
+  "customLightningMaterialRemoved": true,
+  "behaviorChecks": 44,
+  "flightChecks": 9,
+  "renderedChecks": 20,
+  "nativeTextureChecks": 19,
+  "allPassed": true,
+  "nativeComponentBudget": 48,
+  "nativeDecorationBudget": 12,
+  "playableProcessId": 75936
+}

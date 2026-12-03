@@ -1,0 +1,17 @@
+{
+  "name": "Beam_00",
+  "source": "/Game/M5VFXRPG2/Blueprint/ThirdPersonCharacter_Fix",
+  "controller": "/Game/M5VFXRPG2/Blueprint/Proj_Beam_BP",
+  "systems": {
+    "beam": "/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning",
+    "muzzle": "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning",
+    "impact": "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning",
+    "end": "/Game/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End"
+  },
+  "component_scale": [
+    1,
+    1,
+    1
+  ],
+  "endpoint_control": "SetBeamSourcePoint / SetBeamTargetPoint for every main emitter"
+}

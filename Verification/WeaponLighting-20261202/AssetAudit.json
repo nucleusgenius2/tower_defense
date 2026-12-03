@@ -1,0 +1,27 @@
+{
+  "removed": true,
+  "keptFiles": 107,
+  "unusedFiles": 3,
+  "unusedBytes": 25736.0,
+  "lockedFiles": [
+    "Content/Materials/M_HeavyTankSprites_R1.uasset",
+    "Content/Materials/M_TechFrontSmoke_R1.uasset"
+  ],
+  "files": [
+    {
+      "path": "Content/Materials/M_HeavyTankSprites_R1.uasset",
+      "bytes": 8761,
+      "sha256": "DE623C78678210109A971608070628A106AF1C97C7B2976C010C51F2EF681D4B"
+    },
+    {
+      "path": "Content/Materials/M_SolidProjectileCore_R1.uasset",
+      "bytes": 8158,
+      "sha256": "57FEAF5F804631A120CC56E31FAACA0050DDD47B03952C02B66448387966AB31"
+    },
+    {
+      "path": "Content/Materials/M_TechFrontSmoke_R1.uasset",
+      "bytes": 8817,
+      "sha256": "E83E7E2392D85567B8A983D601C92DB555971EA3E87D069DF6B7C0C61071E4E5"
+    }
+  ]
+}

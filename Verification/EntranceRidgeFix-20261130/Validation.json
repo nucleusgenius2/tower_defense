@@ -1,0 +1,34 @@
+{
+  "ridgeShapePassed": true,
+  "fullSuitePassed": false,
+  "module": "UnrealEditor-VerdantSiege-6491.dll",
+  "buildSucceeded": true,
+  "loggedChecks": 81,
+  "failedChecks": 1,
+  "remainingFailures": [
+    "only three low inlays sit outside the original mountains in the marked foot strip"
+  ],
+  "remainingFailureContext": "The remaining sand-inlay verification belongs to concurrent changes to the opposite terrain biome.",
+  "shaderErrors": 0,
+  "radialHeightCapsRemoved": true,
+  "shape": "Connected oblique rock beds defined by fractured polygonal outlines, uneven strata and a crossing fault",
+  "treeCount": 3,
+  "plantCount": 418,
+  "stoneCount": 10,
+  "ridgeSamplesCm": [
+    "139.6",
+    "145.1",
+    "124.7"
+  ],
+  "openFlankHeightCm": "0.0",
+  "reviewedViews": [
+    "EntranceRidge.png",
+    "Overview.png",
+    "Top.png"
+  ],
+  "sourceSHA256": {
+    "forest": "45B1641B597126A45321918A665EFC386BF416BF9B22970D86B8F28F2C369B8C",
+    "profile": "5486709F6D9B46AAC99A1DC657A6C0CDE99073635D0825C4DC2433EAFEB61EB0",
+    "verification": "81BE9F11CAFD439BA1A42BA745082129EAAFBA144B7A61CF488D166B07ED0F9E"
+  }
+}

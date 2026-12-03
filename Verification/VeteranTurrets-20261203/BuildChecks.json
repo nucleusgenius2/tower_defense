@@ -1,0 +1,7 @@
+{
+  "Passed": true,
+  "Module": "UnrealEditor-VerdantSiege-27001.dll",
+  "ShaderTextureLimit": 2048,
+  "OrangePreset": "Beam_01",
+  "TowerTypes": 8
+}

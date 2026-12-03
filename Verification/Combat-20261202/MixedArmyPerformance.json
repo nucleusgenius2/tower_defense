@@ -1,0 +1,14 @@
+{
+	"units": 8000,
+	"infantry": 4000,
+	"real_tank_instances": 2000,
+	"real_copter_instances": 2000,
+	"mean_fps": 56.894667388928617,
+	"p95_frame_ms": 18.198598861694336,
+	"simulation_ms": 0.34410133957862854,
+	"real_headlights": 8,
+	"weapon_light_budget": 24,
+	"gpu": "NVIDIA GeForce RTX 4080",
+	"all_positions_and_velocities_finite": true,
+	"passed": true
+}

@@ -1,0 +1,73 @@
+{
+  "added": [
+    "Content/M5VFXRPG2/Materials/Inst/ColorMask_Test_Mat_Inst2.uasset",
+    "Content/M5VFXRPG2/Materials/Inst/ColorMask_Test_Mat_Inst3.uasset",
+    "Content/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning1.uasset",
+    "Content/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_End1.uasset",
+    "Content/M5VFXRPG2/Projectile/Impact/IMP_B_S_00_Lightning1.uasset",
+    "Content/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1.uasset"
+  ],
+  "packages": 28,
+  "textures": [
+    {
+      "package": "/Game/M5VFXRPG2/Textures/Fav_tex/HitSpark_E",
+      "width": 384,
+      "height": 384
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/Fav_tex/Lightning5",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/Fav_tex/bk_fu_b",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_circle/ff_circle03",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_circle/ff_circle18",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_circle/ff_circle20",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_debris/ff_debris11",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_etc/ColorMask_Test2",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_etc/Lightning",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/ff_flow/ff_flow24_2",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/lf/LF_05",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "package": "/Game/M5VFXRPG2/Textures/lf/LF_14",
+      "width": 512,
+      "height": 512
+    }
+  ]
+}

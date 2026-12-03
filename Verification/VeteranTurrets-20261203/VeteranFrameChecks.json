@@ -1,0 +1,39 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "name": "RecruitBlue visible gold bar rows",
+      "passed": true,
+      "measured": 0,
+      "expected": 0
+    },
+    {
+      "name": "OneGoldBar visible gold bar rows",
+      "passed": true,
+      "measured": 1,
+      "expected": 1
+    },
+    {
+      "name": "TwoGoldBars visible gold bar rows",
+      "passed": true,
+      "measured": 2,
+      "expected": 2
+    },
+    {
+      "name": "ThreeGoldBars visible gold bar rows",
+      "passed": true,
+      "measured": 3,
+      "expected": 3
+    },
+    {
+      "name": "visible gold veteran star above turret",
+      "passed": true,
+      "gold_pixels": 158
+    },
+    {
+      "name": "orange beam and warm light actually visible in rendered frame",
+      "passed": true,
+      "warm_pixels": 61639
+    }
+  ]
+}

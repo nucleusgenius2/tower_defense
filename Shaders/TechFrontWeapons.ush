@@ -1,0 +1,56 @@
+// Native TechFront beam textures and Guardian II layers, rendered in HDR.
+struct FTechFrontWeapons {
+    float4 color(Texture2D Guardian,SamplerState GuardianSampler,
+        Texture2D Giant,SamplerState GiantSampler,Texture2D Fortress,SamplerState FortressSampler,
+        Texture2D Commander,SamplerState CommanderSampler,Texture2D Glow,SamplerState GlowSampler,
+        float2 UV,float Kind,float Age,float Time) {
+        float2 D=(UV-.5)*2;
+        float Envelope=smoothstep(0,.045,UV.x)*smoothstep(0,.045,1-UV.x);
+        float Fade=saturate((1-Age)*8);
+        if(Kind<1.5) {
+            float3 Body=Texture2DSample(Guardian,GuardianSampler,float2(1-UV.x,UV.y)).rgb;
+            return float4(Body*float3(.72,.60,.32)*(Kind<.5?24:32),1);
+        }
+        if(Kind<4.5) {
+            float3 C;
+            float2 U=float2(frac(UV.x*5-Time*1.5),UV.y);
+            if(Kind<2.5)C=Texture2DSample(Giant,GiantSampler,U).rgb*float3(.75,.25,1);
+            else if(Kind<3.5)C=Texture2DSample(Fortress,FortressSampler,U).rgb*float3(.3,.7,1);
+            else C=Texture2DSample(Commander,CommanderSampler,float2(frac(UV.x*3-Time*1.5),UV.y)).rgb*float3(1,.2,.2);
+            return float4(C*14*Envelope*Fade,1);
+        }
+        if(Kind<6.5) {
+            float G=Texture2DSample(Glow,GlowSampler,UV).r;
+            return float4(float3(1,.56,.14)*G*(Kind<5.5?10:17)*Fade,1);
+        }
+        if(Kind<12.5) {
+            float G=Texture2DSample(Glow,GlowSampler,UV).r;
+            float3 Tint=Kind<7.5?float3(1,.7,.25):Kind<8.5?float3(.75,.25,1):Kind<9.5?float3(.3,.7,1):Kind<10.5?float3(1,.2,.2):float3(1,.44,.08);
+            float Core=exp(-dot(D,D)*35)*saturate(1-Age*4);
+            return float4((Tint*G*8+float3(1,.9,.72)*Core*16)*pow(1-Age,1.4),1);
+        }
+        if(Kind>12.5&&Kind<16.5) {
+            // This is a linear coverage mask, not a colour photo. Reading
+            // alpha retains the original soft outer falloff without sRGB
+            // crushing the dim layers into an invisible rim.
+            float G=Texture2DSample(Glow,GlowSampler,UV).a;
+            float3 Tint=Kind<13.5?float3(.24,.22,.17):Kind<14.5?float3(.10,.085,.055):Kind<15.5?float3(.07,.058,.035):float3(.027,.022,.014);
+            return float4(Tint*G*24,1);
+        }
+        if(Kind<24.5) {
+            float3 Tint=Kind<20.5?float3(1,.76,.35):Kind<21.5?float3(.75,.25,1):Kind<22.5?float3(.3,.7,1):float3(1,.2,.2);
+            float Profile=exp(-D.y*D.y*7)*smoothstep(1,.55,abs(D.y));
+            return float4(Tint*Profile*.95*Envelope*Fade,1);
+        }
+        if(Kind>29.5) {
+            if(Kind>31.5) {
+                float Halo=Texture2DSample(Glow,GlowSampler,UV).r;
+                float Core=exp(-dot(D,D)*55);
+                return float4((float3(.933,.953,.655)*Halo*26+Core*36)*(1-Age),1);
+            }
+            float Ring=exp(-pow((length(D)-.84)*32,2))*(1-Age);
+            return float4((Kind>30.5?float3(1,.2,.2):float3(1,.64,.27))*Ring*2,1);
+        }
+        return float4(0,0,0,0);
+    }
+};

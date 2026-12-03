@@ -1,0 +1,21 @@
+{
+  "removed": true,
+  "keptFiles": 105,
+  "unusedFiles": 2,
+  "unusedBytes": 18449.0,
+  "lockedFiles": [
+    "Content/Materials/M_TechFrontSmoke_R1.uasset"
+  ],
+  "files": [
+    {
+      "path": "Content/Materials/M_TechFrontSmoke_R1.uasset",
+      "bytes": 8817,
+      "sha256": "E83E7E2392D85567B8A983D601C92DB555971EA3E87D069DF6B7C0C61071E4E5"
+    },
+    {
+      "path": "Content/Materials/M_TechFrontSmoke_R2.uasset",
+      "bytes": 9632,
+      "sha256": "8D607CE4855FC5B7158167529075683B43C90464D47083731B6BF8A92E888580"
+    }
+  ]
+}

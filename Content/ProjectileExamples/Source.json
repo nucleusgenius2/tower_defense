@@ -1,0 +1,42 @@
+{
+  "source_archive": "C:/Users/mega-pk/Downloads/Telegram Desktop/Projectile Physics Plugin 5.0.zip",
+  "source_archive_sha256": "4ca9f00b1f9015efeea5d2f803171793602351eeba00613be55f58c29d2443ba",
+  "original_packages": [
+    "/RMPP/Materials/MI_Tracer_Orange_Fade",
+    "/RMPP/Materials/M_Emissive_Flicker_UVFade",
+    "/RMPP/Meshes/SM_TracerTail_Extended"
+  ],
+  "changes": "Visual tracer mesh/material only. Migrated to /Game/ProjectileExamples. No plugin binaries, physics, source modules or projectile movement code are used. Textures capped at 2048. Tracer material compiled for instanced static meshes.",
+  "files": [
+    {
+      "file": "Content/ProjectileExamples/Materials/MI_Tracer_Orange_Fade.uasset",
+      "sha256": "0617120409afd75533495228cfd3d6fb9b58b68e890ec613ef2ed45f5b197d0e",
+      "registry_dependencies": [
+        "/Game/ProjectileExamples/Materials/M_Emissive_Flicker_UVFade"
+      ]
+    },
+    {
+      "file": "Content/ProjectileExamples/Materials/M_Emissive_Flicker_UVFade.uasset",
+      "sha256": "b8d4788068967f72780d790e40b10ce438586dcca24dcadb1a1ae3543f92eb20",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/ProjectileExamples/Meshes/SM_TracerTail_Extended.uasset",
+      "sha256": "600ae50146a2b22276972f0c252b925b61f8cf125038d6de57bee41ee8d088a1",
+      "registry_dependencies": [
+        "/Game/ProjectileExamples/Materials/MI_Tracer_Orange_Fade"
+      ]
+    }
+  ],
+  "tracer_parameters": {
+    "vectors": {
+      "EmissiveColor": "<Struct 'LinearColor' (0x00000180144E7320) {r: 0.838542, g: 0.430130, b: 0.199466, a: 0.000000}>"
+    },
+    "scalars": {
+      "Opacity": "0.5",
+      "EmissiveStrength": "200.0",
+      "FlickerStrength": "0.05000000074505806",
+      "FadePower": "5.0"
+    }
+  }
+}
