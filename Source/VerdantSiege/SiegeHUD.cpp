@@ -14,6 +14,7 @@ const FLinearColor Ivory(.90f,.88f,.76f,1),Muted(.45f,.53f,.48f,1),Gold(.78f,.59
 const FLinearColor Panel(.018f,.030f,.028f,.95f),EdgeColor(.19f,.25f,.21f,1);
 const FLinearColor RankGold(1,.73f,.12f),RankHighlight(1,.93f,.52f),RankOutline(.09f,.055f,.012f,.9f);
 constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
+constexpr float WeatherX=1390,WeatherY=28,WeatherW=90,WeatherH=34,WeatherGap=4;
 
 template <int32 PointCount, int32 RingCount>
 void DrawBadgePolygon(UCanvas& Canvas, const FVector2D& Center, const FVector2D (&Points)[PointCount],
@@ -194,7 +195,9 @@ void ASiegeHUD::DrawHUD() {
     if(Game->MenuOpen){WasClick=false;HasMouse=false;}
     float Bottom=H-172,PanelX=24,PanelW=574;
     const bool OverResources=Mouse.X>=ResourceX&&Mouse.X<=ResourceX+ResourceW&&Mouse.Y>=ResourceY&&Mouse.Y<=ResourceY+ResourceH;
-    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||(Mouse.Y>=Bottom&&Mouse.X>=PanelX&&Mouse.X<=PanelX+PanelW)
+    const bool OverWeather=Mouse.X>=WeatherX&&Mouse.X<=WeatherX+2*WeatherW+WeatherGap
+        &&Mouse.Y>=WeatherY&&Mouse.Y<=WeatherY+WeatherH;
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||(Mouse.Y>=Bottom&&Mouse.X>=PanelX&&Mouse.X<=PanelX+PanelW)
         ||(Mouse.X>=1252&&Mouse.X<=1574&&Mouse.Y>=H-218&&Mouse.Y<=H-18);
     Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
     int32 HoverPad=Game->BuildKind>=0?Game->PlacementPad:Game->FindPadAtScreen(FVector2D(MX,MY),8);
@@ -224,6 +227,9 @@ void ASiegeHUD::DrawHUD() {
     for(const auto& N:Game->Numbers){FVector2D S;PlayerOwner->ProjectWorldLocationToScreen(N.Position,S);Text(FString::FromInt(N.Damage),S.X/Scale,S.Y/Scale,10,FLinearColor(1,.88f,.56f,FMath::Min(1.f,N.Life*3)));}
 
     ResourceBar();
+    const bool bRain=Game->IsRainyWeather();
+    if(Button(TEXT("ДЕНЬ"),WeatherX,WeatherY,WeatherW,WeatherH,!bRain))Game->SetRainyWeather(false);
+    if(Button(TEXT("ДОЖДЬ"),WeatherX+WeatherW+WeatherGap,WeatherY,WeatherW,WeatherH,bRain))Game->SetRainyWeather(true);
 
     // Techfront's construction tab: 82dp portrait tiles, 5dp gaps, hover cards.
     // Only construction content is exposed. The new frame uses weathered iron.
@@ -268,7 +274,7 @@ void ASiegeHUD::DrawHUD() {
     bool CanWave=Game->Alive==0&&Game->WaveRemaining==0&&!Game->Finished&&!Game->Stress;
     if(Button(Game->TankSpriteWave?TEXT("ТАНКИ-СПРАЙТЫ В ПУТИ"):TEXT("ДОП. ВОЛНА: ТАНКИ-СПРАЙТЫ [T]"),1252,H-216,322,32,CanWave))Game->StartTankSpriteWave();
     Text(FString::Printf(TEXT("ВОЛНА  %02d / 10"),Game->Wave),1264,H-168,12,Ivory);
-    if(Button(Game->Paused?TEXT("ПРОДОЛЖИТЬ"):TEXT("ПАУЗА  [P]"),1252,H-145,156,34,Game->Paused))Game->Paused=!Game->Paused;
+    if(Button(Game->Paused?TEXT("ПРОДОЛЖИТЬ"):TEXT("ПАУЗА  [P]"),1252,H-145,156,34,Game->Paused))Game->SetPaused(!Game->Paused);
     if(Button(FString::Printf(TEXT("×%.0f  [F]"),Game->Speed),1418,H-145,156,34))Game->SetSpeed();
     if(Button(CanWave?TEXT("НАЧАТЬ ВОЛНУ  [ПРОБЕЛ]"):Game->Stress?TEXT("ОРДА  8000"):TEXT("ВОЛНА В ПУТИ"),1252,H-93,322,44,CanWave))Game->StartWave();
     Text(FString::Printf(TEXT("ВРАГИ  %d    ПОБЕЖДЕНО  %d"),Game->Alive,Game->Kills),1264,H-37,11,Muted);

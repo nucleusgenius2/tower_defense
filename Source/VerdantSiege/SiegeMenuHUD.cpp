@@ -48,7 +48,7 @@ void ASiegeHUD::EscapeMenu(float H) {
     if(CloseHover&&WasClick){Game->ToggleMenu();return;}
     if(Game->MenuScreen==0) {
         if(MenuButton(Game->Paused?TEXT("Продолжить"):TEXT("Пауза"),Left,Top,Width,38,false,!Game->Finished)) {
-            Game->Paused=!Game->Paused;return;
+            Game->SetPaused(!Game->Paused);return;
         }
         if(MenuButton(TEXT("Сохранить игру"),Left,Top+46,Width,38)){Game->OpenSaveMenu(false);return;}
         if(MenuButton(TEXT("Загрузить игру"),Left,Top+92,Width,38)){Game->OpenSaveMenu(true);return;}

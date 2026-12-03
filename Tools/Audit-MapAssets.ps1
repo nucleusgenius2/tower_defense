@@ -31,7 +31,7 @@ $registryRefs=@{}
 # Imported UE packages can encode numeric FName suffixes separately. A byte
 # text scan then sees ff_flow24 where the actual package is ff_flow24_2.
 # Use the importer-recorded Asset Registry graph for hash-matched native assets.
-foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json')) {
+foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json')) {
     if(-not $expected.ContainsKey($recordPath)){continue}
     $record=Get-Content -LiteralPath $expected[$recordPath] -Raw | ConvertFrom-Json
     foreach($asset in $record.files) {
@@ -51,8 +51,11 @@ foreach($relative in @($expected.Keys | Where-Object {$_ -like '*.uasset'})){
         continue
     }
     $bytes=[IO.File]::ReadAllBytes($expected[$relative])
+    $packageFolder='/Game'+(Split-Path -Parent $relative).Replace('\','/').Substring('Content'.Length)
     foreach($encoding in @([Text.Encoding]::UTF8,[Text.Encoding]::Unicode)){
         foreach($match in [regex]::Matches($encoding.GetString($bytes),'/Game/[A-Za-z0-9_./-]+')){
+            # Some importers also serialize the asset's destination folder.
+            if($match.Value -eq $packageFolder){continue}
             $package=($match.Value -split '\.')[0]
             $dependency='Content/'+$package.Substring(6)+'.uasset'
             if(-not $expected.ContainsKey($dependency)){throw "Uninventoried package dependency in ${relative}: $dependency"}
@@ -82,7 +85,8 @@ if($RemoveUnused){
             $locked+=$file.FullName.Substring($projectRoot.Length+1).Replace('\','/')
         }
     }
-    foreach($directory in @(Get-ChildItem -LiteralPath $contentRoot -Directory -Recurse -Force | Sort-Object {$_.FullName.Length} -Descending)){
+    $directories=if(!$RemoveOnly.Count){Get-ChildItem -LiteralPath $contentRoot -Directory -Recurse -Force | Sort-Object {$_.FullName.Length} -Descending}
+    foreach($directory in $directories){
         if(-not $directory.FullName.StartsWith($contentRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing a directory outside Content'}
         if(-not @(Get-ChildItem -LiteralPath $directory.FullName -Force).Count){Remove-Item -LiteralPath $directory.FullName -Force}
     }

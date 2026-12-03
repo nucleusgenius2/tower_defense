@@ -2,6 +2,70 @@
   "source_game": "F:\\game3\\games\\techfront.sdd",
   "files": [
     {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\graysmoke.png",
+      "output": "Content/Art/TechFront/VehicleTrailSmoke.png",
+      "sha256": "10f0a1b39db3043617914e40f4c9dfaf23170a62da2ab9f984296ac59eda7c3d",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          194
+        ],
+        [
+          0,
+          194
+        ],
+        [
+          0,
+          194
+        ],
+        [
+          3,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\tracks\\EdfTrack1.bmp",
+      "output": "Content/Art/TechFront/HunterGroundTrack.png",
+      "sha256": "84ced03afde0a8f8b7afe0c011add0e4e2cbcc2eba062a099182d354eea3fff5",
+      "original_size": [
+        128,
+        128
+      ],
+      "size": [
+        128,
+        128
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          180,
+          180
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          255,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
       "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\trail_guardian2.tga",
       "output": "Content/Art/TechFront/GuardianTrail.png",
       "sha256": "10973196585b25d37cfdd9aa14491a0ce8b0b01ee146335d80225d402932fffa",
@@ -197,10 +261,33 @@
       "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\GPL\\Lups\\perlin_noise.jpg",
       "output": "Content/Art/TechFront/RocketExhaustNoise.png",
       "sha256": "d96f498453f95679952629913236ef8c4e4ff5cd7a0860fcfeb94046ba17b897",
-      "original_size": [256, 256],
-      "size": [256, 256],
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
       "data": true,
-      "channel_extrema": [[34, 218], [31, 208], [204, 255], [255, 255]]
+      "channel_extrema": [
+        [
+          34,
+          218
+        ],
+        [
+          31,
+          208
+        ],
+        [
+          204,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
     },
     {
       "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
@@ -305,6 +392,33 @@
         ]
       ],
       "description": "Two original forward-facing Hunter headlamp centres"
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterBurnPoints.bin",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "pieces": [
+        "Smoke1",
+        "Smoke3",
+        "Smoke2"
+      ],
+      "offsets": [
+        [
+          -33.953249834396956,
+          4.346989154815674,
+          14.403936411639734
+        ],
+        [
+          -10.206002615311263,
+          14.552997589111328,
+          13.53250124623446
+        ],
+        [
+          14.364005185744645,
+          -11.604593276977539,
+          13.608099009295984
+        ]
+      ]
     },
     {
       "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\EDF\\land\\Hunter.dds",

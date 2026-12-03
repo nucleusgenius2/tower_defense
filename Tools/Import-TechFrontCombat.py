@@ -44,6 +44,8 @@ def main(source):
                       ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps')]:
         texture(source / 'Bitmaps' / src, name)
     texture(source / 'Bitmaps/GPL/Lups/perlin_noise.jpg', 'RocketExhaustNoise', data=True)
+    texture(source / 'Bitmaps/ng/graysmoke.png', 'VehicleTrailSmoke', data=True)
+    texture(source / 'Bitmaps/tracks/EdfTrack1.bmp', 'HunterGroundTrack', data=True)
 
     def model(rel, name, normal=None):
         src = source / 'Objects3d' / rel
@@ -108,6 +110,12 @@ def main(source):
             lamp_target=OUT/'HunterHeadlights.lamps'
             lamp_target.write_bytes(struct.pack('<I',2)+b''.join(struct.pack('<3f',*p) for p in offsets))
             record(lamp_source,lamp_target,offsets=offsets,description='Two original forward-facing Hunter headlamp centres')
+            burn_points = ['Smoke1', 'Smoke3', 'Smoke2']
+            anchors = {p['name']: p['origin'] for p in pieces}
+            offsets = [(anchors[p][2]-cx, anchors[p][0]-cy, anchors[p][1]-minz) for p in burn_points]
+            burn_target = OUT/'HunterBurnPoints.bin'
+            burn_target.write_bytes(b''.join(struct.pack('<3f', *p) for p in offsets))
+            record(src, burn_target, pieces=burn_points, offsets=offsets)
         texture(source/'UnitTextures'/tex1,name+'Color')
         texture(source/'UnitTextures'/tex2,name+'Surface',True)
         if normal: texture(source/normal,name+'Normal',True)

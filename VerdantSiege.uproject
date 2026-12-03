@@ -5,5 +5,5 @@
   "Description": "Verdant Siege — a 2D horde tower defense in a sculpted grassland pass.",
   "Modules": [{"Name":"VerdantSiege","Type":"Runtime","LoadingPhase":"PostConfigInit"}],
   "DisableEnginePluginsByDefault": true,
-  "Plugins": [{"Name":"ProceduralMeshComponent","Enabled":true}]
+  "Plugins": [{"Name":"ProceduralMeshComponent","Enabled":true},{"Name":"Niagara","Enabled":true},{"Name":"ChaosNiagara","Enabled":true}]
 }

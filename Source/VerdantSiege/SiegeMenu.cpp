@@ -18,6 +18,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         Save->Wave<0||Save->Wave>10||Save->WaveRemaining<0||Save->WaveRemaining>10000||
         Save->Kills<0||Save->TotalSpawned<0||Save->Leaks<0||
         !FMath::IsFinite(Save->GameTime)||Save->GameTime<0||
+        !FMath::IsFinite(Save->WeatherCycleElapsed)||Save->WeatherCycleElapsed<0||Save->WeatherCycleElapsed>=ASiegeGameMode::WeatherCycleSeconds||
         (Save->Speed!=1&&Save->Speed!=2&&Save->Speed!=3)||
         !FMath::IsFinite(Save->SpawnClock)||Save->SpawnClock<0||
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
@@ -65,6 +66,7 @@ USiegeSaveGame* ReadSave(const FString& Path,int32 PadCount) {
 
 void ASiegeGameMode::ToggleMenu() {
     MenuOpen=!MenuOpen;MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();
+    UpdateCombatExplosionClock();
     CameraDragging=false;
     if(MenuOpen){CancelPlacement();Selected=-1;}
 }
@@ -104,6 +106,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->Gold=Gold;Save->Lives=Lives;Save->Wave=Wave;Save->Kills=Kills;
     Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
     Save->GameTime=GameTime;Save->Speed=Speed;Save->SpawnClock=SpawnClock;Save->Intermission=Intermission;
+    Save->WeatherCycleElapsed=WeatherCycleElapsed;
     Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->TankSpriteWave=TankSpriteWave;
     Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
     for(const auto& P:Pads) {
@@ -142,6 +145,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     Gold=Save->Gold;Wave=Save->Wave;Kills=Save->Kills;
     WaveRemaining=Save->WaveRemaining;TotalSpawned=Save->TotalSpawned;Leaks=Save->Leaks;
     GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
+    WeatherCycleElapsed=Save->WeatherCycleElapsed;
     Stress=Save->Stress;
     Lives=UsesTestRules()?MaxLives:Save->Lives;
     // A previous defeat can be resumed when base healing is enabled.

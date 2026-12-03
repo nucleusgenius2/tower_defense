@@ -50,7 +50,7 @@ TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius) {
     TArray<float> Distances{0.f};
     // Narrow eroded joints need several vertices across their width. All
     // neighboring tiles share this axis, including the same boundary normals.
-    for(float D=6.25f;D<=DetailedRadius;D+=6.25f) Distances.Add(D);
+    for(float D=ASiegeGameMode::TerrainVertexStep;D<=DetailedRadius;D+=ASiegeGameMode::TerrainVertexStep) Distances.Add(D);
     for(float D=DetailedRadius+100.f;D<=DetailedRadius+BackgroundTransition;D+=100.f) Distances.Add(D);
     for(float D=DetailedRadius+BackgroundTransition+500.f;D<OuterRadius;D+=500.f) Distances.Add(D);
     Distances.Add(OuterRadius);
@@ -225,6 +225,7 @@ void ASiegeGameMode::CreateTerrain() {
     // Approved design: concrete slabs without bolts. Rock props must never
     // replace the build pads (Design/ConcretePlatform-Proposal/Approved.txt).
     for(const FSiegePad& Pad:Pads) CreateFoundation(Pad.Position);
+    CreatePuddles(Columns,Rows,Surface);
     // Road and shoulders are part of this same continuous surface. There is
     // no overlapping ribbon to introduce a raised edge or z-fighting.
 }

@@ -1,0 +1,77 @@
+{
+  "source_game": "Tech Front",
+  "files": [
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Artillery_Battleship.uasset",
+      "sha256": "9C03DE17A5318638F5CB875A8FA6D3B1D76668E203CD13C018EEC1526DCA78DC",
+      "source": "Sounds/NG_Weapons/EDF/edf_battleship.wav",
+      "source_sha256": "77CBBE2E060EB1A8F3529F3E3391247A6A9EC214229490038460681E15B528A0",
+      "duration_seconds": 3.1431,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Artillery_Field.uasset",
+      "sha256": "56A38C163878BB701913F2313C94C809702FED7B319FC702F534C95684260251",
+      "source": "Sounds/NG_Weapons/EDF/art_2.wav",
+      "source_sha256": "4BB7C2F7CD1DB7CC7E4AC8D3EFEE63A8B1CBC2791F6BD561F65C1B6B0ABD582F",
+      "duration_seconds": 1.4737,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Artillery_Stationary.uasset",
+      "sha256": "41D05BC77877AB19D7E9E57D59876921303E552812021E2007F9D080EFC3E392",
+      "source": "Sounds/NG_Weapons/EDF/art_3.wav",
+      "source_sha256": "91C41B83A9130C04DC332DA32DAB54260DAA2830A52CAEDB451C18B6E8857544",
+      "duration_seconds": 3.7916,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/AirDefense_1.uasset",
+      "sha256": "9007B19B2EFC81D23449F15FD29DB7AE66E61D86AEEC4BE4A992030F3895E5B1",
+      "source": "Sounds/NG_Weapons/Virex/pvo_1.wav",
+      "source_sha256": "ABE73DF53CC5AA00E4730935196B9FB384792991684195D9FBF4B7758FC8C5CD",
+      "duration_seconds": 1.0681,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/AirDefense_2.uasset",
+      "sha256": "39F55E1BE8C29E7A447958265573B134F256AE61E1A7244844D983547065F9F5",
+      "source": "Sounds/NG_Weapons/Virex/pvo_2.wav",
+      "source_sha256": "5FD3F6E9D791185F109D8A9633A820727C5BBE254B020DA38B29C08FBB2EB0F4",
+      "duration_seconds": 1.0332,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Giant_Laser.uasset",
+      "sha256": "2E6A5CCCC197AAFAEB45B560A708AC7841673D7ABDE1A6B9BF513E9400BCDD84",
+      "source": "Sounds/NG_Weapons/EDF/drednout.wav",
+      "source_sha256": "A32F881297532A9173ABD98F26D084895C383AD18654B5A3E1AFE350669B8E51",
+      "duration_seconds": 0.62,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Fortress_Laser.uasset",
+      "sha256": "517AC76902A3BAFB36CE11FFE4ADD1D7C5AB7A0C2BC45C7B994F3282BE8835C8",
+      "source": "Sounds/Weapons/IntenseLaser.wav",
+      "source_sha256": "15EEAB935ECDDDFAC742C69126923CFBB0A03777EC38303484977EC2B24A2872",
+      "duration_seconds": 0.2996,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Siege_Laser.uasset",
+      "sha256": "E9C11731497C82BBC28BB479387751909A961122537F31517D2D47745DDC1B64",
+      "source": "Sounds/NG_Weapons/EDF/commander3.wav",
+      "source_sha256": "F371C31EBB4351D8831C37FBCD276A2F5ADAD5BA71CECD3898291BB7364A7E39",
+      "duration_seconds": 1.4432,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/Electric_Beam.uasset",
+      "sha256": "468461F3B3B0CCFC081E4DE0B47F15FEA975BBE15094C0D57AAC1FE2F04B52AC",
+      "source": "Sounds/Weapons/lightning1.wav",
+      "source_sha256": "B34E7862E4650A7C817A5B6FF454468CA4C34A072204B558FF87E5276AA87070",
+      "duration_seconds": 2.0083,
+      "registry_dependencies": []
+    }
+  ]
+}

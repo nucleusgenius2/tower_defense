@@ -1,0 +1,78 @@
+#ifndef VS_WEATHER
+#define VS_WEATHER
+
+float2 VSTerrainWetness(float3 Position, float3 Normal, float Wetness)
+{
+    // Keep the baked terrain material's input layout. Pooled water now has its own mesh.
+    return float2(Wetness, 0.0);
+}
+
+float3 VSWetGroundColor(float3 Dry, float2 Water, float3 Normal, float3 Eye)
+{
+    return Dry * (1.0 - .29 * Water.x);
+}
+
+float2 VSPuddleRipple(float2 Grid, float Time)
+{
+    float2 Cell = floor(Grid);
+    float3 Seed = frac(sin(float3(dot(Cell, float2(37.1, 76.3)),
+        dot(Cell, float2(61.7, 18.3)), dot(Cell, float2(47.7, 98.1)))) * 14358.67);
+    float2 Offset = frac(Grid) - lerp(.37, .63, Seed.xy);
+    float Radius = length(Offset);
+    float Phase = frac(Time * lerp(.86, 1.65, Seed.y) + Seed.z);
+    float Wave = Radius - Phase * .39;
+    float Envelope = (1.0 - smoothstep(.015, .096, abs(Wave)))
+        * smoothstep(.01, .11, Phase) * (1.0 - smoothstep(.44, .85, Phase))
+        * (1.0 - smoothstep(.29, .36, Radius));
+    return Offset / max(.018, Radius) * (sin(Wave * 57.0) * Envelope);
+}
+
+float3 VSPuddleNormal(float3 Position, float Time, float Rain)
+{
+    float2 Grid = Position.xy / 39.0;
+    float Footprint = max(fwidth(Grid.x), fwidth(Grid.y));
+    float Strength = (1.0 - smoothstep(.13, .32, Footprint)) * Rain;
+    float2 Ripples = VSPuddleRipple(Grid, Time) + .62 * VSPuddleRipple(Grid * .81 + .47, Time + .29);
+    return normalize(float3(Ripples * (.22 * Strength), 1.0));
+}
+
+float3 VSPuddleSkyReflection(float3 Normal, float3 Eye)
+{
+    Normal = normalize(Normal);
+    float3 Direction = reflect(-Eye, Normal);
+    float Facing = saturate(dot(Normal, Eye));
+    float Fresnel = .0204 + .9796 * pow(1.0 - Facing, 5.0);
+    // A broad overcast highlight makes the small waves readable at game zoom.
+    float Cloud = smoothstep(.44, .7, dot(Direction, normalize(float3(-.25, -.53, .82))));
+    float RippleHighlight = smoothstep(.018, .15, dot(Normal.xy, float2(-.77, .64)));
+    return Fresnel * lerp(float3(.65, .71, .76), float3(1.75, 1.89, 2.0), Cloud) * (1.0 + .9 * RippleHighlight);
+}
+
+float VSRainPhase(float Time, float2 Drop)
+{
+    return frac(Drop.x + Time * lerp(.50, .79, Drop.y));
+}
+
+float3 VSRainOffset(float3 Position, float3 Camera, float2 UV, float2 Drop, float Time)
+{
+    float3 Axis = normalize(float3(.16, -.09, -1.0));
+    float3 Fall = -Axis * (1.0 - VSRainPhase(Time, Drop)) * lerp(2400.0, 3600.0, Drop.y);
+    float3 ToEye = Camera - Position - Fall;
+    float3 Across = cross(Axis, ToEye);
+    Across *= rsqrt(max(dot(Across, Across), .001));
+    float Width = clamp(length(ToEye) * .0015, 2.0, 10.0);
+    float Length = lerp(40.0, 102.0, Drop.y);
+    // Remove the original unit quad offsets before expanding the billboard.
+    return Fall - float3(UV, 0.0) + Across * ((UV.x - .5) * Width) + Axis * (UV.y * Length);
+}
+
+float4 VSRainAppearance(float2 UV, float2 Drop, float Time, float Amount)
+{
+    float Phase = VSRainPhase(Time, Drop);
+    float Life = smoothstep(0.0, .13, Phase) * (1.0 - smoothstep(.84, .99, Phase));
+    float Streak = (1.0 - smoothstep(.1, .5, abs(UV.x - .5))) * smoothstep(0.0, .68, UV.y);
+    float Opacity = Life * Streak * Amount * lerp(.23, .53, Drop.y);
+    return float4(.54, .65, .77, Opacity);
+}
+
+#endif

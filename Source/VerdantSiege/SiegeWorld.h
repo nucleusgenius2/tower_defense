@@ -1,5 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Containers/RingBuffer.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "RenderCommandFence.h"
@@ -17,6 +19,15 @@ class USpotLightComponent;
 class ULocalFogVolumeComponent;
 class UParticleSystem;
 class UParticleSystemComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
+class USoundAttenuation;
+class USoundConcurrency;
+class USoundWave;
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UExponentialHeightFogComponent;
+class UAudioComponent;
 
 struct FSiegeTowerSpec {
     const TCHAR* Name;
@@ -35,16 +46,27 @@ struct FSiegeOrc {
     bool Alive=true;
     int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship, 3 sprite tank.
     int32 TankLane=-1;
+    TOptional<float> LastTrailX;
+    float NextBurnSmokeTime=0;
 };
 struct FSiegePad {
     FVector Position;
     int32 Kind=-1, Level=1;
     float Cooldown=0, Aim=0;
+    int32 NextShotSound=0;
     UStaticMeshComponent* Head=nullptr;
     TArray<UStaticMeshComponent*> Parts;
     int32 TowerId=0,Experience=0;
     double RankAnimationStart=-1.0;
 };
+
+USTRUCT()
+struct FSiegeTowerShotSounds {
+    GENERATED_BODY()
+
+    UPROPERTY() TArray<TObjectPtr<USoundWave>> Variants;
+};
+
 struct FSiegeEffect {
     FVector A,B;
     float Life=0, MaxLife=0;
@@ -65,6 +87,34 @@ struct FSiegeMissileWakePoint {
     double Distance;
 };
 
+struct FSiegeAirTrail {
+    FVector End;
+    double StartX;
+    double EndTime;
+};
+
+struct FSiegeTankTrackSegment {
+    static constexpr int32 RowSize = 4;
+    FVector Corners[RowSize * 2];
+    double BirthTime;
+};
+
+struct FSiegeTankDustPuff {
+    FVector Origin;
+    double BirthTime;
+    float Strength, Seed;
+};
+
+struct FSiegeTankBurnSmoke {
+    FVector Origin;
+    float BirthTime, SideDrift;
+};
+
+struct FSiegeTankBurnSprite {
+    FTransform Transform;
+    FVector2f FrameAndOpacity;
+};
+
 struct FSiegeCameraInput {
     FIntPoint Size=FIntPoint::ZeroValue;
     FVector2D Cursor=FVector2D::ZeroVector, Keys=FVector2D::ZeroVector;
@@ -78,9 +128,11 @@ class ASiegeGameMode : public AGameModeBase {
 public:
     ASiegeGameMode();
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
 
     static float Height(float X,float Y);
+    static constexpr float TerrainVertexStep = 6.25f;
     static float Edge(float X,int32 Side);
     static float RoadCenter(float X);
     static bool Walkable(float X,float Y,float Margin=0);
@@ -99,6 +151,7 @@ public:
     void StartTankSpriteWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
     static bool IsTank(int32 Kind){return Kind==1||Kind==3;}
+    static float TankMaxHealth(int32 Kind,int32 Wave){return Kind==3?600.f:550.f+Wave*90.f;}
     static constexpr float TankGap=360.f;
     bool Build(int32 Pad,int32 Kind);
     bool UsesTestRules() const {return TestMode||Stress;}
@@ -118,6 +171,11 @@ public:
     void RebuildNavigation();
     void Verify();
     void SetSpeed();
+    void SetPaused(bool bPaused);
+    void SetRainyWeather(bool bRain);
+    bool IsRainyWeather() const { return WeatherCycleElapsed >= DayWeatherSeconds; }
+    static constexpr double DayWeatherSeconds = 11 * 60.0;
+    static constexpr double WeatherCycleSeconds = DayWeatherSeconds + 4 * 60.0;
     void ToggleMenu();
     void OpenSaveMenu(bool Loading);
     bool SaveSlot(int32 Slot);
@@ -169,7 +227,29 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> NativeTracers;
     FVector TracerAxis=FVector::ForwardVector,TracerScale=FVector::OneVector,TracerCenter=FVector::ZeroVector;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CombatSmoke;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageFire;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageSmoke;
+    TRingBuffer<FSiegeTankBurnSmoke> TankBurnSmoke;
+    static constexpr int32 TankBurnPointCount=3;
+    FVector HunterBurnPoints[TankBurnPointCount];
+    void AddTankBurn(FSiegeOrc& Tank,const FVector (&Points)[TankBurnPointCount],
+        const FQuat& Billboard,double TankFrontDepth,TArray<FSiegeTankBurnSprite>& Fire);
+    void DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTankBurnSprite>& Fire);
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> MissileWakeMesh;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> AirTrailMesh;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankTrackMesh;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankDustMesh;
+    TMap<int32, FSiegeAirTrail> AirTrails;
+    TRingBuffer<FSiegeTankTrackSegment> TankTracks;
+    TRingBuffer<FSiegeTankDustPuff> TankDust;
+    double VehicleTrailTime = 0;
+    static constexpr float CopterSpeed = 142.f;
+    static constexpr float CopterAltitude = 330.f;
+    static constexpr float CopterScale = 2.1f;
+    void PrimeVehicleTrailMaterials();
+    void RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPosition, float Dt);
+    void DrawVehicleTrails();
+    void ClearVehicleTrails();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSprites;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSpriteShadows;
@@ -224,6 +304,52 @@ private:
     void CreateFoundation(FVector Position);
     void CreateScenery();
     void CreateMaterials();
+    void LoadCombatExplosions();
+#if WITH_EDITOR
+    bool CombatExplosionsCompiling();
+#endif
+    void SpawnTankExplosion(const FSiegeOrc& Tank);
+    void SpawnCopterExplosion(FVector Position);
+    void SpawnArtilleryExplosion(FVector Position);
+    void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position);
+    void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
+    void LoadTowerShotSounds();
+    void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
+    void UpdateCombatExplosionClock(float PreviousSpeed = 0.f);
+    void ClearCombatExplosions();
+    UFUNCTION() void OnCombatExplosionFinished(UNiagaraComponent* Component);
+    UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> TankExplosionSystems;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryExplosion;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> CopterFireball;
+    UPROPERTY() TArray<TObjectPtr<USoundWave>> TankDeathSounds;
+    UPROPERTY() TObjectPtr<USoundWave> ArtilleryImpactSound;
+    UPROPERTY() TObjectPtr<USoundWave> AirDefenseImpactSound;
+    UPROPERTY() TObjectPtr<USoundWave> LaserImpactSound;
+    UPROPERTY() TObjectPtr<USoundWave> ElectricImpactSound;
+    UPROPERTY() TObjectPtr<USoundWave> InfantryDeathSound;
+    UPROPERTY() TObjectPtr<USoundWave> CopterDeathSound;
+    UPROPERTY() TObjectPtr<USoundAttenuation> ExplosionSoundAttenuation;
+    UPROPERTY() TObjectPtr<USoundConcurrency> ExplosionSoundConcurrency;
+    UPROPERTY() TMap<int32, FSiegeTowerShotSounds> TowerShotSounds;
+    UPROPERTY() TObjectPtr<USoundConcurrency> TowerShotConcurrency;
+    int32 NextTankDeathSound = 0;
+    UPROPERTY() TMap<TObjectPtr<UNiagaraComponent>, FTimerHandle> ActiveCombatExplosions;
+    FRandomStream TankExplosionRandom;
+    void CreateWeather();
+    void CreatePuddles(const TArray<float>& Columns,const TArray<float>& Rows,const TArray<FVector>& Surface);
+    void UpdateWeather(float DeltaSeconds);
+    friend void SiegeVerifyMenuUI(ASiegeGameMode& Game);
+    UPROPERTY() TObjectPtr<UDirectionalLightComponent> WeatherSun;
+    UPROPERTY() TObjectPtr<USkyLightComponent> WeatherSky;
+    UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> WeatherFog;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> RainMesh;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RainMaterial;
+    UPROPERTY() TArray<TObjectPtr<UAudioComponent>> RainAudioLayers;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> PuddleMesh;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PuddleMaterial;
+    double WeatherCycleElapsed = 0.0;
+    float RainAmount = 0.f;
+    float SurfaceWetness = 0.f;
     void CreateTower(int32 Index);
     void CreateTower(FSiegePad& Pad);
     void Simulate(float Dt);

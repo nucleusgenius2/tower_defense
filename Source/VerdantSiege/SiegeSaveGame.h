@@ -57,6 +57,7 @@ public:
     UPROPERTY() int32 TotalSpawned=0;
     UPROPERTY() int32 Leaks=0;
     UPROPERTY() float GameTime=0;
+    UPROPERTY() double WeatherCycleElapsed=0.0;
     UPROPERTY() float Speed=1;
     UPROPERTY() float SpawnClock=0;
     UPROPERTY() float Intermission=0;

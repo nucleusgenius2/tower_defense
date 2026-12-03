@@ -1,0 +1,19 @@
+{
+  "source": "TechFrontier2/TechFrontier/Plugins/SkyCreator/Content/Sounds/Rain",
+  "pack": "Sky Creator 1.41.3",
+  "author": "Dmitry Karpukhin",
+  "files": [
+    {
+      "file": "A_SC_Rain_Light_01.uasset",
+      "sha256": "29FDDCE96B270A244AD67CEC58A1CB66949856830B6C10656D38EF01CDD58F16"
+    },
+    {
+      "file": "A_SC_Rain_Light_02.uasset",
+      "sha256": "327CA37DA4A0C7C45D49049C52884AEBB8F38869AB2C74961718820B72C456E3"
+    },
+    {
+      "file": "A_SC_Rain_Splashes_01.uasset",
+      "sha256": "25F0EA08F4DFFFECDA1E97CB48EC49001C5C4BA17968F98AC52343B9EB352BDB"
+    }
+  ]
+}

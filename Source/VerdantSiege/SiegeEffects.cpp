@@ -133,9 +133,10 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         E.Life-=Dt;if(E.Life>0)continue;
         const FSiegeEffect Hit=E;Effects.RemoveAtSwap(I);
         if(Hit.Kind==1) {
+            SpawnArtilleryExplosion(WorldAt(Hit.B.X, Hit.B.Y, 15.f));
             for(int32 J=0;J<Orcs.Num();++J)if(Orcs[J].Alive&&Orcs[J].Kind!=2&&FVector2f::DistSquared(Orcs[J].Position,FVector2f(Hit.B.X,Hit.B.Y))<=FMath::Square(Hit.Radius>0?Hit.Radius:300.f))Damage(J,Hit.Damage,1,Hit.SourceTowerId);
-            Effects.Add({Hit.B,Hit.B,.9f,.9f,11,0,0,Hit.Radius>0?Hit.Radius:300.f});
         } else if(Hit.Kind==0||Hit.Kind==5||Hit.Kind==14) {
+            if(Hit.Kind==5) PlayCombatSound(AirDefenseImpactSound,Hit.B,.85f);
             if(const int32* Index=Targets.Find(Hit.TargetId))if(Orcs[*Index].Alive) {
                 const int32 J=*Index;
                 if(Hit.Kind==5||FVector::DistSquared(EnemyLocation(Orcs[J]),Hit.B)<FMath::Square(90.f))Damage(J,Hit.Damage,Hit.Kind==5?3:Hit.Kind==14?7:0,Hit.SourceTowerId);

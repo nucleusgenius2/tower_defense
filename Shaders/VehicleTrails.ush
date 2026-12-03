@@ -1,0 +1,39 @@
+#ifndef VERDANT_SIEGE_VEHICLE_TRAILS
+#define VERDANT_SIEGE_VEHICLE_TRAILS
+
+float4 VSCopterTrail(Texture2D Pattern, SamplerState PatternSampler, float2 UV, float2 Settings, float3 Position)
+{
+    float age = Settings.x;
+    float2 noiseUV = (Position.xy + Position.z * float2(.31, .47)) * .012 + age * float2(.14, .26);
+    float coarse = Texture2DSample(Pattern, PatternSampler, noiseUV).r;
+    float fine = Texture2DSample(Pattern, PatternSampler, noiseUV.yx * 2.21 + float2(.31, .73)).r;
+    float density = saturate(coarse * 1.28 + fine * .62);
+    float edge = 1 - smoothstep(.13, .99, abs(UV.x) * lerp(1.17, .92, density));
+    float life = smoothstep(0, .085, age) * (1 - smoothstep(.26, 1, age));
+    float3 color = lerp(float3(.41, .47, .52), float3(.77, .81, .84), density);
+    return float4(color, edge * life * Settings.y * lerp(.13, .40, density));
+}
+
+float4 VSTankDust(Texture2D Pattern, SamplerState PatternSampler, float2 UV, float2 Settings, float3 Position)
+{
+    float age = Settings.x;
+    float radius = length(UV);
+    float2 flow = float2(Position.x + Position.z * .37, Position.y - Position.z * .58) * .013;
+    float billows = Texture2DSample(Pattern, PatternSampler, UV * .46 + .5 + age * float2(.11, -.08)).r;
+    float grains = Texture2DSample(Pattern, PatternSampler, flow * 1.53 + UV.yx * .27).r;
+    float density = smoothstep(.09, .78, billows * 1.19 + grains * .58);
+    float edge = 1 - smoothstep(.21, 1, radius * lerp(1.14, .91, density));
+    float life = smoothstep(0, .12, age) * (1 - smoothstep(.28, 1, age));
+    float3 color = lerp(float3(.27, .19, .12), float3(.58, .46, .32), density);
+    return float4(color, edge * life * Settings.y * (.07 + density * .51));
+}
+
+float4 VSTankTracks(Texture2D Pattern, SamplerState PatternSampler, float2 UV, float2 Settings, float3 Position)
+{
+    float tread = Texture2DSample(Pattern, PatternSampler, UV).g;
+    float gravel = .84 + .16 * sin(Position.x * .21 + Position.y * .38) * sin(Position.x * .67 - Position.y * .14);
+    float life = 1 - smoothstep(.37, 1, Settings.x);
+    return float4(.080, .059, .037, tread * gravel * life * Settings.y * .59);
+}
+
+#endif

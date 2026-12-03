@@ -1,0 +1,85 @@
+{
+  "source_game": "Tech Front",
+  "files": [
+    {
+      "file": "Content/TechFrontAudio/Explosions/destroy_unit_medium.uasset",
+      "sha256": "1B013D82EBC5DA776AFF8F790BC1195E0C9052C5F2AB2C84CADF4D6F9091F3D5",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_medium.wav",
+      "source_sha256": "2815BFF50B7A8CBD5FA1C7D7A6012395861F5BEA6A538C36AC98369EFA45AC6E",
+      "duration_seconds": 0.6142,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/destroy_unit_medium_2.uasset",
+      "sha256": "0010EDB1C1E0E5224126F91DDF0915E6B443E7ADF56956FC7B087F5E510C9F4A",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_medium_2.wav",
+      "source_sha256": "C645C4614B3E87B355A4E113354C664A984EA1B6588204FDC63BDAF1F1E376B9",
+      "duration_seconds": 2.0529,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/destroy_unit_medium_3.uasset",
+      "sha256": "C7C1CE16A29CAD03B538C46A521BD9CB6080105319B97534E4AD8F0543048CE3",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_medium_3.wav",
+      "source_sha256": "97EC9F2B3E578E1209A7B026A59441C04ABF05372FE440AE83F216DAA12FD98E",
+      "duration_seconds": 0.7588,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/destroy_unit_medium_4.uasset",
+      "sha256": "73AF31E3C05CBA6F4B803DAF0C6B7CBB57B4E3B16A16EF22B488B967A1CBB263",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_medium_4.wav",
+      "source_sha256": "C32DDCC013831DD3D21466485B9782104700F6F243FCE12A4AB4B6058BCAA1A8",
+      "duration_seconds": 1.8507,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/explosion_6.uasset",
+      "sha256": "928205045770FFEACEBFD0093A09409C61A9225FA2F3B9969DFBC685D2ECC6F5",
+      "source": "Sounds/NG_Weapons/explosion/explosion_6.wav",
+      "source_sha256": "4C9500D2859D4FA3185012996112D0E3E260AB5F42FC0F00FA0EF2792EFDDB1B",
+      "duration_seconds": 2.1761,
+      "registry_dependencies": []
+    },  
+    {
+      "file": "Content/TechFrontAudio/Explosions/AirDefense_Impact.uasset",
+      "sha256": "E1A58782047EB021FE8082E1AB8C5BAE18880903B2048236AC5A021D76A4AB71",
+      "source": "Sounds/NG_Weapons/explosion/pvo_explosion_3.wav",
+      "source_sha256": "A49E0C69A5CBD71A54645037A52E72E902366829BC600150C0993AB4DD946CA2",
+      "duration_seconds": 1.0,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/Laser_Impact.uasset",
+      "sha256": "B991DD6854C28A0581934D12181F72D10473166C6F7004105DBC04B7F2778AAB",
+      "source": "Sounds/NG_Weapons/Other/lazer_1.wav",
+      "source_sha256": "E8148F41C5E3AFCF58DFB886F86F722AF148F49EB43B14DB8B47467C96043DBB",
+      "duration_seconds": 0.4492,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/Electric_Impact.uasset",
+      "sha256": "48135BC8DCFEEC3D3A32DFD66BB7A4E6122D47E7F26113C6AA359BAE849B38BA",
+      "source": "Sounds/NG_Weapons/Other/laser_2.wav",
+      "source_sha256": "97330383DADC1C0D24621C781766ED02E117F2AF956DC9577D948ABE8FF194E3",
+      "duration_seconds": 0.3088,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/Infantry_Death.uasset",
+      "sha256": "97A63AB94805BB0F951C96EB3564967BF0195EADAD041DB9C7C9E0B9EBFBBB44",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_small.wav",
+      "source_sha256": "62EE285ECD2BFFCF1FE86474FE8E6A0B3D468763120D2F7C77DA3175CF311F4B",
+      "duration_seconds": 1.7943,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/Copter_Death.uasset",
+      "sha256": "5825C90660E8483C23667989F7CFC2D9A2B8378905D74D846E8AFB583A5145C1",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_air_scout.wav",
+      "source_sha256": "63D689537B907D60C9E3E34A103845CCA3C6744AC05D6CEC68679E04E1F40DC3",
+      "duration_seconds": 1.3555,
+      "registry_dependencies": []
+    }
+  ]
+}

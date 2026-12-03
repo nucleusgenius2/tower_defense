@@ -5,6 +5,7 @@ public class VerdantSiege : ModuleRules {
         bUseUnity = false;
         PublicIncludePaths.Add(ModuleDirectory);
         PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","RenderCore","RHI","ImageWrapper","ImageCore","SlateCore","ProceduralMeshComponent","Projects","Json","JsonUtilities","MeshDescription","StaticMeshDescription"});
+        PrivateDependencyModuleNames.Add("Niagara");
         if (Target.bBuildEditor) PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","MaterialEditor","MeshReductionInterface","MeshUtilitiesCommon"});
         RuntimeDependencies.Add("$(ProjectDir)/Content/Art/...", StagedFileType.UFS);
         RuntimeDependencies.Add("$(ProjectDir)/Shaders/...", StagedFileType.UFS);

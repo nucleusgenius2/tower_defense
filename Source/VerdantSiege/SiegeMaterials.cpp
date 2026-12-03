@@ -8,6 +8,8 @@
 #include "Misc/Paths.h"
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDepthFade.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
@@ -17,11 +19,14 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
@@ -223,16 +228,171 @@ UTexture2D* LoadArt(const FString& Name,bool Repeat,bool SRGB=true,TextureFilter
 }
 #if WITH_EDITOR
 template<class T>T* Expr(UMaterial* M) {auto* E=NewObject<T>(M);M->GetExpressionCollection().AddExpression(E);return E;}
+
+UMaterialExpressionCustom* WeatherExpression(UMaterial* Material, ECustomMaterialOutputType Type, const TCHAR* Code,
+    const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
+{
+    auto* Expression = Expr<UMaterialExpressionCustom>(Material);
+    Expression->OutputType = Type;
+    Expression->Code = Code;
+    Expression->IncludeFilePaths.Add(TEXT("/VerdantSiege/Weather.ush"));
+    for (const auto& Pair : Inputs)
+    {
+        FCustomInput& Input = Expression->Inputs.AddDefaulted_GetRef();
+        Input.InputName = Pair.Key;
+        Input.Input.Expression = Pair.Value;
+    }
+    return Expression;
+}
+
+void AddSurfaceWetness(UMaterial* Material, bool bTerrain)
+{
+    auto* Wetness = Expr<UMaterialExpressionScalarParameter>(Material);
+    Wetness->ParameterName = TEXT("Wetness");
+    auto* Data = Material->GetEditorOnlyData();
+    auto Apply = [&](FExpressionInput& Target, ECustomMaterialOutputType Type, const TCHAR* Code,
+        const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
+    {
+        auto* Expression = WeatherExpression(Material, Type, Code, Inputs);
+        FCustomInput& Previous = Expression->Inputs.AddDefaulted_GetRef();
+        Previous.InputName = TEXT("Dry");
+        Previous.Input = Target;
+        Target.Connect(0, Expression);
+    };
+    Apply(Data->BaseColor, CMOT_Float3,
+        bTerrain ? TEXT("return Dry * (1.0 - .29 * Wetness);") : TEXT("return Dry * (1.0 - .24 * Wetness);"),
+        {{TEXT("Wetness"), Wetness}});
+    Apply(Data->Roughness, CMOT_Float1, TEXT("return Dry * (1.0 - .48 * Wetness);"), {{TEXT("Wetness"), Wetness}});
+}
+
+void BuildRainMaterial(UMaterial* Material)
+{
+    auto* UV = Expr<UMaterialExpressionTextureCoordinate>(Material);
+    auto* Drop = Expr<UMaterialExpressionTextureCoordinate>(Material);
+    Drop->CoordinateIndex = 1;
+    auto* Time = Expr<UMaterialExpressionTime>(Material);
+    auto* Amount = Expr<UMaterialExpressionScalarParameter>(Material);
+    Amount->ParameterName = TEXT("RainAmount");
+    auto* Data = Material->GetEditorOnlyData();
+    Data->WorldPositionOffset.Connect(0, WeatherExpression(Material, CMOT_Float3,
+        TEXT("return VSRainOffset(Position, Camera, UV, Drop, Time);"),
+        {{TEXT("Position"), Expr<UMaterialExpressionWorldPosition>(Material)},
+         {TEXT("Camera"), Expr<UMaterialExpressionCameraPositionWS>(Material)},
+         {TEXT("UV"), UV}, {TEXT("Drop"), Drop}, {TEXT("Time"), Time}}));
+    auto* Appearance = WeatherExpression(Material, CMOT_Float4, TEXT("return VSRainAppearance(UV, Drop, Time, Amount);"),
+        {{TEXT("UV"), UV}, {TEXT("Drop"), Drop}, {TEXT("Time"), Time}, {TEXT("Amount"), Amount}});
+    auto* Color = Expr<UMaterialExpressionComponentMask>(Material);
+    Color->Input.Connect(0, Appearance);
+    Color->R = Color->G = Color->B = true;
+    Data->EmissiveColor.Connect(0, Color);
+    auto* Opacity = Expr<UMaterialExpressionComponentMask>(Material);
+    Opacity->Input.Connect(0, Appearance);
+    Opacity->R = Opacity->G = Opacity->B = false;
+    Opacity->A = true;
+    Data->Opacity.Connect(0, Opacity);
+}
+
+void BuildPuddleMaterial(UMaterial* Material)
+{
+    Material->SetShadingModel(MSM_SingleLayerWater);
+    Material->BlendMode = BLEND_Opaque;
+    Material->RefractionMethod = RM_IndexOfRefraction;
+    Material->bTangentSpaceNormal = false;
+
+    auto* Data = Material->GetEditorOnlyData();
+    Data->Opacity.UseConstant = true;
+    Data->Opacity.Constant = .065f;
+    Data->Roughness.UseConstant = true;
+    Data->Roughness.Constant = .13f;
+    Data->Specular.UseConstant = true;
+    Data->Specular.Constant = .28f;
+    Data->Refraction.UseConstant = true;
+    Data->Refraction.Constant = 1.33f;
+
+    auto* Scattering = Expr<UMaterialExpressionConstant3Vector>(Material);
+    Scattering->Constant = FLinearColor(.008f, .009f, .010f);
+    auto* Absorption = Expr<UMaterialExpressionConstant3Vector>(Material);
+    Absorption->Constant = FLinearColor(.014f, .012f, .011f);
+    auto* Volume = Expr<UMaterialExpressionSingleLayerWaterMaterialOutput>(Material);
+    Volume->ScatteringCoefficients.Connect(0, Scattering);
+    Volume->AbsorptionCoefficients.Connect(0, Absorption);
+
+    auto* Fill = Expr<UMaterialExpressionScalarParameter>(Material);
+    Fill->ParameterName = TEXT("Fill");
+    auto* Depth = Expr<UMaterialExpressionTextureCoordinate>(Material);
+    Data->WorldPositionOffset.Connect(0, WeatherExpression(Material, CMOT_Float3,
+        TEXT("return float3(0, 0, (Fill - 1.0) * Depth.x);"), {{TEXT("Fill"), Fill}, {TEXT("Depth"), Depth}}));
+
+    auto* Rain = Expr<UMaterialExpressionScalarParameter>(Material);
+    Rain->ParameterName = TEXT("RainAmount");
+    auto* SurfaceNormal = WeatherExpression(Material, CMOT_Float3,
+        TEXT("return VSPuddleNormal(Position, Time, Rain);"),
+        {{TEXT("Position"), Expr<UMaterialExpressionWorldPosition>(Material)},
+         {TEXT("Time"), Expr<UMaterialExpressionTime>(Material)}, {TEXT("Rain"), Rain}});
+    Data->Normal.Connect(0, SurfaceNormal);
+    Data->EmissiveColor.Connect(0, WeatherExpression(Material, CMOT_Float3,
+        TEXT("return VSPuddleSkyReflection(Normal, Eye);"),
+        {{TEXT("Normal"), SurfaceNormal}, {TEXT("Eye"), Expr<UMaterialExpressionCameraVectorWS>(Material)}}));
+}
+
+enum EVehicleTrailMaterialKind { CopterTrailMaterialKind = 23, TankDustMaterialKind, TankTracksMaterialKind };
+
+void BuildVehicleTrailMaterial(UMaterial* Material, int32 Kind) {
+    const bool GroundTracks = Kind == TankTracksMaterialKind;
+    Material->SetShadingModel(GroundTracks ? MSM_Unlit : MSM_DefaultLit);
+    Material->BlendMode = BLEND_Translucent;
+    Material->TwoSided = true;
+    Material->TranslucencyLightingMode = TLM_VolumetricNonDirectional;
+
+    auto* Texture = Expr<UMaterialExpressionTextureObjectParameter>(Material);
+    Texture->ParameterName = TEXT("Pattern");
+    Texture->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+    auto* Settings = Expr<UMaterialExpressionTextureCoordinate>(Material);
+    Settings->CoordinateIndex = 1;
+
+    auto* Appearance = Expr<UMaterialExpressionCustom>(Material);
+    Appearance->OutputType = CMOT_Float4;
+    Appearance->IncludeFilePaths.Add(TEXT("/VerdantSiege/VehicleTrails.ush"));
+    const TCHAR* Functions[] = {TEXT("VSCopterTrail"), TEXT("VSTankDust"), TEXT("VSTankTracks")};
+    Appearance->Code = FString::Printf(TEXT("return %s(Pattern, PatternSampler, UV, Settings, Position);"), Functions[Kind - CopterTrailMaterialKind]);
+    for (auto Input : {TPair<FName, UMaterialExpression*>(TEXT("Pattern"), Texture),
+                       {TEXT("UV"), Expr<UMaterialExpressionTextureCoordinate>(Material)},
+                       {TEXT("Settings"), Settings}, {TEXT("Position"), Expr<UMaterialExpressionWorldPosition>(Material)}}) {
+        FCustomInput& Custom = Appearance->Inputs.AddDefaulted_GetRef();
+        Custom.InputName = Input.Key;
+        Custom.Input.Connect(0, Input.Value);
+    }
+
+    auto* RGB = Expr<UMaterialExpressionComponentMask>(Material);
+    RGB->Input.Connect(0, Appearance);
+    RGB->R = RGB->G = RGB->B = true;
+    RGB->A = false;
+    auto* Alpha = Expr<UMaterialExpressionComponentMask>(Material);
+    Alpha->Input.Connect(0, Appearance);
+    Alpha->R = Alpha->G = Alpha->B = false;
+    Alpha->A = true;
+    auto* Data = Material->GetEditorOnlyData();
+    if (GroundTracks) {
+        Data->EmissiveColor.Connect(0, RGB);
+        Data->Opacity.Connect(0, Alpha);
+    } else {
+        auto* SoftIntersection = Expr<UMaterialExpressionDepthFade>(Material);
+        SoftIntersection->InOpacity.Connect(0, Alpha);
+        SoftIntersection->FadeDistanceDefault = Kind == TankDustMaterialKind ? 35.f : 23.f;
+        Data->Opacity.Connect(0, SoftIntersection);
+        Data->BaseColor.Connect(0, RGB);
+        auto* Ambient = Expr<UMaterialExpressionMultiply>(Material);
+        Ambient->A.Connect(0, RGB);
+        Ambient->ConstB = .21f;
+        Data->EmissiveColor.Connect(0, Ambient);
+    }
+}
+
 UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     FString PackageName=TEXT("/Game/Materials/")+Name;
     if(auto* Existing=LoadObject<UMaterial>(nullptr,*(PackageName+TEXT(".")+Name)))return Existing;
     UPackage* Package=CreatePackage(*PackageName);
     auto* M=NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
-    M->SetShadingModel(Kind==4||Kind==10||Kind==13?MSM_TwoSidedFoliage:Kind==0||Kind==8||Kind==9||Kind==12||Kind==14||Kind==15?MSM_DefaultLit:MSM_Unlit); M->TwoSided=Kind!=14;
-    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==18||Kind==20?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
-    if(Kind==13) M->OpacityMaskClipValue=.45f;
-    if(Kind==11||Kind==20)M->TwoSided=false;
-    M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
     auto SaveMaterial=[&](){
         M->PostEditChange();
         FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
@@ -241,6 +401,87 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
         return M;
     };
+    if (Kind == 21)
+    {
+        M->SetShadingModel(MSM_Unlit);
+        M->BlendMode = BLEND_Translucent;
+        M->TwoSided = true;
+        BuildRainMaterial(M);
+        return SaveMaterial();
+    }
+    if (Kind == 22)
+    {
+        BuildPuddleMaterial(M);
+        return SaveMaterial();
+    }
+    if (Kind >= CopterTrailMaterialKind && Kind <= TankTracksMaterialKind) {
+        BuildVehicleTrailMaterial(M, Kind);
+        return SaveMaterial();
+    }
+    if (Kind == 26) {
+        M->SetShadingModel(MSM_Unlit);
+        M->BlendMode=BLEND_Translucent;
+        M->TwoSided=true;
+        M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
+        auto* Atlas=Expr<UMaterialExpressionTextureObject>(M);
+        Atlas->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Materials/T_TankBurnAtlas.T_TankBurnAtlas"));
+        check(Atlas->Texture);
+        Atlas->SamplerType=SAMPLERTYPE_LinearColor;
+        auto* Layer=Expr<UMaterialExpressionScalarParameter>(M);
+        Layer->ParameterName=TEXT("SmokeLayer");
+        auto InstanceData=[&](int32 Index) {
+            auto* Data=Expr<UMaterialExpressionPerInstanceCustomData>(M);
+            Data->DataIndex=Index;
+            auto* Value=Expr<UMaterialExpressionVertexInterpolator>(M);
+            Value->Input.Expression=Data;
+            return Value;
+        };
+        auto* Sample=Expr<UMaterialExpressionCustom>(M);
+        Sample->OutputType=CMOT_Float4;
+        const TPair<FName,UMaterialExpression*> Inputs[]={
+            {TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M)}, {TEXT("Atlas"),Atlas},
+            {TEXT("Frame"),InstanceData(0)}, {TEXT("Coverage"),InstanceData(1)}, {TEXT("SmokeLayer"),Layer}
+        };
+        for (const auto& Input : Inputs) {
+            auto& Slot=Sample->Inputs.AddDefaulted_GetRef();
+            Slot.InputName=Input.Key;
+            Slot.Input.Expression=Input.Value;
+        }
+        Sample->Code=TEXT(
+            "float first = floor(Frame);\n"
+            "float next = fmod(first + 1, 64);\n"
+            "float2 uv = (UV * 248 + 4) / 2048;\n"
+            "float2 dx = ddx(uv), dy = ddy(uv);\n"
+            "float2 tileA = float2(fmod(first, 8), floor(first / 8)) / 8;\n"
+            "float2 tileB = float2(fmod(next, 8), floor(next / 8)) / 8;\n"
+            "float4 a = Texture2DSampleGrad(Atlas, AtlasSampler, tileA + uv, dx, dy);\n"
+            "float4 b = Texture2DSampleGrad(Atlas, AtlasSampler, tileB + uv, dx, dy);\n"
+            "float4 texel = lerp(a, b, frac(Frame));\n"
+            "if (SmokeLayer > .5) {\n"
+            "    float density = texel.a * (1.85 - .85 * texel.a);\n"
+            "    return float4(lerp(float3(.012,.012,.013), float3(.084,.079,.075), texel.b), density * Coverage);\n"
+            "}\n"
+            "float hot = saturate(texel.r);\n"
+            "float3 red = lerp(float3(.22,.011,.002), float3(2.1,.38,.015), saturate(hot * 1.65));\n"
+            "float3 flame = lerp(red, float3(4.6,2.1,.27), smoothstep(.49,1,hot));\n"
+            "return float4(flame, saturate(texel.g * 1.25) * Coverage);\n");
+        auto* Color=Expr<UMaterialExpressionComponentMask>(M);
+        Color->Input.Expression=Sample;
+        Color->R=Color->G=Color->B=true;
+        Color->A=false;
+        M->GetEditorOnlyData()->EmissiveColor.Expression=Color;
+        auto* Alpha=Expr<UMaterialExpressionComponentMask>(M);
+        Alpha->Input.Expression=Sample;
+        Alpha->R=Alpha->G=Alpha->B=false;
+        Alpha->A=true;
+        M->GetEditorOnlyData()->Opacity.Expression=Alpha;
+        return SaveMaterial();
+    }
+    M->SetShadingModel(Kind==4||Kind==10||Kind==13?MSM_TwoSidedFoliage:Kind==0||Kind==8||Kind==9||Kind==12||Kind==14||Kind==15?MSM_DefaultLit:MSM_Unlit); M->TwoSided=Kind!=14;
+    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==18||Kind==20?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
+    if(Kind==13) M->OpacityMaskClipValue=.45f;
+    if(Kind==11||Kind==20)M->TwoSided=false;
+    M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
     if(Kind==17) {
         // Plain fixed atlas sampling using stock material nodes only.
         auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);D->DataIndex=0;
@@ -516,6 +757,8 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     else M->GetEditorOnlyData()->EmissiveColor.Expression=RGB;
     if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==18||Kind==20){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
     else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->OpacityMask.Expression=A;}
+    if (Kind == 0 || Kind == 8)
+        AddSurfaceWetness(M, Kind == 0);
     return SaveMaterial();
 }
 #endif
@@ -530,6 +773,8 @@ void ASiegeGameMode::CreateMaterials() {
 #endif
     };
     auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_InfantryRun_Directions"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
+    RainMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherRain"),21),this);
+    PuddleMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherPuddleWater"),22),this);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
     for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
@@ -581,9 +826,31 @@ void ASiegeGameMode::CreateMaterials() {
     ProjectileCores->SetMaterial(0,Get(TEXT("M_SolidProjectileCore_R3"),19));
     auto* Smoke=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontSmoke_R3"),16),this);Resources.Add(Smoke);
     auto* Wisps=LoadArt(TEXT("TechFront/SmokeWisps.png"),false,false,TF_Bilinear);Resources.Add(Wisps);Smoke->SetTextureParameterValue(TEXT("Smoke"),Wisps);CombatSmoke->SetMaterial(0,Smoke);
+    auto* TankBurn=Get(TEXT("M_TankBurn"),26);
+    auto* TankBurnSmokeMat=UMaterialInstanceDynamic::Create(TankBurn,this);
+    TankBurnSmokeMat->SetScalarParameterValue(TEXT("SmokeLayer"),1.f);
+    TankDamageFire->SetMaterial(0,TankBurn);
+    TankDamageSmoke->SetMaterial(0,TankBurnSmokeMat);
+    for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get()}) {
+        Layer->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
+    }
     auto* Wake=UMaterialInstanceDynamic::Create(Get(TEXT("M_EDFMissileWake_R3"),20),this);Resources.Add(Wake);
     auto* WakeTexture=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(WakeTexture);
     Wake->SetTextureParameterValue(TEXT("Smoke"),WakeTexture);MissileWakeMesh->SetMaterial(0,Wake);
+    auto* TrailNoise = LoadArt(TEXT("TechFront/VehicleTrailSmoke.png"), true, false, TF_Trilinear);
+    auto* Tread = LoadArt(TEXT("TechFront/HunterGroundTrack.png"), true, false, TF_Trilinear);
+    Resources.Add(TrailNoise);
+    Resources.Add(Tread);
+    auto SetTrailMaterial = [&](UProceduralMeshComponent* Mesh, UMaterial* Base, UTexture2D* Pattern) {
+        auto* Material = UMaterialInstanceDynamic::Create(Base, this);
+        Resources.Add(Material);
+        Material->SetTextureParameterValue(TEXT("Pattern"), Pattern);
+        Mesh->SetMaterial(0, Material);
+    };
+    SetTrailMaterial(AirTrailMesh, Get(TEXT("M_CopterAirTrail"), 23), TrailNoise);
+    SetTrailMaterial(TankDustMesh, Get(TEXT("M_TankTrackDust"), 24), TrailNoise);
+    SetTrailMaterial(TankTrackMesh, Get(TEXT("M_TankTrackMarks"), 25), Tread);
+    PrimeVehicleTrailMaterials();
     auto* TankSpriteMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_HeavyTankSprites_Atlas_R1"),17),this);Resources.Add(TankSpriteMat);
     auto* TankAtlas=LoadArt(TEXT("TankSprites/HeavyTankAtlas.png"),false,true,TF_Bilinear);Resources.Add(TankAtlas);TankSpriteMat->SetTextureParameterValue(TEXT("Atlas"),TankAtlas);TankSprites->SetMaterial(0,TankSpriteMat);
     auto* TankShadowMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_TankSpriteShadows_R1"),18),this);Resources.Add(TankShadowMat);TankSpriteShadows->SetMaterial(0,TankShadowMat);
@@ -598,6 +865,8 @@ void ASiegeGameMode::CreateMaterials() {
         const bool IsMissile=FCString::Strcmp(Name,TEXT("AAMissile"))==0;
         if(FCString::Strcmp(Name,TEXT("Hunter"))==0||IsMissile)
             Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.055f,.13f,.40f));
+        if(FCString::Strcmp(Name,TEXT("Copter"))==0)
+            Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.38f,.39f,.41f));
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Surface"),TEXT("Normal")}) {
             const bool Normal=FCString::Strcmp(Channel,TEXT("Normal"))==0;
             if(Normal&&IsMissile){Mat->SetTextureParameterValue(TEXT("NormalMap"),LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")));continue;}

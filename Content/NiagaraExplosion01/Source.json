@@ -1,0 +1,1514 @@
+{
+  "archive": "NiagaraExplosion01.rar",
+  "archive_sha256": "7817170F8698B6586C6BB48BA776F4F9D6BBD3358AB443A172C9EDCE9ABF39DE",
+  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Hunter uses a single particle with the authored fireball curves and the Tech Front fire and smoke material response. The artillery ground impact uses the original N_ExplosionAir_004 refraction and a low fireball. The copter has its own short fireball.",
+  "tech_front_reference": {
+    "unit": "Units/EDF/land/Hunter.lua",
+    "renderer": "LuaUI/Widgets/gfx_ng_edf_detailed_deaths.lua",
+    "original_niagara_emitter": "N_ExplosionGround_010/NE_Fireball01001",
+    "variants": [
+      {
+        "variant": "Hunter",
+        "atlas": "015",
+        "system": "NS_HunterDeath",
+        "chance": 0.6
+      },
+      {
+        "variant": "Hunter alternate",
+        "atlas": "013",
+        "system": "NS_HunterDeathAlternate",
+        "chance": 0.4
+      }
+    ],
+    "artillery_impact": {
+      "system": "NS_ArtilleryGroundImpact",
+      "source": "N_ExplosionAir_004",
+      "fireball": "NE_Fireball01 with reduced size, upward velocity and lifetime",
+      "original_refraction": [
+        "NE_Ref_Dish",
+        "NE_Ref_Dish001",
+        "ChromaLine"
+      ]
+    },
+    "copter_death": "NS_CopterFireball at the copter position, scaled to the model, with a 0.64 s lifetime",
+    "preserved_full_effect": "N_ExplosionAir_004"
+  },
+  "files": [
+    {
+      "file": "Content/NiagaraExplosion01/Curves/Atlas/CurveAtlas.uasset",
+      "sha256": "DE4E7D3E24D1203414D47EE7A3062922DDDCE670DB34D6781EAD71269C36F916",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_Base",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall1",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Curves/Curves/Curve_Base.uasset",
+      "sha256": "D6E1E76120560ADF27CA755954464EBC05EE161C5CC3A1A8C1EF6C40481B5643",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Curves/Curves/Curve_FireBall1.uasset",
+      "sha256": "885B5A23EE4F57BC7246595ABBF02FD6903A6CD570C26D48D86B37BC8F7829DC",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Curves/Curves/Curve_FireBall2.uasset",
+      "sha256": "3E96C4A416D32B66B805D41B724A15C9EFE79B9C861E77B08FC5474D1FDCC852",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_CamDepthFade.uasset",
+      "sha256": "974B9AE19E916B313B094ECF1DED8A688EFE81B3435D9B76CE6AEFFF2A80F065",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_DepthFade.uasset",
+      "sha256": "FE38D7097FA9D3F2BF8890AB9E8119ACF66458F0D8FE361204A12E22E7FC6CF5",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_DeriveHDRfromLDR.uasset",
+      "sha256": "FADEC60575A662910ACCAF3794C8E00B2B2612C5475832109405ED27A64EEC64",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Dissolve.uasset",
+      "sha256": "7B66D7BC7BD287803200B972D49A4F9A6642D9A708CBF8AE240B4EA7ED3427F3",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_DitheredRefraction.uasset",
+      "sha256": "FEE9A38437A152578AA680C54939310B94DB6D1F6F21FC00772BAD844F6C6274",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_EmissiveModulate.uasset",
+      "sha256": "EB09A89A61A6272BAF55973778EA81B1D17BBCDC8D936B50BD90C9DF3019E68C",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_FadeBasedOnViewAngle.uasset",
+      "sha256": "136C554E287D6CD46725D40E49F7A7A5B0E0E512F78625E74A26AC3ACCEF50A7",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_FinalColor.uasset",
+      "sha256": "1B5A9BC172D9DC0328C977AEE1BCD9224C40FD34A6639C7ECF0D15BDDFC3203A",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Fresnel.uasset",
+      "sha256": "425D1B342F2C8132330D9E185DEF3562556F04ADC7AD79E56621B870D47F32D4",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Fresnel_Mask.uasset",
+      "sha256": "6A7307EEA8DA793B86DB8C8738DC217B03590B107D7D0EC29B53C63DD7715639",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Mask_U.uasset",
+      "sha256": "6417DE79654F0408F5B8A5D7BF9207F82C8A3073D2F776AB4EB24083558B3D32",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Mask_V.uasset",
+      "sha256": "2B92CFBF44D8161DB3E128AA428953F2F58F8601975A4E536C3E1E2EBC317F6F",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_NormalStrength.uasset",
+      "sha256": "63393733F7E3CC8C284337C8058D56EBA15E19D9E7C8A24C16F6151BD982E224",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_OpacityBasedDepthFade.uasset",
+      "sha256": "5B363E3CF1C204B5D4F48C432BE6467D07183E5BDEC6590B1B8B1DC03A18325A",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_ParticleColor.uasset",
+      "sha256": "A12F5A34052D13EDB882E74F3CDD0FA340AA0F9E58F169DBAFE56BF8A2AA7071",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_ParticleShrinkDistance.uasset",
+      "sha256": "3D3FEE8F54B16FAC3EAE8F3EF87BD75068BB08A08876F5412DCACEC582EC5519",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_ParticleShrinkDistance02.uasset",
+      "sha256": "4266F9F80CEEAAB7300B60C090087DE8B13C90B81F38BE95F7E87E657B614147",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Power.uasset",
+      "sha256": "89CACC8AF48B4BB9CBE859C806918E06F8A984A88A6D33F859FA8211321BDA8E",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_SmoothStep.uasset",
+      "sha256": "0B19F66981743FE3B6208D0EC4E21D3FA9072E40E02E31808A465A2C781A6AEA",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_TexPanner.uasset",
+      "sha256": "22D3CC4A2B82AA5500058E34BA5AFF72F99F857D9296BF3167A64EF096C31197",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_TextureRefine.uasset",
+      "sha256": "CFBF2529494EBE98B3CB92969C8679D7830A57E2DADEFB37C5E9D3F76C06B8C6",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_Twinkle.uasset",
+      "sha256": "D06BC67290AB8C5E29EFCCBB18B3D82C9A79C405AC7649BD8C93851167C19814",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_UV_Control_Function.uasset",
+      "sha256": "53A87C06467AD9CC74868953F77EA81FBFC9C570A20E90E323B99B9E0ABF087B",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Functions/FX_UV_Rotator.uasset",
+      "sha256": "D36E444CD688E36369F48128ED3C81867A4F3579BD020AF091C6072ABA0E1E91",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Aura_002.uasset",
+      "sha256": "66E32D496FB413DDEF07F392C2D5B773F01AD8A50D3C726FBA3709DE87323BA5",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_Mask_U",
+        "/Game/NiagaraExplosion01/Functions/FX_TexPanner",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_015"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Aura_Inst_001.uasset",
+      "sha256": "3FE051034E52538847B23CCD20B7B4A3EF22C83F2DDF3C649BEC142B10513446",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_017",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_008",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_009",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_014",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_003",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_009",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_012"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Aura_Inst_002.uasset",
+      "sha256": "CD2CC0E97C1A17F5B183B2B5135058D27E40087E42F496D5063BE37AC7A1501E",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_017",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_008",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_009",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_014",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_003",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_009",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_013"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Aura_Inst_007.uasset",
+      "sha256": "14FB62E6BFD916291A96CD10BA1BE5D8B6E4F709834AC08EC4555BA26E652FED",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_019",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Aura_Inst_010.uasset",
+      "sha256": "56DDD2F32C6A9C8736BE880607AE4599BD7AF81CC65C943FCB125AE2B863A85F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_007",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_018",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_019",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Chunk_Inst_001.uasset",
+      "sha256": "9E45A21B51A078776A763E149B1908CB573FCE1A93FD14FDEF65399826163FFE",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_007",
+        "/Game/NiagaraExplosion01/Textures/T_Chunks_001",
+        "/Game/NiagaraExplosion01/Textures/T_Chunks_001_N",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_005",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_020",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_004"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Chunk_Inst_007.uasset",
+      "sha256": "561CBAFB353018CF5A6F3C0AE873AB2C8D078FF93826A8866D6DC1AE41139DF8",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Chunks_001",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_005",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_020",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_004"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Chunks_001.uasset",
+      "sha256": "719FDBD0D94FB158E8DFB8BB1A0F735FADD6C42117BB80EDFCEAF5C62CA05B4F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Textures/T_Flow_005",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_020",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_004"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Dust.uasset",
+      "sha256": "36A3F9CE00AB12F5E313415E60844C76506C3047BC2AC489CCE890CF2B7D2BC5",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_EmissiveModulate",
+        "/Game/NiagaraExplosion01/Functions/FX_NormalStrength",
+        "/Game/NiagaraExplosion01/Functions/FX_SmoothStep",
+        "/Game/NiagaraExplosion01/Functions/FX_TexPanner",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_017",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_006"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Dust_Inst_001.uasset",
+      "sha256": "D0CCFAC182A5FB469CC73E6786A9E1ED992837673C3E2846CD131D6859D49401",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Dust",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_017",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_006"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Dust_Inst_002.uasset",
+      "sha256": "99FC7C0550BC1EE3486695311EB8A5D8791ECCEAEAB44C1617B79334DFC818B2",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_017",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_006"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_001.uasset",
+      "sha256": "FC999D0E8217FC19073037A8657C5EED66878C23C523CBFE48D15506628EB16A",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall1",
+        "/Game/NiagaraExplosion01/Functions/FX_DepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_SmoothStep",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_002.uasset",
+      "sha256": "0A5780BFA99A23A08E57F10DF20E72D6C24672E8EE2E6BEB6DCB422617FCAA0E",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_DepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_SmoothStep",
+        "/Game/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_002"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_001.uasset",
+      "sha256": "92B23141D255508EE02B44659EDA1D5EA22443C082FC5BCD004BF8E689BBCD16",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall1",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_008.uasset",
+      "sha256": "B1A1668FF701E1C5EDC20B8A1F4BBE5B4439772CC16F760011ADE01893A906BB",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_017.uasset",
+      "sha256": "5D59D1AFCE5610746AF4BEE5EE53B644B084230197A9A5D3F161B2025C517F51",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_021.uasset",
+      "sha256": "3DB53B16739FE140765317BE3339B344B63C92886EAA62A57E1583F23B0482BA",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_011",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_011_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_023.uasset",
+      "sha256": "832E206E6617E6057155B532A2A0C86A6C7D6B5DD8ACADB6507A91FB6B04748C",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_026.uasset",
+      "sha256": "F210B7B1764982A224E8A01C7356025EE68536D209292E2164FCB80D165B6A2F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_019",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_019_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_001.uasset",
+      "sha256": "209B0FB0BF5FEFB6A0CCF28DF7E5D2128874054D4BB9CBE465C312CC4873EC43",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_CamDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_Dissolve",
+        "/Game/NiagaraExplosion01/Functions/FX_FadeBasedOnViewAngle",
+        "/Game/NiagaraExplosion01/Functions/FX_Fresnel",
+        "/Game/NiagaraExplosion01/Functions/FX_OpacityBasedDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_ParticleColor",
+        "/Game/NiagaraExplosion01/Functions/FX_Power",
+        "/Game/NiagaraExplosion01/Functions/FX_TextureRefine",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Functions/FX_UV_Control_Function",
+        "/Game/NiagaraExplosion01/Functions/FX_UV_Rotator",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_008",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_014",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_003"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_002.uasset",
+      "sha256": "2A81C4480D19ABC105047CBA01DC7954ED2732A2CFB7A71052282A7B5877282D",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_CamDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_EmissiveModulate",
+        "/Game/NiagaraExplosion01/Functions/FX_FinalColor",
+        "/Game/NiagaraExplosion01/Functions/FX_OpacityBasedDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_TextureRefine",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_003.uasset",
+      "sha256": "DC513C0839F2E60BF63A910A41142D894DB40F80FE0E34D9721E8FAB5166E65F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_DeriveHDRfromLDR",
+        "/Game/NiagaraExplosion01/Functions/FX_EmissiveModulate",
+        "/Game/NiagaraExplosion01/Functions/FX_ParticleShrinkDistance",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_009"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_004.uasset",
+      "sha256": "94B2513EF5A30E15B3F979AB6626DF0C41309C459E2FC952226D672FA72C9D4F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_Fresnel_Mask",
+        "/Game/NiagaraExplosion01/Functions/FX_Mask_V",
+        "/Game/NiagaraExplosion01/Functions/FX_OpacityBasedDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_TexPanner",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_019",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_Inst_001.uasset",
+      "sha256": "6E0C089CC5B08E765CAB22BD98B939752DC20B15797A90C860298EF01A2E31BE",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Flare_003",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_009"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_Inst_002.uasset",
+      "sha256": "8C74DB2A52DF9D5F4489579E6D6E75E4142D1D7A3183F0CDC0FF0BB85B9ADCCE",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_009"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_Inst_004.uasset",
+      "sha256": "0EE9958E9A5384ACA72943C1E12F07BA091943CE9D4B2F6B94B8FCF70D4C03C8",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Flare_002",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_Inst_007.uasset",
+      "sha256": "C16AB703566A31DE9D29BA32DAE4DD08006796918D02FA6F068637EBBCD77D20",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_001",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_004",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Flare_Inst_009.uasset",
+      "sha256": "C2C029C835DBA346EA3999CCD120343FE8B0AD49280F4938791258A31FBE2C78",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_001",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_003"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_001.uasset",
+      "sha256": "FB19EFA02AB64A896AC2601512128C2A0C833AC0B6B63EE1CCA9C8418276E58C",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Textures/T_Flow_003"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_003.uasset",
+      "sha256": "0183AC8412DF8B7654DE4D796FA04B7D74ECB0732FB7E0EAB2A4595BDB15D203",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_CamDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_DepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_001"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_004.uasset",
+      "sha256": "1B5B08E4DACBC9C98212959141CCB0E1221747CF26C0FC0563CBA4DC1A720D3D",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_CamDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_EmissiveModulate",
+        "/Game/NiagaraExplosion01/Functions/FX_OpacityBasedDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_006"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_005.uasset",
+      "sha256": "8C20EB0C5B826EC7FB4BC581971579E4C4A8F46C47D3DD6EAC72512C11BD7F4E",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_Dissolve",
+        "/Game/NiagaraExplosion01/Functions/FX_ParticleColor",
+        "/Game/NiagaraExplosion01/Functions/FX_ParticleShrinkDistance02",
+        "/Game/NiagaraExplosion01/Functions/FX_TexPanner",
+        "/Game/NiagaraExplosion01/Functions/FX_TextureRefine",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_004",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_008"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_002.uasset",
+      "sha256": "AFA3A406A4F4727B4F98BB405B7A8392E92B754C5A5B5672344C20CFC1C4D405",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_003",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_001"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_006.uasset",
+      "sha256": "3A18E2673AACC3F59F9CB75E561A488A7887E3AC974A4D1582F9B6FE231755D0",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_002",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_001",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_002"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_008.uasset",
+      "sha256": "9A91E0AEC9F24DAE38A2026DE417589FAE418668FA9D3BCDC7A9FDF3D1A89F88",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_002",
+        "/Game/NiagaraExplosion01/Textures/T_Flare_002",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_001"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_009.uasset",
+      "sha256": "2D8ED36D67A431B5F40746D6E9F25DF95BAF23F90F05D3C58A0E5F000B3263BF",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_002",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_001",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_002"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_013.uasset",
+      "sha256": "A05B6811D2495CF896550A3092AA71FDA42729E9D8F2A7E387EFAB246A06C999",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_004",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_006"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_014.uasset",
+      "sha256": "1DA0CF29DCE95C6D2E4255A32F59DA25F26C47BD31AADC00C6DC35F4937779C2",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_013",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_006"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_017.uasset",
+      "sha256": "885FDC29C2C1FE250C60421222ABF6C850309AFA583F414B7A1CE035845C9B88",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Flare_001",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_008",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_010",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_013",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_014",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_003"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_020.uasset",
+      "sha256": "8425BE6360AE744180EC3D33A61C91AAA19CE017C79411601FB8AD25EDC0AEED",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_002",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_001",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_008"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_021.uasset",
+      "sha256": "3A5D1B089720BE392EDB6EB33EA97EEFF3A322D34593E5B1E9D87D17423BA503",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_005",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_004",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_002",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_008"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_022.uasset",
+      "sha256": "C5FD7BDDF2D1BA01904ECE4758F216CAD822B32004D9CEDA34786C95786465C0",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_021",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_004",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_008"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_023.uasset",
+      "sha256": "F7B326F8039E40037FB88651FDA62F3E314BC38A1F72220FB16347582D307C9B",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_021",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_004",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_008"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Glow_Inst_024.uasset",
+      "sha256": "2E6C988F7646B27D5E68993E19E1873B375DD568E0DDBFA42464DD7BC230B15F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_021",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_004",
+        "/Game/NiagaraExplosion01/Textures/T_Glow_008"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Lighting_001.uasset",
+      "sha256": "B76E8256631E1E2769A412BF92BD4B27A4D8D848D0B971FDDD125F013A2C645F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_Dissolve",
+        "/Game/NiagaraExplosion01/Functions/FX_TexPanner",
+        "/Game/NiagaraExplosion01/Functions/FX_Twinkle",
+        "/Game/NiagaraExplosion01/Textures/T_Lighting_002",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_010",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Lighting_Inst_001.uasset",
+      "sha256": "0718C546A41C164A56190C33514461397F640C4DFECF98DBC77B6280CC7A6C13",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_001",
+        "/Game/NiagaraExplosion01/Textures/T_Lighting_002",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_010",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Lighting_Inst_002.uasset",
+      "sha256": "EAB29182FF802708EB0EEF2DE238AF19892DD4F7C73C6F866646248009C98341",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Lighting_002",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_004",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_010",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Lighting_Inst_004.uasset",
+      "sha256": "91E725D7ACCAAD8124AA368467F25FD7D6128E9377439C2A53B2C5F2C4EEE8BC",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Lighting_001",
+        "/Game/NiagaraExplosion01/Textures/T_Lighting_002",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_004",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_010",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_005"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Ref.uasset",
+      "sha256": "F1EC466F923DD8AE7FCA06A6BFECC36F1FC22C7A8708374A8EDA34C06C52FC6F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_DitheredRefraction",
+        "/Game/NiagaraExplosion01/Functions/FX_EmissiveModulate",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_005",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_001",
+        "/Game/NiagaraExplosion01/Textures/T_Ring_001"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Ring_Inst_001.uasset",
+      "sha256": "BE1D3BE4C20F91FE931C80EF4DE7490EEAC003708096DBA9CC9E50C5DE24F9ED",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_012",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_005",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_001",
+        "/Game/NiagaraExplosion01/Textures/T_Ring_001",
+        "/Game/NiagaraExplosion01/Textures/T_Ring_003"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Ring_Inst_006.uasset",
+      "sha256": "778DC58DC596731907C0A278F355C38954B1F935C1C335CDA70902C823A3B635",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_012",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_005",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_001",
+        "/Game/NiagaraExplosion01/Textures/T_Ring_001",
+        "/Game/NiagaraExplosion01/Textures/T_Ring_002"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Smoke_Inst_009.uasset",
+      "sha256": "66FB9A728E9B7034EDAB7A0B3BA39CFB74034913E9D4D953F8E5A1F400FE95FF",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_002",
+        "/Game/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_002"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Smoke_Inst_010.uasset",
+      "sha256": "1268DC489DE4946C6C0A42BE43E6F1239C2CB186E5C8FEEBC9DEB0045505DBCB",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_009",
+        "/Game/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_002"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_001.uasset",
+      "sha256": "FB3914EC42B97F9225F0F92AE645541643EF8A1420C6C002E6B7EA48AD1D038D",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Textures/T_Mask_007"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_002.uasset",
+      "sha256": "93B10E612CB4C0AD8B576A6777F0A5BF2475C62A237B6EA197BBF2E20E73FA15",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Functions/FX_OpacityBasedDepthFade",
+        "/Game/NiagaraExplosion01/Functions/FX_TexPanner",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_017",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_011"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_002.uasset",
+      "sha256": "70CA7C1456A7DDC111C144F78709BF061CAA32A07995A91007A71062C6AC7588",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Trail_001",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_007"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_004.uasset",
+      "sha256": "2B2C1272C28F90A2C78E3571F0A27F8CDB4FC56E4F95F48D1FC93B0657109626",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Aura_002",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_015"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_006.uasset",
+      "sha256": "8898BF7B1B610C9189BB121AC1F9076AAC4430FEABA7B52A5C18101F96BAF0DA",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Trail_001",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_007"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_009.uasset",
+      "sha256": "57FBD0D1BB0C7AB580AAFBD453F0D86119604302A71B5DEDDB23B2B3E7EA0716",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_010.uasset",
+      "sha256": "A93FCCBBCAB550DA344748D140181234990F6BD7DFD960223413AF4A4FF13155",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Trail_002",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_017",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_011"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_011.uasset",
+      "sha256": "AC676DB6EE13CD62E43C42AA06473BDE741E99F58C1871977E0EFA7894B88597",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_010",
+        "/Game/NiagaraExplosion01/Textures/T_Flow_017",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_011"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Trail_Inst_012.uasset",
+      "sha256": "69EE19C80DE11ABFA619748B6DF058745ABD469BB7A7DB5376D6F0A9FDCC5DFA",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Ref",
+        "/Game/NiagaraExplosion01/Textures/T_Mask_005",
+        "/Game/NiagaraExplosion01/Textures/T_Ref_001",
+        "/Game/NiagaraExplosion01/Textures/T_Ring_001"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Chunks01.uasset",
+      "sha256": "DCF85E31A945DA3E8113AEB600ABDD64A81B219F6E1AF9B41CEEC6EFF3047D03",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Cones02.uasset",
+      "sha256": "8F2ED954951C307BE8BDEA9DB1CFBA249B395EDA351A1568FDF41A7CF7044C76",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Cones03.uasset",
+      "sha256": "21FB8DA545B5D28C393C0248DBD9B78403EB5FF9A1555122932F17AB204386F8",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Curves01.uasset",
+      "sha256": "23FE7F91D60CEB42A836C3AC648AE6BB59AF67CF6504009AEB95F0B66B1D05F1",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Planes02.uasset",
+      "sha256": "D0ABB27A8A7B08C0839E639306A2FFB382FBE799C0F6D05DF3419BE00C199F2F",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Planes03.uasset",
+      "sha256": "EA0FFB2B09F74CAA8F1FBD8ED925422A61C29B90E3523F4A9610DA0680FB9AC9",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Mesh/SM_Spheres01.uasset",
+      "sha256": "AB7A527A84F672B069178064DDD6BCF9BB45074887796267853FDE5C965FC241",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_003.uasset",
+      "sha256": "8B7BA9485B71DFBEF06F6C6EF931C0AE2175BE7F3A255443B45A875C973B6F11",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_026",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_009",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_022",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_023",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_024",
+        "/Game/NiagaraExplosion01/Materials/M_Ring_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_004",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_009",
+        "/Game/NiagaraExplosion01/Mesh/SM_Chunks01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones02",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones03",
+        "/Game/NiagaraExplosion01/Mesh/SM_Planes02",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_004.uasset",
+      "sha256": "A437C1CBAAF50C901FB8885ABC2CB17D1EDDC213CD8E4173495FBEE9BEE8438C",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_017",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_021",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_014",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_020",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_023",
+        "/Game/NiagaraExplosion01/Materials/M_Ring_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_009",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_011",
+        "/Game/NiagaraExplosion01/Mesh/SM_Chunks01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones03",
+        "/Game/NiagaraExplosion01/Mesh/SM_Curves01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Spheres01",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_009.uasset",
+      "sha256": "6558AACBC8A28C73A44CC089C7AC8E4CC50A2F5EF4F7B8C4A34CA77CEF10D7ED",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_023",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_007",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_009",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_020",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_023",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_024",
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_Inst_004",
+        "/Game/NiagaraExplosion01/Materials/M_Ring_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_009",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_011",
+        "/Game/NiagaraExplosion01/Mesh/SM_Chunks01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones02",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones03",
+        "/Game/NiagaraExplosion01/Mesh/SM_Curves01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Planes03",
+        "/Game/NiagaraExplosion01/Mesh/SM_Spheres01",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive.uasset",
+      "sha256": "F54EE3EDCC1074E569A6877E17FC9E384AE37C36B5F23010E28DF5301B84F5E3",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity.uasset",
+      "sha256": "00A2718D80EB0E30B108C0229C4C65E98A87236605412E5B599DD1434D2A1716",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Chunks_001.uasset",
+      "sha256": "486758588DFB5AD81F0270C45353A4A5CB77D1D2B40DEDE456B48EF6D7337B9D",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Chunks_001_N.uasset",
+      "sha256": "59210C067A8301A6B683292B85B95BEE884CBC9E45422D199B455D6CA15F7C46",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000.uasset",
+      "sha256": "79A0E7E02DE911CFE20BADFB1C64AD8E3845A6451811FB983C4EC831188D089F",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E.uasset",
+      "sha256": "52ED149E0FB2303A05C8C9E08AA103256F76946561627CD904A070FEC179EA6A",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001.uasset",
+      "sha256": "2D330C29434E48456C7661020F58A8BAA887769F147D8B044B32981A97EB92A4",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001_E.uasset",
+      "sha256": "959584E1565E70E84627DDA173411DE0548265C81982914FC957775EDDDF0083",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_011.uasset",
+      "sha256": "7806CD733BBB7F0BCA246D53A874F977698DBE2C0DBE1405D24A11355E775A35",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_011_E.uasset",
+      "sha256": "12280D566BB00000004AF3F99638227A26E7C46B8BB01BEED43B18B48B4DCCDD",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013.uasset",
+      "sha256": "3717DEB9FDF9F1999AF6B5A88E7A023F93E634B3610CA574BD5148C1DBCDA804",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013_E.uasset",
+      "sha256": "F50243F05A83D7F75B8B3E544FD22450742AEB376DF5C67EF6D372C2B9E34B43",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015.uasset",
+      "sha256": "A499166B48A5D80B165A791BB13D609936DB0927944F51B3003AB33FDF48DBCB",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E.uasset",
+      "sha256": "7D25643C08BB7B777C6A1CD93218C41642A0CED23B13768E3B263E81CE731D76",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_019.uasset",
+      "sha256": "E2BCF4D016D4FA7B857AF4D89CA1B54B8ED4EA06C7B9968E59E5944D20DD1950",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_019_E.uasset",
+      "sha256": "2A8B8BDA697D8080F948A6DDFFFFE710D5061844614ED58E0C18FDF6CD3CF223",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flare_001.uasset",
+      "sha256": "D2A8483356B30F1472B2C12EE1DF07D628DF214F587FE6260811057536424BA5",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flare_002.uasset",
+      "sha256": "03864C03783CF633F520BE97F8B5FB326F4FD19D5538003BE916BF7DC5D5BDE2",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flare_004.uasset",
+      "sha256": "52C09BDBA9C5B4D4478C011AC83DF43DE4DF9C47BE53AD1BBB9833FB911B71AE",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_003.uasset",
+      "sha256": "9C3F3FBEDB1AFCD897B1C5FDAF9AA88EA5348CF4B41DD5C29B8621EDBFDDC75E",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_004.uasset",
+      "sha256": "6C492D4E4E99CC83F0F371777B0E980016769C279E424EF679D5A7B7C815CB61",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_005.uasset",
+      "sha256": "7AE5767F12436853FE4404960930C871533FB855EDCC3B06AFA3DBB1F5545F0C",
+      "registry_dependencies": [],
+      "texture_size": [
+        128,
+        64
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_008.uasset",
+      "sha256": "57894D746CF11A20BCF4E4286FBA443E43334C44D722E4A35DD23E07D4994394",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_009.uasset",
+      "sha256": "7BE4B3D3A96A35C3E66644B2C573108D8206ABB9CDF6B912E4E59F6CBCFFED62",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_010.uasset",
+      "sha256": "BF2A242B7AC98A95E2632DDE95CD72DB4DC969C143FC19F3F77210FAF9D1DAB3",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_013.uasset",
+      "sha256": "D2087A4FB863F6A98D80A4FBE415044AFA26013171BFABAD9B642699C6D5C0C4",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_014.uasset",
+      "sha256": "9C50BD86357FEABDB89ECB0E6B5D987F04BD3D044446123A3E95D5E9051BA845",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_015.uasset",
+      "sha256": "19AF36210DA6BDDE90EE96660333B5C6726BB7B174E9CADE4EFD3DCB69A7B1B6",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_017.uasset",
+      "sha256": "4BD1475BCE529F13F908A158ADAF95FDA4E03C97A16BC446318A0D8F855FBE01",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_018.uasset",
+      "sha256": "ADA089C51F3F1E628763FBC2D2743E881903B59FFBE275944FB292670E8A74AD",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_019.uasset",
+      "sha256": "FD0D4F0E5CA9D3A2959491B59069AC7CAC82C41D8C3FC2C2665064F153575FE0",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Flow_020.uasset",
+      "sha256": "3013454A6D3F78827EAC1EC89401233946E9DFA9841E48CB824D856B5B0A6545",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Glow_001.uasset",
+      "sha256": "E67A76F5C5A41FA413F30D7A76D072A026A67EE859AEA7533E3FDBD5F5BD15FE",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Glow_002.uasset",
+      "sha256": "2621BD8AD5C49C3D15570E90CF87FF386CE395B9794F131D98BD4B4DB842DDA2",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Glow_003.uasset",
+      "sha256": "DE73450ABB2A519ADE847FD701FC2CF32932715F16E4C43B2918DFB44275424F",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Glow_006.uasset",
+      "sha256": "5C77E886ED6D4FFC3CA8D1BE65E7CD9A2D0C4CAA7BACC5F3B096E1F409ED24BA",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Glow_008.uasset",
+      "sha256": "0E880B792670C7E06649DA31A4B121EAFF5E4ED1CD16B43B038C617770FA94DC",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Lighting_001.uasset",
+      "sha256": "D5BD4588F00226B2F9BEF898E8AC58A719B02A65D51B394A3903A1C5E2D7D471",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Lighting_002.uasset",
+      "sha256": "D25DD189781B5282F338EA6CFD5A5CFCD27B4453A3CAD356DCBA60DC3FE8A3EF",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_004.uasset",
+      "sha256": "8609F661669FF84FF3FEA4F6DA535C181CA1579B066D9211F3AD4702EB12C768",
+      "registry_dependencies": [],
+      "texture_size": [
+        128,
+        128
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_005.uasset",
+      "sha256": "0A2727A1B8B40EE7050386145B2C6D5FFB6323BBCF0B772D374D9D8D554CB519",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_007.uasset",
+      "sha256": "E48F0E1C648B50A770F965115A323A8362FB1D503FC1424FF164E35A060B314F",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        128
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_008.uasset",
+      "sha256": "E815DBE02DD44105A33F499936AB0076054F6E5F82314E998BAFD2452CD72E7D",
+      "registry_dependencies": [],
+      "texture_size": [
+        128,
+        128
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_009.uasset",
+      "sha256": "FB6589D54FAE204BB3596081BAB32695B995753D4F7E69135601C87F14ADFE06",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_010.uasset",
+      "sha256": "9A4FA22A7D496A9453EA0EF454C0D5307BCBF35CB4949BFF8E9804605E4BF3F0",
+      "registry_dependencies": [],
+      "texture_size": [
+        32,
+        32
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_011.uasset",
+      "sha256": "214549395541C199DD3444A6318D02FCEEE6E26467B997CE96D947843D33B02E",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_012.uasset",
+      "sha256": "440FBEBA6EE58734016E16BD965CED56D1C987F95596314E0283410C64D381CA",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Mask_013.uasset",
+      "sha256": "F5EE8A2F84CE7F3C71052791ED1CCD376E11A488CBD949FB926DCE7D0C602C41",
+      "registry_dependencies": [],
+      "texture_size": [
+        413,
+        405
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ref_001.uasset",
+      "sha256": "96A336973B5621F5FDB22CB79D68F4025D984A04479C6168E299AEE35AC26467",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ref_004.uasset",
+      "sha256": "0F63A4E6D33253FFFA9694BAD10B680D2D7F384BFD7A92D109284DD8BC439D12",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ref_005.uasset",
+      "sha256": "D1206CF61E1A0A7BE0E237A28FEDC335E8D75EDE8181EE669DE7B16DE709298B",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ref_006.uasset",
+      "sha256": "D8BFDAB1D31DA0D2B71C079ECD6E18507CDF814BD7228B8747BB9E9B48765D96",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ring_001.uasset",
+      "sha256": "EA9AAB76739EA7DE58F64C1FA25A9194D68DDD1C1C99DD13B39096D1FE25CEF7",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ring_002.uasset",
+      "sha256": "88F307E690125EF4AF9A432CCBF78531DB56D9DF92D6128173F217C3C65C6564",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Ring_003.uasset",
+      "sha256": "351D7EB5FA9D6CA6D32DFB397196702D42A975172E90987DB84F13665E538136",
+      "registry_dependencies": [],
+      "texture_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_000.uasset",
+      "sha256": "2A006BEDA12B0327350F87A8D3281BFD7B87D5A1667D779EDAB5297A82B6F289",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_002.uasset",
+      "sha256": "6960588CD8ED243E6D9809C4320D1263D0BC4E4630AA9B22FF010E9CC93576E7",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/NS_HunterDeathAlternate.uasset",
+      "sha256": "300DEFAEEAFE66E1AD3C2CE6B5FA5B1DBBC9AB19606190EE41E97AF49FC8E583",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Hunter/MI_HunterDeathAlternate",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/MI_HunterDeathAlternate.uasset",
+      "sha256": "20CF82C48077AFFAC64956C7251C135DBD0CAF56A9228253865BF5F0F5149B6E",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Hunter/M_CombatFireball",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/M_CombatFireball.uasset",
+      "sha256": "5BAA7164EAB1CAF20B785A725C6061F4BD1BC4FAECCE6A8ED0ADFEE7D2514474",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/NS_HunterDeath.uasset",
+      "sha256": "D69312C72A7809470B03513A76B50A14A3BC2927CBFB4C9537A79B1A52035BC6",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Hunter/M_CombatFireball",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/NS_CopterFireball.uasset",
+      "sha256": "61F6A616E00E79EC1E2FACA8F321C8BC9ABCC9586C560CA4378E3618CAD776E9",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Hunter/M_FastOrangeFireball",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/M_FastOrangeFireball.uasset",
+      "sha256": "13A6BEB001623D4A78E0BDB295CB973FC20420984B461AC0CECC0B78D69F89B3",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryGroundImpact.uasset",
+      "sha256": "EFE677F4C776ED3FA80A9C6A99EC74BC7D8FA208363A34B1F9F0B53C15CF2D0F",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_017",
+        "/Game/NiagaraExplosion01/Materials/M_Ring_Inst_001",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones03",
+        "/Game/NiagaraExplosion01/Mesh/SM_Spheres01"
+      ]
+    }
+  ]
+}

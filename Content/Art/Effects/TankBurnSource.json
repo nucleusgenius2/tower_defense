@@ -1,0 +1,28 @@
+{
+  "archive": "RealisticFirePack.rar",
+  "archive_assets": [
+    {
+      "path": "RealisticFirePack/VFX/Textures/Fire/BurningObjects/T_BurningObject_Fire_02_render_all_8x8.uasset",
+      "sha256": "189f0467f90e22bb9ead33db62b29e7da2290173894909aa7834543cca46422e"
+    },
+    {
+      "path": "RealisticFirePack/VFX/Textures/Smoke/Aftermath/T_Aftermath_Smoke_02_render_all_8x8.uasset",
+      "sha256": "37a70523165832d96f770a8d512c306634abd0c2bc43c6fa3697c56627bf5641"
+    }
+  ],
+  "output": "Content/Materials/T_TankBurnAtlas.uasset",
+  "dimensions": [
+    2048,
+    2048
+  ],
+  "frames": [
+    8,
+    8
+  ],
+  "channels": {
+    "R": "flame intensity",
+    "G": "flame opacity",
+    "B": "smoke intensity",
+    "A": "smoke opacity"
+  }
+}

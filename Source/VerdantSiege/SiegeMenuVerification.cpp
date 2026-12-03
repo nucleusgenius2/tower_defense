@@ -1,5 +1,6 @@
 #include "SiegeWorld.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture2D.h"
@@ -9,6 +10,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformTime.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "UnrealClient.h"
 #include "Dom/JsonObject.h"
@@ -71,10 +74,13 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
 
 // Exercise the actual HUD hit regions and callbacks in an isolated launch.
 void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
-    static int32 Stage=0;static double Last=0;static bool Passed=true;
+    static int32 Stage=-10;static double Last=0,WeatherClickTime=0;static bool Passed=true;
+    static FTransform WeatherOverview;
     static TArray<TSharedPtr<FJsonValue>> Checks;
     const double Now=FPlatformTime::Seconds();
+    const double WorldTime=Game.GetWorld()->GetTimeSeconds();
     if(Now-Last<.4)return;
+    if((Stage==-7&&WorldTime-WeatherClickTime<2.2)||(Stage==-1&&WorldTime-WeatherClickTime<3.4))return;
     Last=Now;
     FString Dir,SaveDir;
     if(!FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),Dir)||
@@ -92,7 +98,104 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     const double Scale=Width/1600.,H=Height/Scale;
     auto Click=[&](double X,double Y){Game.PreviewPointer=FVector2D(X,Y)*Scale;Game.PreviewClick=true;};
     auto Shot=[&](const TCHAR* Name){FScreenshotRequest::RequestScreenshot(Dir/Name,true,false);};
+    UProceduralMeshComponent* Puddles=nullptr;
+    for (auto* Mesh : TInlineComponentArray<UProceduralMeshComponent*>(&Game))
+    {
+        if (Mesh->ComponentHasTag(TEXT("PuddleWater")))
+        {
+            Puddles=Mesh;
+            break;
+        }
+    }
+    const FProcMeshSection* WaterSection=Puddles?Puddles->GetProcMeshSection(0):nullptr;
+    auto FocusWeather=[&](const FVector& Focus,float Distance)
+    {
+        const FVector Offset=-WeatherOverview.GetRotation().GetForwardVector()*Distance;
+        Game.Camera->SetWorldLocationAndRotation(Focus+Offset,(-Offset).Rotation());
+    };
     switch(Stage++) {
+    case -10:
+        Check(TEXT("weather starts in daylight"),!Game.IsRainyWeather());
+        Game.WeatherCycleElapsed=0.0;
+        Game.UpdateWeather(659.75f);
+        Check(TEXT("day lasts until eleven minutes"),!Game.IsRainyWeather());
+        Game.SetRainyWeather(false);
+        Game.Paused=true;
+        Game.UpdateWeather(60.f);
+        Check(TEXT("pausing freezes the weather clock"),Game.WeatherCycleElapsed==659.75);
+        Game.Paused=false;Game.MenuOpen=true;
+        Game.UpdateWeather(60.f);
+        Check(TEXT("opening the menu freezes the weather clock"),Game.WeatherCycleElapsed==659.75);
+        Game.MenuOpen=false;Game.Speed=3;
+        Game.UpdateWeather(.25f);
+        Check(TEXT("rain starts at eleven minutes even at triple combat speed"),
+            Game.IsRainyWeather()&&Game.WeatherCycleElapsed==660.0);
+        Game.UpdateWeather(239.75f);
+        Check(TEXT("rain lasts for four minutes"),Game.IsRainyWeather());
+        Game.UpdateWeather(.5f);
+        Check(TEXT("fifteen minutes wraps to daylight with the remaining time"),
+            !Game.IsRainyWeather()&&Game.WeatherCycleElapsed==.25);
+        Game.Speed=1;Game.WeatherCycleElapsed=0.0;Game.Paused=true;
+        Game.UpdateWeather(4.f);
+        Shot(TEXT("WeatherDay.png"));break;
+    case -9:
+        Game.BeginPlacement(0);Click(1529,45);WeatherClickTime=WorldTime;break;
+    case -8:
+        Check(TEXT("clicking Rain while paused switches weather without placing a tower"),
+            Game.IsRainyWeather()&&Game.Paused&&Game.BuildKind==0
+            &&!Game.PlacementVisible&&Game.Gold==600&&Game.Selected==-1&&Game.WeatherCycleElapsed==660.0);
+        Game.CancelPlacement();Game.PreviewPointer=FVector2D(-1,-1);break;
+    case -7:
+    {
+        Check(TEXT("rain wets terrain, rocks and concrete"),
+            Game.GroundMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==1.f
+            &&Game.RockMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==1.f
+            &&Game.ConcreteMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==1.f);
+        Check(TEXT("rain reveals separate Single Layer Water surfaces"),
+            Puddles&&Puddles->IsVisible()&&WaterSection&&!WaterSection->ProcIndexBuffer.IsEmpty()
+            &&Puddles->GetMaterial(0)->GetShadingModels().HasShadingModel(MSM_SingleLayerWater));
+        bool bRainAudioPlaying=Game.RainAudioLayers.Num()==3;
+        for (const auto& Audio : Game.RainAudioLayers)
+            bRainAudioPlaying&=Audio&&Audio->Sound&&Audio->IsPlaying()&&Audio->VolumeMultiplier>0.f;
+        Check(TEXT("all three light rain audio layers play at rain volume"),bRainAudioPlaying);
+        Shot(TEXT("WeatherRain.png"));break;
+    }
+    case -6:
+        WeatherOverview=Game.Camera->GetComponentTransform();
+        FocusWeather(Game.WorldAt(3450.f,Game.RoadCenter(3450.f)),3600.f);
+        break;
+    case -5:Shot(TEXT("WeatherRainNear.png"));break;
+    case -4:
+    {
+        TOptional<FVector> MountainPool;
+        if (WaterSection)
+        {
+            for (const FProcMeshVertex& Vertex : WaterSection->ProcVertexBuffer)
+            {
+                const FVector Position=Vertex.Position;
+                if (FMath::Abs(Position.Y)>1600.f&&Position.Z>210.f&&(!MountainPool||Position.Z>MountainPool->Z))
+                    MountainPool=Position;
+            }
+        }
+        Check(TEXT("rain also fills natural hollows among the mountain shelves"),MountainPool.IsSet());
+        if (MountainPool)
+            FocusWeather(MountainPool.GetValue(),3600.f);
+        break;
+    }
+    case -3:Shot(TEXT("WeatherMountainPool.png"));break;
+    case -2:
+        Game.Camera->SetWorldTransform(WeatherOverview);
+        Click(1435,45);WeatherClickTime=WorldTime;break;
+    case -1:
+        Check(TEXT("clicking Day dries the map and preserves pause"),
+            !Game.IsRainyWeather()&&Game.Paused&&Game.WeatherCycleElapsed==0.0
+            &&Game.GroundMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==0.f
+            &&Game.RockMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==0.f
+            &&Game.ConcreteMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==0.f);
+        Check(TEXT("dry weather hides the water mesh"),Puddles&&!Puddles->IsVisible());
+        Check(TEXT("all rain audio is stopped in daylight"),
+            !Game.RainAudioLayers.ContainsByPredicate([](const UAudioComponent* Audio) { return Audio&&Audio->IsPlaying(); }));
+        Game.PreviewPointer=FVector2D(-1,-1);Shot(TEXT("WeatherDayRestored.png"));break;
     case 0:
         if(IFileManager::Get().FileExists(*Game.SaveSlotPath(4))){Check(TEXT("isolated slot is empty"),false);Stage=99;return;}
         Game.Reset();Game.Gold=777;Game.ToggleMenu();break;
@@ -106,15 +209,22 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     case 6:Click(800,H*.5-83);break;
     case 7:Check(TEXT("same continue button clears manual pause"),!Game.Paused&&Game.MenuOpen);Click(800,H*.5-37);break;
     case 8:Check(TEXT("save button opens slots"),Game.MenuScreen==1);Shot(TEXT("SaveMenu.png"));Click(800,H*.5+72);break;
-    case 9:Check(TEXT("slot row selects slot 5"),Game.MenuSlot==4);Click(660,H*.5+177);break;
+    case 9:
+        Check(TEXT("slot row selects slot 5"),Game.MenuSlot==4);
+        Game.WeatherCycleElapsed=667.5;Game.SetPaused(true);
+        Click(660,H*.5+177);break;
     case 10:
         Check(TEXT("save button writes a readable snapshot"),Game.SaveSlotExists.IsValidIndex(4)&&Game.SaveSlotExists[4]&&Game.MenuMessage==TEXT("Игра сохранена."));
-        Shot(TEXT("SavedSlots.png"));Game.Gold=11;Click(940,H*.5+177);break;
+        Shot(TEXT("SavedSlots.png"));Game.Gold=11;Game.SetRainyWeather(false);Click(940,H*.5+177);break;
     case 11:Check(TEXT("back returns to main menu"),Game.MenuScreen==0);Click(800,H*.5+9);break;
     case 12:Check(TEXT("load button opens slots"),Game.MenuScreen==2);Click(800,H*.5+72);break;
     case 13:Click(660,H*.5+177);break;
     case 14:Check(TEXT("load asks before replacing the match"),Game.MenuConfirm&&Game.Gold==11);Click(660,H*.5+177);break;
-    case 15:Check(TEXT("confirmed load restores saved resources and closes menu"),!Game.MenuOpen&&Game.Gold==777);Game.ToggleMenu();Click(800,H*.5+55);break;
+    case 15:
+        Check(TEXT("confirmed load restores saved resources and closes menu"),!Game.MenuOpen&&Game.Gold==777);
+        Check(TEXT("saving and loading preserves the weather and exact position in the cycle"),
+            Game.IsRainyWeather()&&Game.Paused&&Game.WeatherCycleElapsed==667.5);
+        Game.SetPaused(false);Game.ToggleMenu();Click(800,H*.5+55);break;
     case 16:Check(TEXT("exit button opens confirmation"),Game.MenuScreen==3);Shot(TEXT("ExitMenu.png"));break;
     case 17:Click(876,H*.5+29);break;
     case 18:Check(TEXT("exit cancellation keeps the match"),Game.MenuOpen&&Game.MenuScreen==0);Click(800,H*.5+101);break;

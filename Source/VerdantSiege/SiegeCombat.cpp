@@ -138,6 +138,14 @@ void ASiegeGameMode::CreateCombatMeshes() {
     ProjectileCores->SetCustomDataValue(0,0,1,false);
     TArray<uint8> LampData;check(FFileHelper::LoadFileToArray(LampData,*(FPaths::ProjectContentDir()/TEXT("Art/TechFront/HunterHeadlights.lamps")))&&LampData.Num()==28);
     HeadlampOffsets.Reset();for(int32 Lamp=0;Lamp<2;++Lamp){FVector3f P;FMemory::Memcpy(&P,LampData.GetData()+4+Lamp*12,12);HeadlampOffsets.Add(FVector(P));}
+    TArray<uint8> BurnPoints;
+    const bool bLoadedBurnPoints=FFileHelper::LoadFileToArray(BurnPoints,*(FPaths::ProjectContentDir()/TEXT("Art/TechFront/HunterBurnPoints.bin")));
+    check(bLoadedBurnPoints && BurnPoints.Num()==TankBurnPointCount*sizeof(FVector3f));
+    for (int32 Index=0; Index<UE_ARRAY_COUNT(HunterBurnPoints); ++Index) {
+        FVector3f Point;
+        FMemory::Memcpy(&Point,BurnPoints.GetData()+Index*sizeof(Point),sizeof(Point));
+        HunterBurnPoints[Index]=FVector(Point);
+    }
     int32 I=0;
     for(auto* Component:{TankBodies.Get(),Copters.Get(),Missiles.Get()}) {
         const TCHAR* Names[]={TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")};
@@ -147,22 +155,39 @@ void ASiegeGameMode::CreateCombatMeshes() {
 }
 
 FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
-    const float Z=O.Kind==2?330+FMath::Sin(GameTime*2+O.Phase)*22:IsTank(O.Kind)?53:40;
-    return WorldAt(O.Position.X,O.Position.Y,Z);
+    if(O.Kind==2)return FVector(O.Position.X,O.Position.Y,CopterAltitude);
+    return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?53:40);
 }
 
 void ASiegeGameMode::RefreshCombatMeshes() {
     TArray<FTransform> Tanks,Air,Sprites,Shadows;TArray<int32> Frames;
+    TArray<FSiegeTankBurnSprite> Fire;
+    const FVector Eye=Camera->GetComponentLocation();
+    const FVector ViewForward=Camera->GetForwardVector();
     const FQuat Billboard=FRotationMatrix::MakeFromXY(Camera->GetRightVector(),-Camera->GetUpVector()).ToQuat();
     const FVector2D ProjectedForward(FVector::DotProduct(FVector::ForwardVector,Camera->GetRightVector()),-FVector::DotProduct(FVector::ForwardVector,Camera->GetUpVector()));
     const int32 SpriteFrame=(FMath::RoundToInt(FMath::Atan2(ProjectedForward.Y,ProjectedForward.X)/(PI/4))+8)%8;
-    for(const auto& O:Orcs)if(O.Alive&&O.Kind>0) {
+    for(auto& O:Orcs)if(O.Alive&&O.Kind>0) {
         const float Heading=O.Velocity.IsNearlyZero()?0:FMath::RadiansToDegrees(FMath::Atan2(O.Velocity.Y,O.Velocity.X));
+        const bool bBurning=IsTank(O.Kind) && O.Health>0 && O.Health*10.f<TankMaxHealth(O.Kind,Wave)*3.f;
         if(O.Kind==1) {
             const FVector Up=FVector(Height(O.Position.X-20,O.Position.Y)-Height(O.Position.X+20,O.Position.Y),Height(O.Position.X,O.Position.Y-20)-Height(O.Position.X,O.Position.Y+20),40).GetSafeNormal();
             const FVector Forward(FMath::Cos(FMath::DegreesToRadians(Heading)),FMath::Sin(FMath::DegreesToRadians(Heading)),0);
             Tanks.Emplace(FRotationMatrix::MakeFromZX(Up,Forward).ToQuat(),WorldAt(O.Position.X,O.Position.Y,5),FVector(2.5));
-        } else if(O.Kind==2)Air.Emplace(FRotator(FMath::Sin(GameTime*2+O.Phase)*3,Heading,FMath::Sin(GameTime*1.7f+O.Phase)*5),EnemyLocation(O),FVector(2.1));
+            if (bBurning) {
+                const FTransform& Tank=Tanks.Last();
+                FVector Points[TankBurnPointCount];
+                for (int32 Index=0; Index<TankBurnPointCount; ++Index) {
+                    Points[Index]=Tank.TransformPosition(HunterBurnPoints[Index]);
+                }
+                const FBoxSphereBounds Bounds=TankBodies->GetStaticMesh()->GetBounds();
+                const FVector LocalView=Tank.InverseTransformVectorNoScale(ViewForward).GetAbs();
+                const FVector HalfExtent=Bounds.BoxExtent*Tank.GetScale3D().GetAbs();
+                const double FrontDepth=FVector::DotProduct(Tank.TransformPosition(Bounds.Origin)-Eye,ViewForward)
+                    - FVector::DotProduct(HalfExtent,LocalView);
+                AddTankBurn(O,Points,Billboard,FrontDepth,Fire);
+            }
+        } else if(O.Kind==2)Air.Emplace(FQuat::Identity,EnemyLocation(O),FVector(CopterScale));
         else if(O.Kind==3) {
             // The old fixed 17.5cm offset put the painted tread bottoms below
             // the terrain. Anchor each authored view at its actual contact row.
@@ -171,7 +196,13 @@ void ASiegeGameMode::RefreshCombatMeshes() {
             const FVector At(O.Position.X,O.Position.Y,Ground+4);
             Sprites.Emplace(Billboard,At+Camera->GetUpVector()*((SiegeTankArt::ContactRow[SpriteFrame]/512-.5f)*280),FVector(2.8,2.8,1));Frames.Add(SpriteFrame);
             Shadows.Emplace(FQuat::Identity,WorldAt(O.Position.X,O.Position.Y,3),FVector(1.7,.95,1));
+            if (bBurning) {
+                const FVector Points[TankBurnPointCount]={At+FVector(-43,0,66),At+FVector(22,0,78),At+FVector(12,-36,62)};
+                const double FrontDepth=FVector::DotProduct(Sprites.Last().GetLocation()-Eye,ViewForward);
+                AddTankBurn(O,Points,Billboard,FrontDepth,Fire);
+            }
         }
+        if (!bBurning) O.NextBurnSmokeTime=0;
     }
     auto Upload=[](UInstancedStaticMeshComponent* C,const TArray<FTransform>& Instances){
         if(C->GetInstanceCount()==Instances.Num()) {if(!Instances.IsEmpty())C->BatchUpdateInstancesTransforms(0,Instances,false,true,true);}
@@ -180,6 +211,7 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     Upload(TankBodies,Tanks);Upload(Copters,Air);Upload(TankSprites,Sprites);Upload(TankSpriteShadows,Shadows);
     for(int32 I=0;I<Frames.Num();++I)TankSprites->SetCustomDataValue(I,0,Frames[I],false);
     if(!Frames.IsEmpty())TankSprites->MarkRenderStateDirty();
+    DrawTankBurn(Billboard,Fire);
 }
 
 void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
@@ -187,15 +219,16 @@ void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
     for(const auto& O:Orcs)if(O.Alive&&IsTank(O.Kind)&&O.TankLane==Tank.TankLane)
         Tank.Position.X=FMath::Min(Tank.Position.X,O.Position.X-TankGap);
     Tank.Velocity=FVector2f::ZeroVector;
+    Tank.LastTrailX.Reset();
 }
 
 void ASiegeGameMode::StartTankSpriteWave() {
     if(Alive>0||WaveRemaining>0||Finished||Stress){Notice=TEXT("Дождитесь окончания текущей волны.");NoticeTime=3;return;}
     for(int32 I=0;I<12;++I) {
-        FSiegeOrc O;O.Kind=3;O.Id=++TotalSpawned;O.Health=600;O.Phase=I*.71f;O.Position=FVector2f(65,0);
+        FSiegeOrc O;O.Kind=3;O.Id=++TotalSpawned;O.Health=TankMaxHealth(O.Kind,Wave);O.Phase=I*.71f;O.Position=FVector2f(65,0);
         PutTankInLane(O,I%3);Orcs.Add(O);++Alive;
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);Crowd->SetCustomDataValue(Instance,0,O.Phase,false);
     }
-    TankSpriteWave=true;Paused=false;Notice=TEXT("Дополнительная волна: 12 танков-спрайтов. Три колонны с интервалами.");NoticeTime=7;
+    TankSpriteWave=true;SetPaused(false);Notice=TEXT("Дополнительная волна: 12 танков-спрайтов. Три колонны с интервалами.");NoticeTime=7;
     UpdateCrowd();Crowd->MarkRenderStateDirty();
 }
