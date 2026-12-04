@@ -1,5 +1,6 @@
 #include "SiegeWorld.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
@@ -24,7 +25,7 @@
 const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
     static const FSiegeTowerSpec Specs[]={
         {TEXT("ПРОТИВОПЕХОТНАЯ"),TEXT("Малые пули Guardian II. Одна наземная цель."),1500,.14f,18,0,120,FLinearColor(1,.74f,.25f)},
-        {TEXT("АРТИЛЛЕРИЯ EDF"),TEXT("Снаряд линкора. Большой взрыв по земле."),2050,1.35f,95,300,220,FLinearColor(1,.55f,.15f)},
+        {TEXT("АРТИЛЛЕРИЯ EDF"),TEXT("Снаряд линкора. Взрыв по площади."),2050,1.35f,95,210,220,FLinearColor(1,.55f,.15f)},
         {TEXT("ЛАЗЕР «ГИГАНТ»"),TEXT("Фиолетовый луч. Одна наземная цель."),1800,1.8f,155,0,260,FLinearColor(.75f,.25f,1)},
         {TEXT("ПВО EDF"),TEXT("Ракета крейсера EDF. Только воздушные цели."),1650,.85f,100,0,200,FLinearColor(1,.65f,.24f)},
         {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("Голубой луч. Одна наземная цель."),1900,2.1f,215,0,320,FLinearColor(.3f,.7f,1)},
@@ -66,8 +67,8 @@ void LoadCombatDescription(const FString& Path,FMeshDescription& Description) {
     FStaticMeshOperations::ComputeTangentsAndNormals(Description,EComputeNTBsFlags::Tangents|EComputeNTBsFlags::UseMikkTSpace|EComputeNTBsFlags::IgnoreDegenerateTriangles);
 }
 #if WITH_EDITOR
-void SplitHunterFront(const FMeshDescription& Source, TConstArrayView<FVector> Headlamps,
-    FMeshDescription& Body, FMeshDescription& Front) {
+void SplitHunterDetails(const FMeshDescription& Source, TConstArrayView<FVector> Headlamps,
+    FMeshDescription& Body, FMeshDescription& Front, FMeshDescription& Barrel) {
     TArray<FBox3f, TInlineAllocator<2>> LampBounds;
     const FVector3f LampExtent(4.f, 1.1f, 1.05f);
     for (const FVector& Headlamp : Headlamps) {
@@ -76,25 +77,54 @@ void SplitHunterFront(const FMeshDescription& Source, TConstArrayView<FVector> H
     }
     // Keep the sloped plate behind the lamps so a reduced nose cannot cover the lenses.
     const FBox3f ArmourBounds(FVector3f(2.5f, -8.7f, 9.8f), FVector3f(25.f, 8.7f, 15.f));
+    // Reduce the barrel on its own so the narrow muzzle cannot collapse into the hull.
+    const FBox3f BarrelBounds(FVector3f(3.75f, -3.1f, 14.8f), FVector3f(36.f, 3.1f, 22.5f));
     const auto Positions = FStaticMeshConstAttributes(Source).GetVertexPositions();
-    TArray<FPolygonID> BodyPolygons, FrontPolygons;
+    TArray<FPolygonID> BodyPolygons, FrontPolygons, BarrelPolygons;
     for (FTriangleID Triangle : Source.Triangles().GetElementIDs()) {
         const auto Vertices = Source.GetTriangleVertices(Triangle);
         const auto Inside = [&](const FBox3f& Bounds) {
             return Bounds.IsInside(Positions[Vertices[0]]) && Bounds.IsInside(Positions[Vertices[1]]) &&
                 Bounds.IsInside(Positions[Vertices[2]]);
         };
-        auto& Polygons = Algo::AnyOf(LampBounds, Inside) || Inside(ArmourBounds) ? FrontPolygons : BodyPolygons;
-        Polygons.Add(Source.GetTrianglePolygon(Triangle));
+        const FPolygonID Polygon = Source.GetTrianglePolygon(Triangle);
+        if (Inside(BarrelBounds))
+            BarrelPolygons.Add(Polygon);
+        else if (Algo::AnyOf(LampBounds, Inside) || Inside(ArmourBounds))
+            FrontPolygons.Add(Polygon);
+        else
+            BodyPolygons.Add(Polygon);
     }
 
     FElementIDRemappings Remappings;
     Body = Source;
     Body.DeletePolygons(FrontPolygons);
+    Body.DeletePolygons(BarrelPolygons);
     Body.Compact(Remappings);
+
     Front = Source;
     Front.DeletePolygons(BodyPolygons);
+    Front.DeletePolygons(BarrelPolygons);
     Front.Compact(Remappings);
+
+    Barrel = Source;
+    Barrel.DeletePolygons(BodyPolygons);
+    Barrel.DeletePolygons(FrontPolygons);
+    Barrel.Compact(Remappings);
+}
+
+void ReduceCombatMesh(const FMeshDescription& Source, FMeshDescription& Output, float Fraction, float& Deviation) {
+    auto* Reducer=FModuleManager::LoadModuleChecked<IMeshReductionManagerModule>(TEXT("MeshReductionInterface")).GetStaticMeshReductionInterface();
+    check(Reducer);
+    FMeshReductionSettings Settings;
+    Settings.PercentTriangles=Fraction;
+    Settings.SilhouetteImportance=EMeshFeatureImportance::High;
+    Settings.TextureImportance=EMeshFeatureImportance::High;
+    Settings.bRecalculateNormals=false;
+    FOverlappingCorners Corners;
+    FStaticMeshOperations::FindOverlappingCorners(Corners,Source,.0001f);
+    FStaticMeshAttributes(Output).Register();
+    Reducer->ReduceMeshDescription(Output,Deviation,Source,Corners,Settings);
 }
 
 void SaveCombatDescription(const FString& Path,const FMeshDescription& Description) {
@@ -117,31 +147,31 @@ UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* 
     FMeshDescription Descriptions[3];LoadCombatDescription(Base+TEXT(".mesh"),Descriptions[0]);
     TArray<uint8> Original;check(FFileHelper::LoadFileToArray(Original,*(Base+TEXT(".mesh"))));
     uint8 Digest[20];FSHA1::HashBuffer(Original.GetData(),Original.Num(),Digest);
-    const FString Signature=FString(Headlamps.IsEmpty()?TEXT("TechFrontLOD1:"):TEXT("TechFrontLOD2:"))+BytesToHex(Digest,20);FString Cached;
+    const bool bHunter = !Headlamps.IsEmpty();
+    const FString Signature=FString(bHunter?TEXT("TechFrontLOD4:"):TEXT("TechFrontLOD1:"))+BytesToHex(Digest,20);FString Cached;
     const bool Fresh=FFileHelper::LoadFileToString(Cached,*(Base+TEXT("_LODs.hash")))&&Cached==Signature;
 #if WITH_EDITOR
-    FMeshDescription Body, Front;
+    FMeshDescription Body, Front, Barrel;
 #endif
     for(int32 LOD=1;LOD<=2;++LOD) {
         const FString Path=Base+FString::Printf(TEXT("_LOD%d.mesh"),LOD);
         if(Fresh&&IFileManager::Get().FileExists(*Path))LoadCombatDescription(Path,Descriptions[LOD]);
         else {
 #if WITH_EDITOR
-            const FMeshDescription* ReductionSource = &Descriptions[0];
-            if (!Headlamps.IsEmpty()) {
-                if (Front.Triangles().Num() == 0)
-                    SplitHunterFront(Descriptions[0], Headlamps, Body, Front);
-                ReductionSource = &Body;
-            }
-            auto* Reducer=FModuleManager::LoadModuleChecked<IMeshReductionManagerModule>(TEXT("MeshReductionInterface")).GetStaticMeshReductionInterface();check(Reducer);
-            FMeshReductionSettings Settings;Settings.PercentTriangles=LOD==1?.25f:.08f;
-            Settings.SilhouetteImportance=EMeshFeatureImportance::High;Settings.TextureImportance=EMeshFeatureImportance::High;
-            Settings.bRecalculateNormals=false;FOverlappingCorners Corners;
-            FStaticMeshOperations::FindOverlappingCorners(Corners,*ReductionSource,.0001f);float Deviation=0;
-            FStaticMeshAttributes(Descriptions[LOD]).Register();
-            Reducer->ReduceMeshDescription(Descriptions[LOD],Deviation,*ReductionSource,Corners,Settings);
-            if (!Headlamps.IsEmpty())
+            float Deviation = 0;
+            if (bHunter) {
+                if (Barrel.Triangles().Num() == 0)
+                    SplitHunterDetails(Descriptions[0], Headlamps, Body, Front, Barrel);
+                ReduceCombatMesh(Body, Descriptions[LOD], LOD==1?.25f:.065f, Deviation);
+                FMeshDescription ReducedBarrel;
+                float BarrelDeviation = 0;
+                ReduceCombatMesh(Barrel, ReducedBarrel, LOD==1?.44f:.30f, BarrelDeviation);
+                FStaticMeshOperations::AppendMeshDescription(ReducedBarrel, Descriptions[LOD], {});
                 FStaticMeshOperations::AppendMeshDescription(Front, Descriptions[LOD], {});
+                Deviation = FMath::Max(Deviation, BarrelDeviation);
+            } else {
+                ReduceCombatMesh(Descriptions[0], Descriptions[LOD], LOD==1?.25f:.08f, Deviation);
+            }
             check(Descriptions[LOD].Triangles().Num()>0);SaveCombatDescription(Path,Descriptions[LOD]);
             UE_LOG(LogTemp,Display,TEXT("TechFront prepared %s LOD%d: %d triangles (original %d), deviation %.3f"),Name,LOD,Descriptions[LOD].Triangles().Num(),Descriptions[0].Triangles().Num(),Deviation);
 #else
@@ -156,8 +186,9 @@ UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* 
     UStaticMesh::FBuildMeshDescriptionsParams Params;Params.bFastBuild=true;Params.bBuildSimpleCollision=false;Params.bCommitMeshDescription=false;
     check(Mesh->BuildFromMeshDescriptions({&Descriptions[0],&Descriptions[1],&Descriptions[2]},Params));
     Mesh->GetRenderData()->ScreenSize[0].Default=1;
-    Mesh->GetRenderData()->ScreenSize[1].Default=.12f;
-    Mesh->GetRenderData()->ScreenSize[2].Default=.055f;
+    // Keep Hunter's source geometry at normal map zoom and reduce it at long range.
+    Mesh->GetRenderData()->ScreenSize[1].Default=bHunter?.042f:.12f;
+    Mesh->GetRenderData()->ScreenSize[2].Default=bHunter?.027f:.055f;
     return Mesh;
 }
 }
@@ -197,6 +228,9 @@ void ASiegeGameMode::CreateCombatMeshes() {
         auto* Mesh=LoadCombatMesh(this,Names[I],CombatModelMaterials[I],Headlamps);Resources.Add(Mesh);
         Component->SetStaticMesh(Mesh);Component->SetMaterial(0,CombatModelMaterials[I]);++I;
     }
+    auto* WreckMesh=LoadCombatMesh(this,TEXT("HunterWreck"),HunterWrecks->GetMaterial(0),{});
+    Resources.Add(WreckMesh);
+    HunterWrecks->SetStaticMesh(WreckMesh);
 }
 
 FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
@@ -204,41 +238,117 @@ FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
     return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?53:40);
 }
 
+FTransform ASiegeGameMode::TankTransform(const FSiegeOrc& Tank) const {
+    const FVector2f P=Tank.Position;
+    const FVector Up(Height(P.X-20,P.Y)-Height(P.X+20,P.Y),Height(P.X,P.Y-20)-Height(P.X,P.Y+20),40);
+    const FVector Forward=Tank.Velocity.IsNearlyZero()?FVector::ForwardVector:FVector(Tank.Velocity.X,Tank.Velocity.Y,0);
+    return FTransform(FRotationMatrix::MakeFromZX(Up,Forward).ToQuat(),WorldAt(P.X,P.Y,5),FVector(2.5));
+}
+
+void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Tank) {
+    const FTransform Transform=TankTransform(Tank);
+    TankWrecks.Add({Transform,GameTime+TankWreckBurnSeconds,Tank.Id});
+    HunterWrecks->AddInstance(Transform);
+}
+
+void ASiegeGameMode::SetHunterDetailEnabled(bool bEnabled) {
+    if (TankBodies->bRenderCustomDepth != bEnabled) {
+        TankBodies->SetRenderCustomDepth(bEnabled);
+        Camera->AddOrUpdateBlendable(HunterDetailMaterial.Get(), bEnabled ? 1.f : 0.f);
+    }
+}
+
 void ASiegeGameMode::RefreshCombatMeshes() {
-    TArray<FTransform> Tanks,Air;
+    TArray<FTransform> Tanks,PreviousTanks,Air,LensGlows;
+    bTankRenderTransformsMoved=false;
     TArray<FSiegeTankBurnSprite> Fire;
     const FVector Eye=Camera->GetComponentLocation();
     const FVector ViewForward=Camera->GetForwardVector();
-    const FQuat Billboard=FRotationMatrix::MakeFromXY(Camera->GetRightVector(),-Camera->GetUpVector()).ToQuat();
+    const FVector ViewRight=Camera->GetRightVector(), ViewUp=Camera->GetUpVector();
+    const FQuat Billboard=FRotationMatrix::MakeFromXY(ViewRight,-ViewUp).ToQuat();
+    FVector2D ViewSize(1600,900);
+    if (const auto* Viewport=GetWorld()->GetGameViewport()) Viewport->GetViewportSize(ViewSize);
+    if (ViewSize.X<=0 || ViewSize.Y<=0) ViewSize=FVector2D(1600,900);
+    const double HalfWidth=FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5));
+    const double HalfHeight=HalfWidth*ViewSize.Y/ViewSize.X;
+    const double WorldUnitsPerPixelAtUnitDepth=2*HalfWidth/ViewSize.X;
+    const auto AddBurnAt=[&](const FTransform& Transform,const UStaticMesh* Mesh,
+        const FVector (&LocalPoints)[TankBurnPointCount],int32 TankId,FVector2f Velocity,float& NextSmokeTime,float Strength) {
+        FVector Points[TankBurnPointCount];
+        for (int32 Index=0; Index<TankBurnPointCount; ++Index) {
+            Points[Index]=Transform.TransformPosition(LocalPoints[Index]);
+        }
+        const FBoxSphereBounds Bounds=Mesh->GetBounds();
+        const FVector LocalView=Transform.InverseTransformVectorNoScale(ViewForward).GetAbs();
+        const FVector HalfExtent=Bounds.BoxExtent*Transform.GetScale3D().GetAbs();
+        const double FrontDepth=FVector::DotProduct(Transform.TransformPosition(Bounds.Origin)-Eye,ViewForward)
+            - FVector::DotProduct(HalfExtent,LocalView);
+        AddTankBurn(TankId,Velocity,NextSmokeTime,Points,Billboard,FrontDepth,Fire,Strength);
+    };
     const float MaxTankHealth=BonusTankWave?BonusTankHealth:TankMaxHealth(Wave);
     for(auto& O:Orcs)if(O.Alive&&O.Kind>0) {
-        const float Heading=O.Velocity.IsNearlyZero()?0:FMath::RadiansToDegrees(FMath::Atan2(O.Velocity.Y,O.Velocity.X));
-        const bool bBurning=IsTank(O.Kind) && O.Health>0 && O.Health*10.f<MaxTankHealth*3.f;
+        const bool bBurning=!Finished && IsTank(O.Kind) && O.Health>0 && O.Health*10.f<MaxTankHealth*3.f;
         if(O.Kind==1) {
-            const FVector Up=FVector(Height(O.Position.X-20,O.Position.Y)-Height(O.Position.X+20,O.Position.Y),Height(O.Position.X,O.Position.Y-20)-Height(O.Position.X,O.Position.Y+20),40).GetSafeNormal();
-            const FVector Forward(FMath::Cos(FMath::DegreesToRadians(Heading)),FMath::Sin(FMath::DegreesToRadians(Heading)),0);
-            Tanks.Emplace(FRotationMatrix::MakeFromZX(Up,Forward).ToQuat(),WorldAt(O.Position.X,O.Position.Y,5),FVector(2.5));
-            if (bBurning) {
-                const FTransform& Tank=Tanks.Last();
-                FVector Points[TankBurnPointCount];
-                for (int32 Index=0; Index<TankBurnPointCount; ++Index) {
-                    Points[Index]=Tank.TransformPosition(HunterBurnPoints[Index]);
+            const FTransform& Tank=Tanks.Add_GetRef(TankTransform(O));
+            const FTransform& Previous=O.LastTankRenderTransform.Get(Tank);
+            PreviousTanks.Add(Previous);
+            bTankRenderTransformsMoved |= !Previous.Equals(Tank);
+            O.LastTankRenderTransform=Tank;
+            const FVector ToTank=Tank.GetLocation()-Eye;
+            const double Depth=FVector::DotProduct(ToTank,ViewForward);
+            if (Depth>0 && FMath::Abs(FVector::DotProduct(ToTank,ViewRight))<Depth*HalfWidth+100 &&
+                FMath::Abs(FVector::DotProduct(ToTank,ViewUp))<Depth*HalfHeight+100) {
+                const FVector Forward=Tank.GetUnitAxis(EAxis::X);
+                const double Facing=FVector::DotProduct(Forward,-ToTank.GetSafeNormal());
+                if (Facing>-.08) {
+                    // The lens can be smaller than one pixel at map zoom. Keep its soft glow readable
+                    // at that distance and taper it as the front of the tank turns away.
+                    const double Diameter=FMath::Max(7.,Depth*WorldUnitsPerPixelAtUnitDepth*6.)
+                        * FMath::SmoothStep(-.08,.24,Facing);
+                    for (const FVector& Offset : HeadlampOffsets) {
+                        const FVector Lens=Tank.TransformPosition(Offset)+Forward*.8;
+                        LensGlows.Emplace(Billboard,Lens,FVector(Diameter/100.));
+                    }
                 }
-                const FBoxSphereBounds Bounds=TankBodies->GetStaticMesh()->GetBounds();
-                const FVector LocalView=Tank.InverseTransformVectorNoScale(ViewForward).GetAbs();
-                const FVector HalfExtent=Bounds.BoxExtent*Tank.GetScale3D().GetAbs();
-                const double FrontDepth=FVector::DotProduct(Tank.TransformPosition(Bounds.Origin)-Eye,ViewForward)
-                    - FVector::DotProduct(HalfExtent,LocalView);
-                AddTankBurn(O,Points,Billboard,FrontDepth,Fire);
+            }
+            if (bBurning) {
+                AddBurnAt(Tank,TankBodies->GetStaticMesh(),HunterBurnPoints,O.Id,O.Velocity,O.NextBurnSmokeTime,1.f);
             }
         } else if(O.Kind==2)Air.Emplace(FQuat::Identity,EnemyLocation(O),FVector(CopterScale));
         if (!bBurning) O.NextBurnSmokeTime=0;
+    }
+    // Wrecks are appended in simulation-time order, so expired entries form a prefix.
+    int32 Expired=0;
+    while (Expired<TankWrecks.Num() && GameTime>=TankWrecks[Expired].ExpiresAt) ++Expired;
+    if (Expired>0) {
+        TArray<int32> Removed;
+        Removed.Reserve(Expired);
+        for (int32 Index=Expired-1; Index>=0; --Index) Removed.Add(Index);
+        HunterWrecks->RemoveInstances(Removed,true);
+        TankWrecks.RemoveAt(0,Expired,EAllowShrinking::No);
+    }
+    // Positions on the wreck's engine deck and hull roof, in mesh space.
+    static const FVector WreckBurnPoints[TankBurnPointCount]={{-15,-5,17},{2,5,22},{15,-3,17}};
+    for (FSiegeTankWreck& Wreck : TankWrecks) {
+        const float Strength=FMath::SmoothStep(0.f,3.f,Wreck.ExpiresAt-GameTime);
+        AddBurnAt(Wreck.Transform,HunterWrecks->GetStaticMesh(),WreckBurnPoints,Wreck.TankId,
+            FVector2f::ZeroVector,Wreck.NextSmokeTime,Strength);
     }
     auto Upload=[](UInstancedStaticMeshComponent* C,const TArray<FTransform>& Instances){
         if(C->GetInstanceCount()==Instances.Num()) {if(!Instances.IsEmpty())C->BatchUpdateInstancesTransforms(0,Instances,false,true,true);}
         else {C->ClearInstances();C->AddInstances(Instances,false,false,false);}
     };
-    Upload(TankBodies,Tanks);Upload(Copters,Air);
+    // Keep motion history with the unit when the CPU array compacts after a death.
+    if(TankBodies->GetInstanceCount()!=Tanks.Num()) {
+        TankBodies->ClearInstances();
+        TankBodies->AddInstances(Tanks,false,false,false);
+    }
+    if(!Tanks.IsEmpty()) {
+        TankBodies->BatchUpdateInstancesTransforms(0,Tanks,PreviousTanks);
+        TankBodies->MarkRenderInstancesDirty();
+    }
+    SetHunterDetailEnabled(bTankRenderTransformsMoved && !Paused && !MenuOpen && !Finished);
+    Upload(Copters,Air);Upload(TankLensGlows,LensGlows);
     DrawTankBurn(Billboard,Fire);
 }
 
@@ -248,6 +358,7 @@ void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
         Tank.Position.X=FMath::Min(Tank.Position.X,O.Position.X-TankGap);
     Tank.Velocity=FVector2f::ZeroVector;
     Tank.LastTrailX.Reset();
+    Tank.LastTankRenderTransform.Reset();
 }
 
 void ASiegeGameMode::StartBonusTankWave() {

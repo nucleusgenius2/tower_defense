@@ -2,6 +2,61 @@
   "source_game": "F:\\game3\\games\\techfront.sdd",
   "files": [
     {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\dead\\EDF\\dead_Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterWreck.mesh",
+      "sha256": "67dcd18c1bf1a2dc66bc1964a49e666320776e190589abd9e14174db48645c0d",
+      "pieces": [
+        {
+          "name": "Body",
+          "vertices": 5110,
+          "origin": [
+            -6.440926551818848,
+            7.567873001098633,
+            0.0601344108581543
+          ]
+        }
+      ],
+      "vertices": 5110,
+      "triangles": 4158,
+      "bounds": [
+        73.28202056884766,
+        69.24480819702148,
+        25.767043113708496
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\dead\\EDF\\DestroyedTank.dds",
+      "output": "Content/Art/TechFront/HunterWreckColor.png",
+      "sha256": "b346bc9635ccc773a5d0999f4a1daa7b20388978ae72d5dde24765d7e32b9fde",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          57
+        ],
+        [
+          0,
+          56
+        ],
+        [
+          0,
+          57
+        ],
+        [
+          0,
+          207
+        ]
+      ]
+    },
+    {
       "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\graysmoke.png",
       "output": "Content/Art/TechFront/VehicleTrailSmoke.png",
       "sha256": "10f0a1b39db3043617914e40f4c9dfaf23170a62da2ab9f984296ac59eda7c3d",

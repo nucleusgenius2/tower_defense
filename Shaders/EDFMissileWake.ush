@@ -28,6 +28,14 @@ struct FEDFMissileWake {
         float Appear=smoothstep(.2,2.5,Age*48);
         float Fade=(1-smoothstep(.12,1,Age))*Appear*AgeAndTaper.y;
 
+        // Keep a continuous core and let the soft edges vary independently on each side.
+        float2 SmokeUV=float2(TrailUV.x*5.4,TrailUV.y*5.7+Across*.19);
+        float EdgeNoise=Texture2DSample(Smoke,SmokeSampler,SmokeUV).g;
+        float Edge=smoothstep(.23,.77,EdgeNoise);
+        float FeatherStart=lerp(.44,.84,Edge);
+        float FeatherEnd=lerp(.86,1.10,Edge);
+        float Cloud=Texture2DSample(Smoke,SmokeSampler,SmokeUV*1.63+float2(.37,.63)).r;
+
         float Transmission=1;
         float3 Scattered=0;
         // Apply the original crossfade and opacity through the round mesh section.
@@ -40,11 +48,11 @@ struct FEDFMissileWake {
             float Width=lerp(.82,1.16,SmokeDensity);
             float SideDistance=abs(Across)/Width;
             float Body=exp(-1.8*SideDistance*SideDistance/Spread)/sqrt(Spread);
-            float Alpha=(.55+.45*SmokeDensity)*Body*(1-smoothstep(.65,1,SideDistance));
-            float Extinction=1-pow(max(1-Alpha,.001),Fade*Step*.5);
+            float Alpha=(.55+.45*SmokeDensity)*Body*(1-smoothstep(FeatherStart,FeatherEnd,SideDistance));
+            float Extinction=1-pow(max(1-Alpha,.001),Fade*Step*lerp(.42,.58,Cloud));
 
             // Hold the dark exhaust phase for the whole PVO trail.
-            float Shade=saturate(.17+.62*SmokeDensity+.18*At.z);
+            float Shade=saturate(.17+.62*SmokeDensity+.18*At.z+.28*(Cloud-.5));
             float3 Soot=lerp(float3(.006,.007,.008),float3(.037,.041,.046),Shade);
             Scattered+=Transmission*Extinction*Soot;
             Transmission*=1-Extinction;

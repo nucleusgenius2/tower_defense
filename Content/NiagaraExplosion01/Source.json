@@ -24,6 +24,7 @@
       "system": "NS_ArtilleryGroundImpact",
       "source": "N_ExplosionAir_004",
       "fireball": "NE_Fireball01 with reduced size, upward velocity and lifetime",
+      "refraction_mask": "M_Flare_004 and M_Ref clip the background to the damage radius supplied by the impact component.",
       "original_refraction": [
         "NE_Ref_Dish",
         "NE_Ref_Dish001",
@@ -446,7 +447,7 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Materials/M_Flare_004.uasset",
-      "sha256": "94B2513EF5A30E15B3F979AB6626DF0C41309C459E2FC952226D672FA72C9D4F",
+      "sha256": "7375F7EA0E3DA6EE7AF083695075D6B72CBE85E15C818EA48619A7AFF2B05609",
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Functions/FX_Fresnel_Mask",
         "/Game/NiagaraExplosion01/Functions/FX_Mask_V",
@@ -700,7 +701,7 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Materials/M_Ref.uasset",
-      "sha256": "F1EC466F923DD8AE7FCA06A6BFECC36F1FC22C7A8708374A8EDA34C06C52FC6F",
+      "sha256": "08E120A9D2477372EC923E90BD47E8084594A8D18EDB7DFA497BFCA10D3E05B8",
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Functions/FX_DitheredRefraction",
         "/Game/NiagaraExplosion01/Functions/FX_EmissiveModulate",

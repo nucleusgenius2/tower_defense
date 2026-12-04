@@ -42,13 +42,15 @@ void UploadBurnSprites(UInstancedStaticMeshComponent* Layer,const TArray<FSiegeT
         Layer->RemoveInstances(Removed,true);
     }
     Layer->SetCustomData(0,Sprites.Num()-1,CustomData,false);
-    Layer->MarkRenderInstancesDirty();
+    if (CurrentCount==Sprites.Num()) Layer->MarkRenderInstancesDirty();
+    else Layer->MarkRenderStateDirty();
 }
 }
 
-void ASiegeGameMode::AddTankBurn(FSiegeOrc& Tank,const FVector (&Points)[TankBurnPointCount],
-    const FQuat& Billboard,double TankFrontDepth,TArray<FSiegeTankBurnSprite>& Fire) {
-    const float Seed=FMath::Frac(Tank.Id*.618034f);
+void ASiegeGameMode::AddTankBurn(int32 TankId,FVector2f Velocity,float& NextSmokeTime,
+    const FVector (&Points)[TankBurnPointCount],const FQuat& Billboard,double TankFrontDepth,
+    TArray<FSiegeTankBurnSprite>& Fire,float Strength) {
+    const float Seed=FMath::Frac(TankId*.618034f);
     const int32 MainIndex=FMath::FloorToInt(Seed*TankBurnPointCount);
     const FVector& MainPoint=Points[MainIndex];
     const FVector& SecondPoint=Points[(MainIndex+1)%TankBurnPointCount];
@@ -57,7 +59,7 @@ void ASiegeGameMode::AddTankBurn(FSiegeOrc& Tank,const FVector (&Points)[TankBur
     const float Detail=1.f-FMath::SmoothStep(NearDistance,FarDistance,CameraDistance);
     if (Detail<=0.f) return;
 
-    const FVector Backward=FVector(-Tank.Velocity.X,-Tank.Velocity.Y,0).GetClampedToMaxSize(FlameLeanSpeed);
+    const FVector Backward=FVector(-Velocity.X,-Velocity.Y,0).GetClampedToMaxSize(FlameLeanSpeed);
     const FVector FlameUp=(-Billboard.GetAxisY()+Backward*(MaxFlameLean/FlameLeanSpeed)).GetSafeNormal();
     const FQuat FlameRotation=FRotationMatrix::MakeFromYX(-FlameUp,Billboard.GetAxisX()).ToQuat();
     const FVector ViewForward=Camera->GetForwardVector();
@@ -73,16 +75,16 @@ void ASiegeGameMode::AddTankBurn(FSiegeOrc& Tank,const FVector (&Points)[TankBur
         // Keep depth testing for terrain and other objects in front of the tank.
         const double DepthScale=FMath::Clamp((TankFrontDepth-2.)/FMath::Max(BackDepth,1.),.01,1.);
         Fire.Add({FTransform(FlameRotation,Eye+FromEye*DepthScale,FVector(Height*.0072,Height*.01,1)*DepthScale),
-            FVector2f(Frame,Coverage)});
+            FVector2f(Frame,Coverage*Strength)});
     };
     AddFlame(MainPoint,106.4f,Seed,Opacity);
     AddFlame(SecondPoint,67.2f,Seed+.37f,Opacity*.82f);
     const float ThirdOpacity=FMath::SmoothStep(.55f,.85f,Detail)*.64f;
     if (ThirdOpacity>0.f) AddFlame(Points[(MainIndex+2)%TankBurnPointCount],54.f,Seed+.71f,ThirdOpacity);
 
-    if (GameTime<Tank.NextBurnSmokeTime) return;
-    const bool bFirstPuff=Tank.NextBurnSmokeTime==0.f;
-    Tank.NextBurnSmokeTime=GameTime+FMath::Lerp(.72f,.39f,Detail)*(bFirstPuff?.7f+Seed*.6f:1.f);
+    if (GameTime<NextSmokeTime || Strength<.25f) return;
+    const bool bFirstPuff=NextSmokeTime==0.f;
+    NextSmokeTime=GameTime+FMath::Lerp(.72f,.39f,Detail)*(bFirstPuff?.7f+Seed*.6f:1.f);
     const int32 ActivePoints=ThirdOpacity>0.f?TankBurnPointCount:2;
     const int32 PointOffset=bFirstPuff?0:FMath::FloorToInt(FMath::Frac(GameTime*2.7f+Seed)*ActivePoints);
     const FVector& Origin=Points[(MainIndex+PointOffset)%TankBurnPointCount];

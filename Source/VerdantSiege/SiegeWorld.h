@@ -47,6 +47,7 @@ struct FSiegeOrc {
     int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship.
     int32 TankLane=-1;
     TOptional<float> LastTrailX;
+    TOptional<FTransform> LastTankRenderTransform;
     float NextBurnSmokeTime=0;
 };
 struct FSiegePad {
@@ -102,12 +103,22 @@ struct FSiegeTankTrackSegment {
 struct FSiegeTankDustPuff {
     FVector Origin;
     double BirthTime;
-    float Strength, Seed, LateralDrift;
+    float Strength, Seed;
 };
 
 struct FSiegeTankBurnSmoke {
     FVector Origin;
     float BirthTime, SideDrift;
+};
+
+USTRUCT()
+struct FSiegeTankWreck {
+    GENERATED_BODY()
+
+    UPROPERTY() FTransform Transform;
+    UPROPERTY() float ExpiresAt=0;
+    UPROPERTY() int32 TankId=0;
+    float NextSmokeTime=0;
 };
 
 struct FSiegeTankBurnSprite {
@@ -160,7 +171,9 @@ public:
     static int32 TowerCost(int32 Kind){return Kind>=0&&Kind<TowerTypes?TowerSpec(Kind).Cost:MAX_int32;}
     static bool CanTarget(int32 TowerKind,int32 EnemyKind){return (TowerKind==3)==(EnemyKind==2);}
     FVector EnemyLocation(const FSiegeOrc& Enemy) const;
+    FTransform TankTransform(const FSiegeOrc& Tank) const;
     void RefreshCombatMeshes();
+    void SetHunterDetailEnabled(bool bEnabled);
     void BeginPlacement(int32 Kind);
     void CancelPlacement();
     void UpdatePlacement(FVector2D Screen,bool PointerInWorld);
@@ -232,9 +245,14 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageSmoke;
     TRingBuffer<FSiegeTankBurnSmoke> TankBurnSmoke;
     static constexpr int32 TankBurnPointCount=3;
+    bool bTankRenderTransformsMoved=false;
+    UPROPERTY() TObjectPtr<UMaterialInterface> HunterDetailMaterial;
+    static constexpr float TankWreckBurnSeconds=15.f;
     FVector HunterBurnPoints[TankBurnPointCount];
-    void AddTankBurn(FSiegeOrc& Tank,const FVector (&Points)[TankBurnPointCount],
-        const FQuat& Billboard,double TankFrontDepth,TArray<FSiegeTankBurnSprite>& Fire);
+    TArray<FSiegeTankWreck> TankWrecks;
+    void AddTankWreck(const FSiegeOrc& Tank);
+    void AddTankBurn(int32 TankId,FVector2f Velocity,float& NextSmokeTime,const FVector (&Points)[TankBurnPointCount],
+        const FQuat& Billboard,double TankFrontDepth,TArray<FSiegeTankBurnSprite>& Fire,float Strength);
     void DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTankBurnSprite>& Fire);
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> MissileWakeMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> AirTrailMesh;
@@ -247,11 +265,15 @@ public:
     static constexpr float CopterSpeed = 142.f;
     static constexpr float CopterAltitude = 330.f;
     static constexpr float CopterScale = 2.1f;
+    static constexpr int32 CopterColumns = 3;
+    static constexpr float CopterSpacing = 185.f;
     void PrimeVehicleTrailMaterials();
     void RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPosition, float Dt);
     void DrawVehicleTrails();
     void ClearVehicleTrails();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankLensGlows;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HunterWrecks;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Copters;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Missiles;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CombatLights;
@@ -289,7 +311,7 @@ public:
 
     static constexpr float TerrainCenterX=2400.f;
     static constexpr float DetailedHalfWidth=4800.f;
-    static constexpr float MapEntranceX=TerrainCenterX-DetailedHalfWidth;
+    static constexpr float MapEntranceX=0.f;
     static constexpr float Grid=25.f;
     static constexpr int32 NX=static_cast<int32>((4800.f-MapEntranceX)/Grid),NY=64;
     TArray<int32> Distance,Heads;
@@ -300,6 +322,9 @@ public:
     int32 CorpseCursor=0;
 private:
     static constexpr float TerrainRadius=20000.f;
+    int32 LastCopterColumn=INDEX_NONE;
+    float LastCopterRowX=0.f;
+    void PutCopterInFormation(FSiegeOrc& Copter,float FirstRowX);
     void CreateTerrain();
     void CreateFoundation(FVector Position);
     void CreateScenery();
@@ -310,8 +335,8 @@ private:
 #endif
     void SpawnTankExplosion(const FSiegeOrc& Tank);
     void SpawnCopterExplosion(FVector Position);
-    void SpawnArtilleryExplosion(FVector Position);
-    void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position);
+    void SpawnArtilleryExplosion(FVector Position, float Radius);
+    void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position, float RefractionRadius = 0.f);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
     void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
@@ -338,6 +363,9 @@ private:
     void CreateWeather();
     void CreatePuddles(const TArray<float>& Columns,const TArray<float>& Rows,const TArray<FVector>& Surface);
     void UpdateWeather(float DeltaSeconds);
+    void ApplyWeather(double NewRainAmount, double NewSurfaceWetness);
+    static constexpr double RainBuildUpSeconds = 30.0;
+    static constexpr double SurfaceSoakSeconds = 40.0;
     friend void SiegeVerifyMenuUI(ASiegeGameMode& Game);
     UPROPERTY() TObjectPtr<UDirectionalLightComponent> WeatherSun;
     UPROPERTY() TObjectPtr<USkyLightComponent> WeatherSky;
@@ -348,8 +376,8 @@ private:
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> PuddleMesh;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PuddleMaterial;
     double WeatherCycleElapsed = 0.0;
-    float RainAmount = 0.f;
-    float SurfaceWetness = 0.f;
+    double RainAmount = 0.0;
+    double SurfaceWetness = 0.0;
     void CreateTower(int32 Index);
     void CreateTower(FSiegePad& Pad);
     void Simulate(float Dt);
@@ -369,6 +397,7 @@ private:
     void ReviewVeterancy();
     void UpdateCamera(APlayerController& PC,float Dt);
     void ApplyCameraInput(const FSiegeCameraInput& Input,float Dt);
+    void ClampCameraFocus();
     FVector CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,double Z) const;
     void VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check);
     void VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check);

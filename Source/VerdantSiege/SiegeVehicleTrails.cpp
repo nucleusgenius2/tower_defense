@@ -96,7 +96,6 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const float Outer = 41.f;
     const float Inner = 21.f;
     const float Across[] = {-Outer, -Inner, Inner, Outer};
-    const float DustStrength = FMath::SmoothStep(4.f, 88.f, Advance / Dt) * FMath::Lerp(1.f, .14f, SurfaceWetness);
     while (X + SampleSpacing <= Right) {
         const float NextX = X + SampleSpacing;
         const double Age = Dt * double((Right - NextX) / Advance);
@@ -110,15 +109,15 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
         }
         AddSample(TankTracks, Track, 3072);
 
-        // Stagger the puffs between the two track centers under the hull.
-        if (DustStrength > .002f) {
-            const int32 Step = FMath::FloorToInt(NextX / SampleSpacing);
-            const float Side = Step % 2 == 0 ? -1.f : 1.f;
-            const float Y = Previous.Y + Side * (Inner + Outer) * .5f;
-            const float Seed = FRandomStream(HashCombineFast(GetTypeHash(Unit.Id), GetTypeHash(Step))).GetFraction();
-            const FVector OriginAtBirth = WorldAt(NextX + HunterRear, Y, 15.f);
-            const float LateralDrift = Side * FMath::Lerp(7.f, 18.f, Seed);
-            AddSample(TankDust, {OriginAtBirth, Birth, DustStrength, Seed, LateralDrift}, 512);
+        // Emit beside both treads halfway along the hull, using the original track samples for timing and variation.
+        if (FMath::FloorToInt(NextX / SampleSpacing) % 2 == 0) {
+            const float Strength = FMath::SmoothStep(4.f, 88.f, Advance / Dt) * FMath::Lerp(1.f, .14f, SurfaceWetness);
+            for (float Side : {-1.f, 1.f}) {
+                const float TrackY = Previous.Y + Side * (Inner + Outer) * .5f;
+                const float Seed = FMath::Frac(FMath::Abs(NextX * .01587f + TrackY * .03471f));
+                const FVector DustOrigin = WorldAt(NextX + HunterRear, Previous.Y + Side * Outer, 10.f);
+                AddSample(TankDust, {DustOrigin, Birth, Strength, Seed}, 512);
+            }
         }
         X = NextX;
     }
@@ -183,15 +182,14 @@ void ASiegeGameMode::DrawVehicleTrails() {
         const float Strength = Puff.Strength * Visibility(Puff.Origin, Eye);
         if (Strength <= .002f) continue;
         const double Age = FMath::Clamp((VehicleTrailTime - Puff.BirthTime) / DustLifetime, 0., 1.);
-        const double Spread = 1. - FMath::Square(1. - Age);
-        const FVector Center = Puff.Origin + FVector(-42. * Spread, Puff.LateralDrift * Spread, 20. * Age);
+        const double Spread = FMath::Sqrt(Age);
+        const FVector Center = Puff.Origin + FVector(-24. * Spread, (Puff.Seed - .27) * 55. * Spread, 31. * Age);
         const FVector View = (Eye - Center).GetSafeNormal();
-        const FVector Along = FVector::VectorPlaneProject(FVector::ForwardVector, View)
-            .GetSafeNormal(UE_SMALL_NUMBER, Camera->GetRightVector());
-        const FVector AcrossView = FVector::CrossProduct(View, Along);
-        const double Size = FMath::Lerp(.85, 1.15, Puff.Seed);
-        const FVector Width = Along * (FMath::Lerp(28., 76., Spread) * Size);
-        const FVector Height = AcrossView * (FMath::Lerp(17., 59., Spread) * Size);
+        const FVector Side = FVector::CrossProduct(FVector::UpVector, View).GetSafeNormal(UE_SMALL_NUMBER, Camera->GetRightVector());
+        const FVector Up = FVector::CrossProduct(View, Side);
+        const double Radius = FMath::Lerp(17., 57., Spread) * FMath::Lerp(.8, 1.2, Puff.Seed);
+        const FVector Width = Side * Radius;
+        const FVector Height = Up * Radius * .79;
         const int32 At = Dust.Vertices.Num();
         Dust.AddVertex(Center - Width - Height, {-1., -1.}, Age, Strength);
         Dust.AddVertex(Center + Width - Height, {1., -1.}, Age, Strength);

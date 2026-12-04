@@ -117,10 +117,11 @@ def main(source):
             burn_target.write_bytes(b''.join(struct.pack('<3f', *p) for p in offsets))
             record(src, burn_target, pieces=burn_points, offsets=offsets)
         texture(source/'UnitTextures'/tex1,name+'Color')
-        texture(source/'UnitTextures'/tex2,name+'Surface',True)
+        if tex2: texture(source/'UnitTextures'/tex2,name+'Surface',True)
         if normal: texture(source/normal,name+'Normal',True)
 
     model('EDF/land/Hunter.s3o','Hunter','UnitTextures/EDF/land/Hunter_Normal.dds')
+    model('dead/EDF/dead_Hunter.s3o','HunterWreck')
     model('EDF/air/GunshipTech1.s3o','Copter','UnitTextures/EDF/air/BIGS_Normal.dds')
     model('EDF/missile/Cruiser_Missile_small.s3o','AAMissile')
     definitions = {

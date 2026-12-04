@@ -71,7 +71,9 @@ float4 VSRainAppearance(float2 UV, float2 Drop, float Time, float Amount)
     float Phase = VSRainPhase(Time, Drop);
     float Life = smoothstep(0.0, .13, Phase) * (1.0 - smoothstep(.84, .99, Phase));
     float Streak = (1.0 - smoothstep(.1, .5, abs(UV.x - .5))) * smoothstep(0.0, .68, UV.y);
-    float Opacity = Life * Streak * Amount * lerp(.23, .53, Drop.y);
+    // Let individual streaks fade in at different rain intensities.
+    float Reveal = .85 * frac(17.0 * Drop.x + 59.0 * Drop.y);
+    float Opacity = .65 * Life * Streak * smoothstep(Reveal, Reveal + .15, Amount) * lerp(.23, .53, Drop.y);
     return float4(.54, .65, .77, Opacity);
 }
 

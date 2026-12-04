@@ -274,16 +274,14 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("painted stone texture stays out of the low grass canopy and sand"),PaintedOverlap==0);
         Check(TEXT("painted stone texture stays above the valley and out of the walkable mob route"),PaintedLowland==0&&LowestPaintedGround>150.f);
         UE_LOG(LogTemp,Display,TEXT("Painted highland audit: %d valley overlaps, %.1fcm lowest painted ground."),PaintedLowland,LowestPaintedGround);
-        Check(TEXT("native resolution and temporal AA stabilize subpixel grass and tree silhouettes"),
+        Check(TEXT("native rendering uses TSR with a high resolution history"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.SecondaryScreenPercentage.GameViewport"))->GetInt()==100&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"))->GetInt()==0&&
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==2&&
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAA.Quality"))->GetInt()==2&&
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAASamples"))->GetInt()==8);
-        Check(TEXT("wind deformation writes motion vectors and temporal history remains responsive"),
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt()==AAM_TSR&&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.History.ScreenPercentage"))->GetInt()==200);
+        Check(TEXT("wind deformation writes motion vectors and sharpening stays mild"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.Velocity.EnableVertexDeformation"))->GetInt()==1&&
-            FMath::IsNearlyEqual(IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAACurrentFrameWeight"))->GetFloat(),.1f)&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen"))->GetFloat()<=.2f);
         Check(TEXT("motion blur and depth of field remain disabled"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality"))->GetInt()==0&&

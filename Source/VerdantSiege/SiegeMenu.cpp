@@ -15,9 +15,11 @@ namespace {
 constexpr int32 LegacyTankKind=3;
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
-    if(!Save||Save->Version<1||Save->Version>3||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
+    if(!Save||Save->Version<1||Save->Version>5||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
         Save->Effects.Num()>32000||Save->Corpses.Num()>600||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>10||Save->WaveRemaining<0||Save->WaveRemaining>10000||
+        Save->LastCopterColumn<INDEX_NONE||Save->LastCopterColumn>=ASiegeGameMode::CopterColumns||
+        !FMath::IsFinite(Save->LastCopterRowX)||
         Save->Kills<0||Save->TotalSpawned<0||Save->Leaks<0||
         !FMath::IsFinite(Save->GameTime)||Save->GameTime<0||
         !FMath::IsFinite(Save->WeatherCycleElapsed)||Save->WeatherCycleElapsed<0||Save->WeatherCycleElapsed>=ASiegeGameMode::WeatherCycleSeconds||
@@ -28,6 +30,8 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
     for(const auto& P:Save->Pads)if(P.Kind< -1||P.Kind>=ASiegeGameMode::TowerTypes||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
         !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim))return false;
+    if(Save->Version>=4&&(!FMath::IsFinite(Save->RainAmount)||Save->RainAmount<0.0||Save->RainAmount>1.0||
+        !FMath::IsFinite(Save->SurfaceWetness)||Save->SurfaceWetness<0.0||Save->SurfaceWetness>1.0))return false;
     if(Save->Version>=3) {
         if(Save->NextTowerId<1)return false;
         TSet<int32> TowerIds;
@@ -47,6 +51,13 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
         !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
     for(const auto& T:Save->Corpses)if(T.ContainsNaN())return false;
+    if(Save->TankWrecks.Num()>Save->Kills)return false;
+    float PreviousExpiry=0.f;
+    for(const auto& Wreck:Save->TankWrecks) {
+        if(Wreck.Transform.ContainsNaN()||Wreck.TankId<=0||
+            !FMath::IsFinite(Wreck.ExpiresAt)||Wreck.ExpiresAt<PreviousExpiry)return false;
+        PreviousExpiry=Wreck.ExpiresAt;
+    }
     return true;
 }
 
@@ -70,7 +81,7 @@ void ASiegeGameMode::ToggleMenu() {
     MenuOpen=!MenuOpen;MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();
     UpdateCombatExplosionClock();
     CameraDragging=false;
-    if(MenuOpen){CancelPlacement();Selected=-1;}
+    if(MenuOpen){CancelPlacement();Selected=-1;if(bTankRenderTransformsMoved)RefreshCombatMeshes();}
 }
 
 void ASiegeGameMode::OpenSaveMenu(bool Loading) {
@@ -107,8 +118,10 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->NextTowerId=NextTowerId;
     Save->Gold=Gold;Save->Lives=Lives;Save->Wave=Wave;Save->Kills=Kills;
     Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
+    Save->LastCopterColumn=LastCopterColumn;Save->LastCopterRowX=LastCopterRowX;
     Save->GameTime=GameTime;Save->Speed=Speed;Save->SpawnClock=SpawnClock;Save->Intermission=Intermission;
     Save->WeatherCycleElapsed=WeatherCycleElapsed;
+    Save->RainAmount=RainAmount;Save->SurfaceWetness=SurfaceWetness;
     Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->BonusTankWave=BonusTankWave;
     Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
     for(const auto& P:Pads) {
@@ -124,6 +137,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
         S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;Save->Effects.Add(S);
     }
     for(int32 I=0;I<Corpses->GetInstanceCount();++I){FTransform T;Corpses->GetInstanceTransform(I,T);Save->Corpses.Add(T);}
+    Save->TankWrecks=TankWrecks;
     TArray<uint8> Bytes;
     // Write a sibling file first so a failed save preserves the previous slot.
     const FString Pending=Path+TEXT(".pending");
@@ -146,6 +160,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     Reset();
     Gold=Save->Gold;Wave=Save->Wave;Kills=Save->Kills;
     WaveRemaining=Save->WaveRemaining;TotalSpawned=Save->TotalSpawned;Leaks=Save->Leaks;
+    LastCopterColumn=Save->LastCopterColumn;LastCopterRowX=Save->LastCopterRowX;
     GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
     WeatherCycleElapsed=Save->WeatherCycleElapsed;
     Stress=Save->Stress;
@@ -165,18 +180,48 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         BonusTankWave|=bLegacyTank&&S.Alive;
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
         O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
+        // Infantry saved on the extended road need a cell on the restored navigation grid.
+        if(O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
+            const float LaneOffset=FMath::Clamp(O.Position.Y-RoadCenter(O.Position.X),-105.f,105.f);
+            O.Position.X=MapEntranceX+65.f;
+            O.Position.Y=RoadCenter(O.Position.X)+LaneOffset;
+        }
         O.TankLane=S.TankLane;O.Id=Save->Version>=2?S.Id:Orcs.Num()+1;Orcs.Add(O);
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);
         Crowd->SetCustomDataValue(Instance,0,O.Phase,false);Alive+=O.Alive?1:0;
+    }
+    if(LastCopterColumn==INDEX_NONE&&!Stress) {
+        // Old saves had no formation. Start the grid at their leading aircraft.
+        TArray<FSiegeOrc*> Airborne;
+        for(auto& O:Orcs)if(O.Alive&&O.Kind==2)Airborne.Add(&O);
+        if(!Airborne.IsEmpty()) {
+            Airborne.Sort([](const FSiegeOrc& A,const FSiegeOrc& B) {
+                return A.Position.X==B.Position.X?A.Id<B.Id:A.Position.X>B.Position.X;
+            });
+            const float FirstRowX=Airborne[0]->Position.X;
+            for(FSiegeOrc* O:Airborne)PutCopterInFormation(*O,FirstRowX);
+        }
     }
     if(Save->Version>=2)for(const auto& S:Save->Effects) {
         Effects.Add({S.A,S.B,S.Life,S.MaxLife,S.Kind,S.Damage,S.TargetId,S.Radius});
         if(Save->Version>=3){Effects.Last().SourceTowerId=S.SourceTowerId;Effects.Last().VeteranBeam=S.VeteranBeam;}
     }
     Corpses->AddInstances(Save->Corpses,false,false,false);
+    TankWrecks=MoveTemp(Save->TankWrecks);
+    TArray<FTransform> WreckTransforms;
+    WreckTransforms.Reserve(TankWrecks.Num());
+    for(const auto& Wreck:TankWrecks)WreckTransforms.Add(Wreck.Transform);
+    HunterWrecks->AddInstances(WreckTransforms,false,false,false);
     CameraFocus=Save->CameraFocus;CameraOrbit=Save->CameraOrbit;CameraZoom=Save->CameraZoom;
+    ClampCameraFocus();
     const FVector Offset=CameraOrbit.Vector()*CameraZoom;
     Camera->SetWorldLocationAndRotation(CameraFocus+Offset,(-Offset).Rotation());
+    if(Save->Version>=4)ApplyWeather(Save->RainAmount,Save->SurfaceWetness);
+    else {
+        const double RainElapsed=WeatherCycleElapsed-DayWeatherSeconds;
+        ApplyWeather(FMath::Clamp(RainElapsed/RainBuildUpSeconds,0.0,1.0),
+            FMath::Clamp(RainElapsed/SurfaceSoakSeconds,0.0,1.0));
+    }
     UpdateCrowd();Crowd->MarkRenderStateDirty();UpdateWeaponFX(0);
     MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();Notice=TEXT("Игра загружена.");NoticeTime=3;
     return true;

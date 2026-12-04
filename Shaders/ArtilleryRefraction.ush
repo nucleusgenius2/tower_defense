@@ -1,0 +1,13 @@
+#pragma once
+
+float VSArtilleryRefractionMask(float3 Position, float3 Camera, float SceneDepth, float PixelDepth, float3 Impact)
+{
+    if (Impact.z <= 0.0)
+        return 1.0;
+
+    // Use the surface behind the particle so tilted views and uneven ground share the damage footprint.
+    float2 Surface = Camera.xy + (Position.xy - Camera.xy) * (SceneDepth / max(PixelDepth, 1.0));
+    float2 Delta = Surface - Impact.xy;
+    clip(Impact.z * Impact.z - dot(Delta, Delta));
+    return 1.0;
+}

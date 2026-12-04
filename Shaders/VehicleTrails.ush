@@ -18,15 +18,14 @@ float4 VSTankDust(Texture2D Pattern, SamplerState PatternSampler, float2 UV, flo
 {
     float age = Settings.x;
     float radius = length(UV);
-    float2 flow = (Position.xy + Position.z * float2(.49, -.32)) * .004 + age * float2(.048, -.035);
-    float billows = Texture2DSample(Pattern, PatternSampler, flow).g;
-    float grains = Texture2DSample(Pattern, PatternSampler, flow.yx * 2.39 + float2(.37, .71)).r;
-    float density = smoothstep(.16, .84, lerp(billows, grains, .28));
-    // Let the noise vary the density and feather the edges without punching gaps in the cloud.
-    float body = 1 - smoothstep(.08, .92, radius * lerp(1.09, .92, density));
-    float life = smoothstep(0, .085, age) * (1 - smoothstep(.22, 1, age));
-    float3 color = lerp(float3(.33, .26, .19), float3(.52, .43, .33), density);
-    return float4(color, body * life * Settings.y * lerp(.17, .33, density));
+    float2 flow = float2(Position.x + Position.z * .37, Position.y - Position.z * .58) * .013;
+    float billows = Texture2DSample(Pattern, PatternSampler, UV * .46 + .5 + age * float2(.11, -.08)).r;
+    float grains = Texture2DSample(Pattern, PatternSampler, flow * 1.53 + UV.yx * .27).r;
+    float density = smoothstep(.09, .78, billows * 1.19 + grains * .58);
+    float edge = 1 - smoothstep(.21, 1, radius * lerp(1.14, .91, density));
+    float life = smoothstep(0, .12, age) * (1 - smoothstep(.28, 1, age));
+    float3 color = lerp(float3(.27, .19, .12), float3(.58, .46, .32), density);
+    return float4(color, edge * life * Settings.y * (.07 + density * .51));
 }
 
 float4 VSTankTracks(Texture2D Pattern, SamplerState PatternSampler, float2 UV, float2 Settings, float3 Position)

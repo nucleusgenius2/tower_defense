@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "SiegeWorld.h"
 #include "SiegeSaveGame.generated.h"
 
 USTRUCT()
@@ -47,17 +48,21 @@ UCLASS()
 class USiegeSaveGame : public USaveGame {
     GENERATED_BODY()
 public:
-    UPROPERTY() int32 Version=3;
+    UPROPERTY() int32 Version=5;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
     UPROPERTY() int32 Lives=100;
     UPROPERTY() int32 Wave=0;
     UPROPERTY() int32 Kills=0;
     UPROPERTY() int32 WaveRemaining=0;
+    UPROPERTY() int32 LastCopterColumn=INDEX_NONE;
+    UPROPERTY() float LastCopterRowX=0.f;
     UPROPERTY() int32 TotalSpawned=0;
     UPROPERTY() int32 Leaks=0;
     UPROPERTY() float GameTime=0;
     UPROPERTY() double WeatherCycleElapsed=0.0;
+    UPROPERTY() double RainAmount=0.0;
+    UPROPERTY() double SurfaceWetness=0.0;
     UPROPERTY() float Speed=1;
     UPROPERTY() float SpawnClock=0;
     UPROPERTY() float Intermission=0;
@@ -72,4 +77,5 @@ public:
     UPROPERTY() TArray<FSiegeSavedOrc> Orcs;
     UPROPERTY() TArray<FSiegeSavedEffect> Effects;
     UPROPERTY() TArray<FTransform> Corpses;
+    UPROPERTY() TArray<FSiegeTankWreck> TankWrecks;
 };

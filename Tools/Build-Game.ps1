@@ -1,5 +1,5 @@
 # Назначение: сборка Unreal-модуля с изолированными системными путями только на F:.
-param([string]$EngineRoot='F:/UE_5.8',[ValidatePattern('^[a-zA-Z0-9-]*$')][string]$BuildTag='',[ValidateRange(0,65535)][int]$ModuleSuffix=0,[string]$OutputRoot='')
+param([string]$EngineRoot='F:/UE_5.8',[ValidatePattern('^[a-zA-Z0-9-]*$')][string]$BuildTag='',[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
 $buildRoot=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{Join-Path $projectRoot 'Saved/Tools/Build'}
@@ -22,7 +22,6 @@ if(-not (Test-Path -LiteralPath $configCache)) {
 }
 Push-Location "$EngineRoot/Engine/Source"
 try {
-    $moduleArgs=@(); if($ModuleSuffix -gt 0) { $moduleArgs+="-ModuleWithSuffix=VerdantSiege,$ModuleSuffix" }
-    & "$EngineRoot/Engine/Binaries/ThirdParty/DotNet/10.0/win-x64/dotnet.exe" "$runtime/UnrealBuildTool.dll" VerdantSiegeEditor Win64 Development "-rootdirectory=$EngineRoot" "-Project=$projectRoot/VerdantSiege.uproject" "-XmlConfigCache=$configCache" -WaitMutex -NoUBA -NoXGE -NoHotReloadFromIDE @moduleArgs "-UBARootDir=$buildRoot/UBA" "-Log=$buildLog"
+    & "$EngineRoot/Engine/Binaries/ThirdParty/DotNet/10.0/win-x64/dotnet.exe" "$runtime/UnrealBuildTool.dll" VerdantSiegeEditor Win64 Development "-rootdirectory=$EngineRoot" "-Project=$projectRoot/VerdantSiege.uproject" "-XmlConfigCache=$configCache" -WaitMutex -NoUBA -NoXGE -NoHotReloadFromIDE "-UBARootDir=$buildRoot/UBA" "-Log=$buildLog"
     if($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
 } finally { Pop-Location }

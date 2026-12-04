@@ -19,8 +19,11 @@
 #include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
+#include "Materials/MaterialExpressionPreSkinnedNormal.h"
+#include "Materials/MaterialExpressionPreSkinnedPosition.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionSceneTexture.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
@@ -37,6 +40,10 @@
 #endif
 
 namespace {
+constexpr int32 HunterArmorMaterialKind = 27;
+constexpr int32 HunterLensGlowMaterialKind = 28;
+constexpr int32 HunterDetailMaterialKind = 29;
+
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
 // Short curved blades are baked into a seamless virtual grass canopy. The
@@ -383,11 +390,80 @@ void BuildVehicleTrailMaterial(UMaterial* Material, int32 Kind) {
     }
 }
 
+void ConfigureHunterSurface(UMaterial* Material, UMaterialExpressionCustom* Surface)
+{
+    if (!Surface->Inputs.ContainsByPredicate([](const FCustomInput& Input) { return Input.InputName == TEXT("LocalPosition"); })) {
+        for (const auto& Local : {TPair<FName, UMaterialExpression*>(TEXT("LocalPosition"), Expr<UMaterialExpressionPreSkinnedPosition>(Material)),
+                                 {TEXT("LocalNormal"), Expr<UMaterialExpressionPreSkinnedNormal>(Material)}}) {
+            auto* Interpolator = Expr<UMaterialExpressionVertexInterpolator>(Material);
+            Interpolator->Input.Connect(0, Local.Value);
+            auto& Input = Surface->Inputs.AddDefaulted_GetRef();
+            Input.InputName = Local.Key;
+            Input.Input.Connect(0, Interpolator);
+        }
+    }
+    Surface->Code = TEXT(
+        "float4 albedo = Texture2DSampleBias(Color, ColorSampler, UV, -.55);\n"
+        "float2 legacy = Texture2DSample(Surface, SurfaceSampler, UV).rg;\n"
+        "TangentNormal = normalize(Texture2DSampleBias(NormalMap, NormalMapSampler, UV, -.30).xyz * 2 - 1);\n"
+        "LampEmission = albedo.rgb * legacy.r * 9 + VSHunterGreenLampSpill(LocalPosition, LocalNormal, legacy.r);\n"
+        "return VSHunterArmor(albedo, legacy, TangentNormal, Team.rgb, Wetness, Metalness, Roughness);");
+}
+
+void BuildHunterArmorMaterial(UMaterial* Material)
+{
+    Material->SetShadingModel(MSM_DefaultLit);
+    Material->BlendMode = BLEND_Opaque;
+    Material->TwoSided = true;
+    Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+
+    auto* Surface = Expr<UMaterialExpressionCustom>(Material);
+    Surface->OutputType = CMOT_Float3;
+    Surface->IncludeFilePaths.Add(TEXT("/VerdantSiege/HunterArmor.ush"));
+    auto AddInput = [&](const TCHAR* Name, UMaterialExpression* Expression)
+    {
+        auto& Input = Surface->Inputs.AddDefaulted_GetRef();
+        Input.InputName = Name;
+        Input.Input.Connect(0, Expression);
+    };
+    auto* White = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+    for (const TCHAR* Name : {TEXT("Color"), TEXT("Surface"), TEXT("NormalMap")})
+    {
+        auto* Texture = Expr<UMaterialExpressionTextureObjectParameter>(Material);
+        Texture->ParameterName = Name;
+        Texture->Texture = White;
+        AddInput(Name, Texture);
+    }
+    AddInput(TEXT("UV"), Expr<UMaterialExpressionTextureCoordinate>(Material));
+    auto* Team = Expr<UMaterialExpressionVectorParameter>(Material);
+    Team->ParameterName = TEXT("Team");
+    Team->DefaultValue = FLinearColor(.055f, .13f, .40f);
+    AddInput(TEXT("Team"), Team);
+    auto* Wetness = Expr<UMaterialExpressionScalarParameter>(Material);
+    Wetness->ParameterName = TEXT("Wetness");
+    AddInput(TEXT("Wetness"), Wetness);
+
+    Surface->AdditionalOutputs = {
+        {TEXT("Metalness"), CMOT_Float1}, {TEXT("Roughness"), CMOT_Float1},
+        {TEXT("TangentNormal"), CMOT_Float3}, {TEXT("LampEmission"), CMOT_Float3}
+    };
+    Surface->RebuildOutputs();
+    ConfigureHunterSurface(Material, Surface);
+
+    auto* Data = Material->GetEditorOnlyData();
+    Data->BaseColor.Connect(0, Surface);
+    Data->Metallic.Connect(1, Surface);
+    Data->Roughness.Connect(2, Surface);
+    Data->Normal.Connect(3, Surface);
+    Data->EmissiveColor.Connect(4, Surface);
+}
+
 UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     FString PackageName=TEXT("/Game/Materials/")+Name;
-    if(auto* Existing=LoadObject<UMaterial>(nullptr,*(PackageName+TEXT(".")+Name)))return Existing;
-    UPackage* Package=CreatePackage(*PackageName);
-    auto* M=NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
+    auto* Existing=LoadObject<UMaterial>(nullptr,*(PackageName+TEXT(".")+Name));
+    if(Existing && Kind != HunterArmorMaterialKind)return Existing;
+    UPackage* Package=Existing ? Existing->GetPackage() : CreatePackage(*PackageName);
+    auto* M=Existing ? Existing : NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
     auto SaveMaterial=[&](){
         M->PostEditChange();
         FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
@@ -396,6 +472,56 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
         return M;
     };
+    if (Kind == HunterArmorMaterialKind)
+    {
+        if (Existing) {
+            auto* Surface = Cast<UMaterialExpressionCustom>(M->GetEditorOnlyData()->BaseColor.Expression);
+            if (!Surface || !Surface->IncludeFilePaths.Contains(TEXT("/VerdantSiege/HunterArmor.ush")) ||
+                Surface->Code.Contains(TEXT("Texture2DSampleBias(Color, ColorSampler, UV, -.55)"))) return M;
+            M->PreEditChange(nullptr);
+            ConfigureHunterSurface(M, Surface);
+        } else {
+            BuildHunterArmorMaterial(M);
+        }
+        return SaveMaterial();
+    }
+    if (Kind == HunterLensGlowMaterialKind) {
+        M->SetShadingModel(MSM_Unlit);
+        M->BlendMode=BLEND_Additive;
+        M->TwoSided=true;
+        M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
+        auto* Glow=Expr<UMaterialExpressionCustom>(M);
+        Glow->OutputType=CMOT_Float3;
+        auto& UV=Glow->Inputs.AddDefaulted_GetRef();
+        UV.InputName=TEXT("UV");
+        UV.Input.Connect(0,Expr<UMaterialExpressionTextureCoordinate>(M));
+        Glow->Code=TEXT(
+            "float radius = length(UV * 2 - 1);\n"
+            "float core = 2.4 * (1 - smoothstep(.08, .38, radius));\n"
+            "float halo = .22 * (1 - smoothstep(0, 1, radius));\n"
+            "return float3(.86, .90, .39) * (core + halo);");
+        M->GetEditorOnlyData()->EmissiveColor.Connect(0,Glow);
+        return SaveMaterial();
+    }
+    if (Kind == HunterDetailMaterialKind) {
+        M->MaterialDomain=MD_PostProcess;
+        M->BlendableLocation=BL_SceneColorAfterTonemapping;
+        auto* Detail=Expr<UMaterialExpressionCustom>(M);
+        Detail->OutputType=CMOT_Float3;
+        Detail->IncludeFilePaths.Add(TEXT("/VerdantSiege/HunterDetail.ush"));
+        for (const auto& Entry : {TPair<FName, ESceneTextureId>(TEXT("Color"), PPI_PostProcessInput0),
+                                  {TEXT("Stencil"), PPI_CustomStencil}, {TEXT("TankDepth"), PPI_CustomDepth},
+                                  {TEXT("SceneDepth"), PPI_SceneDepth}}) {
+            auto* Texture=Expr<UMaterialExpressionSceneTexture>(M);
+            Texture->SceneTextureId=Entry.Value;
+            auto& Input=Detail->Inputs.AddDefaulted_GetRef();
+            Input.InputName=Entry.Key;
+            Input.Input.Connect(0,Texture);
+        }
+        Detail->Code=TEXT("return VSHunterDetail(Parameters, Color.rgb, Stencil.r, TankDepth.r, SceneDepth.r);");
+        M->GetEditorOnlyData()->EmissiveColor.Connect(0,Detail);
+        return SaveMaterial();
+    }
     if (Kind == 21)
     {
         M->SetShadingModel(MSM_Unlit);
@@ -807,8 +933,8 @@ void ASiegeGameMode::CreateMaterials() {
         Layer->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
     }
     auto* Wake=UMaterialInstanceDynamic::Create(Get(TEXT("M_EDFMissileWake_R3"),20),this);Resources.Add(Wake);
-    auto* ExhaustNoise=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(ExhaustNoise);
-    Wake->SetTextureParameterValue(TEXT("Smoke"),ExhaustNoise);MissileWakeMesh->SetMaterial(0,Wake);
+    auto* WakeTexture=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(WakeTexture);
+    Wake->SetTextureParameterValue(TEXT("Smoke"),WakeTexture);MissileWakeMesh->SetMaterial(0,Wake);
     auto* TrailNoise = LoadArt(TEXT("TechFront/VehicleTrailSmoke.png"), true, false, TF_Trilinear);
     auto* Tread = LoadArt(TEXT("TechFront/HunterGroundTrack.png"), true, false, TF_Trilinear);
     Resources.Add(TrailNoise);
@@ -820,15 +946,39 @@ void ASiegeGameMode::CreateMaterials() {
         Mesh->SetMaterial(0, Material);
     };
     SetTrailMaterial(AirTrailMesh, Get(TEXT("M_CopterAirTrail"), 23), TrailNoise);
-    SetTrailMaterial(TankDustMesh, Get(TEXT("M_TankTrackDust"), 24), ExhaustNoise);
+    SetTrailMaterial(TankDustMesh, Get(TEXT("M_TankTrackDust"), 24), TrailNoise);
     SetTrailMaterial(TankTrackMesh, Get(TEXT("M_TankTrackMarks"), 25), Tread);
     PrimeVehicleTrailMaterials();
     WeaponFX->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
+    auto* HunterArmor=Get(TEXT("M_HunterArmor"),HunterArmorMaterialKind);
+    HunterDetailMaterial=Get(TEXT("M_HunterDetail"),HunterDetailMaterialKind);
+    TankLensGlows->SetMaterial(0,Get(TEXT("M_HunterLensGlow"),HunterLensGlowMaterialKind));
     auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
+    auto* WreckMaterial=UMaterialInstanceDynamic::Create(Model,this);
+    // The source wreck diffuse is already very dark. Sample its original values as linear
+    // so the charcoal texture keeps its tonal detail under the scene lighting.
+    auto* WreckColor=LoadArt(TEXT("TechFront/HunterWreckColor.png"),true,false,TF_Default);
+    WreckMaterial->SetTextureParameterValue(TEXT("Color"),WreckColor);
+    WreckMaterial->SetTextureParameterValue(TEXT("Surface"),LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/Black.Black")));
+    // The shared shader decodes all three channels from a colour texture.
+    // Supply an uncompressed tangent-space +Z normal for the wreck.
+    const FColor FlatNormal(128,128,255);
+    auto* WreckNormal=UTexture2D::CreateTransient(1,1,PF_B8G8R8A8,NAME_None,
+        TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(&FlatNormal),sizeof(FlatNormal)));
+    WreckNormal->SRGB=false;
+    WreckNormal->UpdateResource();
+    WreckMaterial->SetTextureParameterValue(TEXT("NormalMap"),WreckNormal);
+    // The wreck texture has baked-in charring. Preserve its RGB under the team mask.
+    WreckMaterial->SetVectorParameterValue(TEXT("Team"),FLinearColor::White*(1.f/1.65f));
+    HunterWrecks->SetMaterial(0,WreckMaterial);
+    Resources.Add(WreckColor);
+    Resources.Add(WreckNormal);
+    Resources.Add(WreckMaterial);
     for(const TCHAR* Name:{TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")}) {
-        auto* Mat=UMaterialInstanceDynamic::Create(Model,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
+        const bool IsHunter=FCString::Strcmp(Name,TEXT("Hunter"))==0;
+        auto* Mat=UMaterialInstanceDynamic::Create(IsHunter?HunterArmor:Model,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
         const bool IsMissile=FCString::Strcmp(Name,TEXT("AAMissile"))==0;
-        if(FCString::Strcmp(Name,TEXT("Hunter"))==0||IsMissile)
+        if(IsMissile)
             Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.055f,.13f,.40f));
         if(FCString::Strcmp(Name,TEXT("Copter"))==0)
             Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.38f,.39f,.41f));

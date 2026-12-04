@@ -85,8 +85,8 @@ void ASiegeGameMode::SpawnCopterExplosion(FVector Position) {
     PlayCombatSound(CopterDeathSound, Position, .7f);
 }
 
-void ASiegeGameMode::SpawnArtilleryExplosion(FVector Position) {
-    SpawnCombatExplosion(ArtilleryExplosion, Position);
+void ASiegeGameMode::SpawnArtilleryExplosion(FVector Position, float Radius) {
+    SpawnCombatExplosion(ArtilleryExplosion, Position, Radius);
     PlayCombatSound(ArtilleryImpactSound, Position, .85f);
 }
 
@@ -127,7 +127,7 @@ void ASiegeGameMode::PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const {
         1.f, 0.f, ExplosionSoundAttenuation, TowerShotConcurrency);
 }
 
-void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Position) {
+void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Position, float RefractionRadius) {
     if (!System) return;
 
     UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
@@ -135,6 +135,10 @@ void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Positi
         true, false, ENCPoolMethod::AutoRelease);
     if (!Component) return;
 
+    // The refraction materials read impact XY and the damage radius from primitive data.
+    if (RefractionRadius > 0.f) {
+        Component->SetCustomPrimitiveDataVector4(0, FVector4(Position.X, Position.Y, RefractionRadius, 0.));
+    }
     FTimerHandle& StopTimer = ActiveCombatExplosions.Add(Component);
     float EmissionWindow = HunterEmissionWindow;
     if (System == ArtilleryExplosion) EmissionWindow = ArtilleryEmissionWindow;

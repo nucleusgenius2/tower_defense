@@ -1,6 +1,7 @@
 #include "SiegeWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture2D.h"
@@ -40,29 +41,46 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("save-load test has an unused slot on F:"),Isolated);
     if(!Isolated){Reset();return;}
     Gold=5000;Build(0,0);Build(4,1);Build(13,2);Upgrade(0);
-    SpawnHorde(12,true);Damage(0,10000,0);UpdateCrowd();
+    SpawnHorde(13,true);Damage(0,10000,0);UpdateCrowd();
+    GameTime=29.5f;
+    Orcs.Last().Kind=1;Orcs.Last().Position={2250,0};
+    Damage(Orcs.Num()-1,10000,1);
+    const FTransform WreckPose=TankWrecks.IsEmpty()?FTransform::Identity:TankWrecks[0].Transform;
     Orcs[0].Health=23;Orcs[0].Slow=1.75f;Orcs[0].Velocity=FVector2f(15,-4);
     const FVector2f Position=Orcs[0].Position;const float Phase=Orcs[0].Phase;
     Effects.Add({FVector(100,0,100),FVector(200,0,0),.3f,.65f,1,128});
     Gold=4242;Lives=87;Wave=3;WaveRemaining=99;Speed=2;GameTime=31.5f;SpawnClock=.0125f;Paused=true;
+    SetRainyWeather(true);UpdateWeather(7.5f);
     Pads[4].Cooldown=.42f;Pads[4].Head->SetWorldRotation(FRotator(0,72,0));ToggleMenu();
     Check(TEXT("save records an active wave with towers and projectiles"),SaveSlot(4));
-    Reset();Gold=1;CameraFocus.X+=100;
+    Reset();UpdateWeather(4.f);Gold=1;CameraFocus.X+=100;
     const bool Loaded=LoadSlot(4);
     Check(TEXT("load restores resources, wave, towers, enemies, camera and pause"),
         Loaded&&Gold==4242&&Lives==87&&Wave==3&&WaveRemaining==99&&Speed==2&&
-        GameTime==31.5f&&SpawnClock==.0125f&&Paused&&!MenuOpen&&Kills==1&&TotalSpawned==12&&
+        GameTime==31.5f&&SpawnClock==.0125f&&Paused&&!MenuOpen&&Kills==2&&TotalSpawned==13&&
         Pads[0].Kind==0&&Pads[0].Level==2&&Pads[4].Kind==1&&Pads[13].Kind==2&&
         Pads[4].Cooldown==.42f&&FMath::IsNearlyEqual(Pads[4].Head->GetComponentRotation().Yaw,72.,.001)&&
         Orcs.Num()==11&&Alive==11&&Crowd->GetInstanceCount()==11&&
         Corpses->GetInstanceCount()==1&&Effects.Num()==1&&Effects[0].Damage==128&&
         Orcs[0].Position.Equals(Position)&&Orcs[0].Phase==Phase&&Orcs[0].Health==23&&Orcs[0].Slow==1.75f&&
         Camera->GetComponentLocation().Equals(Eye,.01));
+    FTransform LoadedWreckPose;
+    Check(TEXT("loading preserves the Hunter wreck pose and its remaining lifetime"),
+        Loaded&&TankWrecks.Num()==1&&TankWrecks[0].ExpiresAt==44.5f&&HunterWrecks->GetInstanceCount()==1&&
+        HunterWrecks->GetInstanceTransform(0,LoadedWreckPose)&&LoadedWreckPose.Equals(WreckPose));
+    Check(TEXT("loading resumes the saved rain and puddle transitions"),
+        Loaded&&IsRainyWeather()&&FMath::IsNearlyEqual(RainAmount,.25)&&FMath::IsNearlyEqual(SurfaceWetness,.1875));
     Lives=0;Finished=true;
     TestMode=true;
     Check(TEXT("test mode resumes a save with an old defeat"),
         SaveSlot(4)&&LoadSlot(4)&&!Finished&&Lives==MaxLives&&Wave==3&&Orcs.Num()==11);
     TestMode=false;
+    CameraFocus.X=-2400;
+    Orcs[0].Position=FVector2f(-2200,RoadCenter(-2200));
+    const bool LoadedExtendedRoad=SaveSlot(4)&&LoadSlot(4);
+    Check(TEXT("saves from the extended map restore the camera and infantry inside the original limits"),
+        LoadedExtendedRoad&&CameraFocus.X==TerrainCenterX-900&&Orcs[0].Position.X>=MapEntranceX&&
+        Directions[Cell(Orcs[0].Position)].X>0);
     const TArray<uint8> Bad={0,1,2,3};
     const bool Wrote=FFileHelper::SaveArrayToFile(Bad,*Path);
     Check(TEXT("corrupt save is rejected without changing the current match"),
@@ -115,6 +133,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     };
     switch(Stage++) {
     case -10:
+    {
         Check(TEXT("weather starts in daylight"),!Game.IsRainyWeather());
         Game.WeatherCycleElapsed=0.0;
         Game.UpdateWeather(659.75f);
@@ -129,8 +148,31 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.MenuOpen=false;Game.Speed=3;
         Game.UpdateWeather(.25f);
         Check(TEXT("rain starts at eleven minutes even at triple combat speed"),
-            Game.IsRainyWeather()&&Game.WeatherCycleElapsed==660.0);
-        Game.UpdateWeather(239.75f);
+            Game.IsRainyWeather()&&Game.WeatherCycleElapsed==660.0&&Game.RainAmount==0.0);
+        const float Daylight=Game.WeatherSun->Intensity;
+        Game.UpdateWeather(5.f);
+        const float EarlyLight=Game.WeatherSun->Intensity;
+        const float EarlyRain=Game.RainMaterial->K2_GetScalarParameterValue(TEXT("RainAmount"));
+        Check(TEXT("the first five seconds bring light rain with dry puddle hollows"),
+            EarlyRain>0.f&&EarlyRain<.1f&&Puddles&&!Puddles->IsVisible());
+        Game.UpdateWeather(10.f);
+        const float MidLight=Game.WeatherSun->Intensity;
+        const float MidFill=Game.PuddleMaterial->K2_GetScalarParameterValue(TEXT("Fill"));
+        Check(TEXT("rain dims the sun and partially fills puddles at fifteen seconds"),
+            Daylight>EarlyLight&&EarlyLight>MidLight&&MidLight>.48f
+            &&Puddles&&Puddles->IsVisible()&&MidFill>0.f&&MidFill<1.f
+            &&FMath::IsNearlyEqual(Game.RainMaterial->K2_GetScalarParameterValue(TEXT("RainAmount")),.5f));
+        Game.UpdateWeather(14.f);
+        Check(TEXT("rain and dimming are still in progress at twenty-nine seconds"),
+            Game.RainMaterial->K2_GetScalarParameterValue(TEXT("RainAmount"))<1.f
+            &&Game.WeatherSun->Intensity>.48f&&Game.WeatherSun->Intensity<MidLight);
+        Game.UpdateWeather(1.f);
+        const float RainFill=Game.PuddleMaterial->K2_GetScalarParameterValue(TEXT("Fill"));
+        Check(TEXT("rain and lighting reach full strength at thirty seconds while puddles keep filling"),
+            Game.RainMaterial->K2_GetScalarParameterValue(TEXT("RainAmount"))==1.f
+            &&FMath::IsNearlyEqual(Game.WeatherSun->Intensity,.48f,UE_KINDA_SMALL_NUMBER)
+            &&RainFill>MidFill&&RainFill<1.f);
+        Game.UpdateWeather(209.75f);
         Check(TEXT("rain lasts for four minutes"),Game.IsRainyWeather());
         Game.UpdateWeather(.5f);
         Check(TEXT("fifteen minutes wraps to daylight with the remaining time"),
@@ -138,6 +180,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.Speed=1;Game.WeatherCycleElapsed=0.0;Game.Paused=true;
         Game.UpdateWeather(4.f);
         Shot(TEXT("WeatherDay.png"));break;
+    }
     case -9:
         Game.BeginPlacement(0);Click(1529,45);WeatherClickTime=WorldTime;break;
     case -8:
@@ -147,17 +190,25 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.CancelPlacement();Game.PreviewPointer=FVector2D(-1,-1);break;
     case -7:
     {
+        Game.UpdateWeather(Game.SurfaceSoakSeconds);
         Check(TEXT("rain wets terrain, rocks and concrete"),
             Game.GroundMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==1.f
             &&Game.RockMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==1.f
             &&Game.ConcreteMaterial->K2_GetScalarParameterValue(TEXT("Wetness"))==1.f);
         Check(TEXT("rain reveals separate Single Layer Water surfaces"),
-            Puddles&&Puddles->IsVisible()&&WaterSection&&!WaterSection->ProcIndexBuffer.IsEmpty()
+            Puddles&&Puddles->IsVisible()&&Game.PuddleMaterial->K2_GetScalarParameterValue(TEXT("Fill"))==1.f
+            &&WaterSection&&!WaterSection->ProcIndexBuffer.IsEmpty()
             &&Puddles->GetMaterial(0)->GetShadingModels().HasShadingModel(MSM_SingleLayerWater));
         bool bRainAudioPlaying=Game.RainAudioLayers.Num()==3;
+        float RainVolume=0.f;
         for (const auto& Audio : Game.RainAudioLayers)
+        {
             bRainAudioPlaying&=Audio&&Audio->Sound&&Audio->IsPlaying()&&Audio->VolumeMultiplier>0.f;
-        Check(TEXT("all three light rain audio layers play at rain volume"),bRainAudioPlaying);
+            if (Audio)
+                RainVolume+=Audio->VolumeMultiplier;
+        }
+        Check(TEXT("all three rain audio layers play with twenty percent higher maximum gain"),
+            bRainAudioPlaying&&FMath::IsNearlyEqual(RainVolume,.558f));
         Shot(TEXT("WeatherRain.png"));break;
     }
     case -6:
@@ -212,6 +263,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     case 9:
         Check(TEXT("slot row selects slot 5"),Game.MenuSlot==4);
         Game.WeatherCycleElapsed=667.5;Game.SetPaused(true);
+        Game.UpdateWeather(7.5f);
         Click(660,H*.5+177);break;
     case 10:
         Check(TEXT("save button writes a readable snapshot"),Game.SaveSlotExists.IsValidIndex(4)&&Game.SaveSlotExists[4]&&Game.MenuMessage==TEXT("Игра сохранена."));
@@ -223,7 +275,8 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     case 15:
         Check(TEXT("confirmed load restores saved resources and closes menu"),!Game.MenuOpen&&Game.Gold==777);
         Check(TEXT("saving and loading preserves the weather and exact position in the cycle"),
-            Game.IsRainyWeather()&&Game.Paused&&Game.WeatherCycleElapsed==667.5);
+            Game.IsRainyWeather()&&Game.Paused&&Game.WeatherCycleElapsed==667.5
+            &&Game.RainAmount>=.25&&Game.RainAmount<.35&&Game.SurfaceWetness>=.1875&&Game.SurfaceWetness<.263);
         Game.SetPaused(false);Game.ToggleMenu();Click(800,H*.5+55);break;
     case 16:Check(TEXT("exit button opens confirmation"),Game.MenuScreen==3);Shot(TEXT("ExitMenu.png"));break;
     case 17:Click(876,H*.5+29);break;

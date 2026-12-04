@@ -58,20 +58,26 @@ ASiegeGameMode::ASiegeGameMode() {
     }
     TankTrackMesh->SetTranslucentSortPriority(-1);
     TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
+    TankBodies->SetMobility(EComponentMobility::Movable);
+    TankBodies->SetHasPerInstancePrevTransforms(true);
+    TankBodies->SetCustomDepthStencilValue(1);
+    TankLensGlows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterLensGlows"));
+    TankLensGlows->SetCastShadow(false);
+    HunterWrecks=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterWrecks"));
     Copters=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("AirborneCopters"));
     Missiles=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("EDFAAMissiles"));
-    for(auto* C:{CombatSmoke.Get(),TankBodies.Get(),Copters.Get(),Missiles.Get()}){C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCanEverAffectNavigation(false);}
+    for(auto* C:{CombatSmoke.Get(),TankBodies.Get(),TankLensGlows.Get(),HunterWrecks.Get(),Copters.Get(),Missiles.Get()}){C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCanEverAffectNavigation(false);}
     CombatSmoke->SetCastShadow(false);Missiles->SetCastShadow(false);
 }
 
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
-    // Accumulate subpixel grass and leaf silhouettes across frames. FXAA alone
-    // leaves them crawling during camera movement. Keep wind motion in history.
+    // Use TSR at native resolution for moving units and subpixel vegetation.
     // Apply these settings after user scalability settings.
-    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),2),
+    for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),AAM_TSR),
         {TEXT("r.TemporalAA.Quality"),2},{TEXT("r.TemporalAASamples"),8},
-        {TEXT("r.TemporalAACurrentFrameWeight"),.1f},{TEXT("r.Tonemapper.Sharpen"),.2f},
+        {TEXT("r.TemporalAACurrentFrameWeight"),.1f},{TEXT("r.TSR.History.ScreenPercentage"),200},
+        {TEXT("r.Tonemapper.Sharpen"),.2f},
         {TEXT("r.Velocity.EnableVertexDeformation"),1},
         {TEXT("r.ScreenPercentage"),100},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
         {TEXT("r.DynamicRes.OperationMode"),0},{TEXT("r.MaxAnisotropy"),16},
@@ -86,6 +92,7 @@ void ASiegeGameMode::BeginPlay() {
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);CombatSmoke->SetStaticMesh(Plane);
     TankDamageFire->SetStaticMesh(Plane);
     TankDamageSmoke->SetStaticMesh(Plane);
+    TankLensGlows->SetStaticMesh(Plane);
     CreateMaterials();CreateCombatMeshes();LoadNativeWeapons();LoadCombatExplosions();CreateTerrain();CreateScenery();CreateVegetation();
     CreateSandPebbles();
     RebuildNavigation();
@@ -171,17 +178,21 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap) {
             O.Kind=Slot==8||Slot==20?2:Slot==15?1:0;
             O.Health=O.Kind==1?TankMaxHealth(Wave):O.Kind==2?140+Wave*22:O.Health;
         }
-        bool FoundSpawn=false;
-        for(int32 Try=0;Try<200;++Try) {
-            const float X=AcrossMap?Rng.FRandRange(55,4500):MapEntranceX+Rng.FRandRange(45,110);
-            const float Y=AcrossMap?Rng.FRandRange(-400,400):RoadCenter(X)+Rng.FRandRange(-105,105);
-            O.Position=FVector2f(X,Y);
-            const int32 C=Cell(O.Position);
-            FoundSpawn=!Blocked[C]&&Distance[C]!=MAX_int32&&Walkable(X,Y,21);
-            if(FoundSpawn)break;
+        if(O.Kind==2&&!AcrossMap) {
+            PutCopterInFormation(O,MapEntranceX+65.f);
+        } else {
+            bool FoundSpawn=false;
+            for(int32 Try=0;Try<200;++Try) {
+                const float X=AcrossMap?Rng.FRandRange(55,4500):MapEntranceX+Rng.FRandRange(45,110);
+                const float Y=AcrossMap?Rng.FRandRange(-400,400):RoadCenter(X)+Rng.FRandRange(-105,105);
+                O.Position=FVector2f(X,Y);
+                const int32 C=Cell(O.Position);
+                FoundSpawn=!Blocked[C]&&Distance[C]!=MAX_int32&&Walkable(X,Y,21);
+                if(FoundSpawn)break;
+            }
+            if(!FoundSpawn)continue;
+            if(IsTank(O.Kind))PutTankInLane(O,(TotalSpawned/24)%3);
         }
-        if(!FoundSpawn)continue;
-        if(O.Kind==1)PutTankInLane(O,(TotalSpawned/24)%3);
         Orcs.Add(O);Added.Add(FTransform(FRotator::ZeroRotator,WorldAt(O.Position.X,O.Position.Y,17),FVector(InfantrySpriteScale)));++Alive;++TotalSpawned;
     }
     int32 First=Crowd->GetInstanceCount();Crowd->AddInstances(Added,false,false);
@@ -189,10 +200,23 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap) {
     Crowd->MarkRenderStateDirty();
 }
 
+void ASiegeGameMode::PutCopterInFormation(FSiegeOrc& Copter,float FirstRowX) {
+    if(LastCopterColumn==INDEX_NONE) {
+        LastCopterColumn=0;
+        LastCopterRowX=FirstRowX;
+    } else {
+        LastCopterColumn=(LastCopterColumn+1)%CopterColumns;
+        if(LastCopterColumn==0)LastCopterRowX-=CopterSpacing;
+    }
+    Copter.Position={LastCopterRowX,(LastCopterColumn-(CopterColumns-1)*.5f)*CopterSpacing};
+    Copter.Velocity=FVector2f(CopterSpeed,0.f);
+}
+
 void ASiegeGameMode::StartWave() {
     if(Finished||Stress||WaveRemaining>0||Alive>0)return;
     if(Wave>=10)return;
     ++Wave;WaveRemaining=150+Wave*Wave*38;SpawnClock=0;
+    LastCopterColumn=INDEX_NONE;
     Notice=FString::Printf(TEXT("ВОЛНА %02d  /  ПЕХОТА, HUNTER И КОПТЕРЫ: %d"),Wave,WaveRemaining);NoticeTime=4;
 }
 
@@ -222,12 +246,18 @@ void ASiegeGameMode::Reset() {
     for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
     NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
     Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();
+    TankLensGlows->ClearInstances();
     MissileWakes.Reset();MissileWakeTime=0;NextMissileWakeId=0;
     ClearVehicleTrails();
+    bTankRenderTransformsMoved=false;
+    SetHunterDetailEnabled(false);
+    HunterWrecks->ClearInstances();
+    TankWrecks.Reset();
     TankBurnSmoke.Reset();
     TankDamageFire->ClearInstances();
     TankDamageSmoke->ClearInstances();
     UpdateWeaponFX(0);BonusTankWave=false;
+    LastCopterColumn=INDEX_NONE;LastCopterRowX=0.f;
     for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;Pads[I].TowerId=0;Pads[I].Experience=0;Pads[I].NextShotSound=0;CreateTower(I);}
     NextTowerId=1;
     WeatherCycleElapsed=0.0;
@@ -256,6 +286,7 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
             if(Corpses->GetInstanceCount()<600)Corpses->AddInstance(T);else{Corpses->UpdateInstanceTransform(CorpseCursor,T,false,true,true);CorpseCursor=(CorpseCursor+1)%600;}
             PlayCombatSound(InfantryDeathSound,T.GetLocation(),.3f);
         } else if(IsTank(O.Kind)) {
+            AddTankWreck(O);
             SpawnTankExplosion(O);
         } else if(O.Kind==2) {
             SpawnCopterExplosion(EnemyLocation(O));
@@ -266,6 +297,8 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
 void ASiegeGameMode::Simulate(float Dt) {
     const double Start=FPlatformTime::Seconds();
     VehicleTrailTime+=Dt;
+    // Aircraft added on different ticks join the same moving row.
+    if(LastCopterColumn!=INDEX_NONE&&WaveRemaining>0)LastCopterRowX+=CopterSpeed*Dt;
     Heads.Init(-1,NX*NY);
     TArray<int32> TankQueues[3];TArray<int32> Leaders;Leaders.Init(-1,Orcs.Num());
     for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive&&IsTank(Orcs[I].Kind)) {
@@ -327,7 +360,7 @@ void ASiegeGameMode::Simulate(float Dt) {
         if(O.Position.X>4670) {
             Lives=FMath::Max(0,Lives-1);
             if(UsesTestRules())Lives=MaxLives;
-            if(Stress){O.Position.X=65;O.Position.Y=FMath::Clamp(O.Position.Y,-330.f,330.f);O.LastTrailX.Reset();}
+            if(Stress){O.Position.X=65;O.Position.Y=FMath::Clamp(O.Position.Y,-330.f,330.f);O.LastTrailX.Reset();O.LastTankRenderTransform.Reset();}
             else {O.Alive=false;--Alive;++Leaks;}
         }
     }
@@ -454,6 +487,11 @@ FVector ASiegeGameMode::CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,doubl
     return Eye+Ray*((Z-Eye.Z)/FMath::Min(-.01,Ray.Z));
 }
 
+void ASiegeGameMode::ClampCameraFocus() {
+    CameraFocus.X=FMath::Clamp(CameraFocus.X,TerrainCenterX-900.,TerrainCenterX+900.);
+    CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-650.,650.);
+}
+
 void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
     const FIntPoint Size=Input.Size;
     if(Size.X<=0||Size.Y<=0) {CameraDragging=false;return;}
@@ -486,8 +524,7 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
             Camera->GetForwardVector().GetSafeNormal2D()*Pan.Y;
     }
 
-    CameraFocus.X=FMath::Clamp(CameraFocus.X,double(MapEntranceX),TerrainCenterX+900.);
-    CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-650.,650.);
+    ClampCameraFocus();
     CameraZoom=FMath::Clamp(CameraZoom-Input.Wheel*420,3600.,9200.);
     if(Input.Orbit!=0) CameraOrbit.Yaw=FRotator::NormalizeAxis(CameraOrbit.Yaw+Input.Orbit*Step*32);
     if(Input.Tilt!=0) CameraOrbit.Pitch=FMath::Clamp(CameraOrbit.Pitch+Input.Tilt*Step*22,30.,76.);
@@ -582,8 +619,13 @@ void ASiegeGameMode::Tick(float Dt) {
         } else Intermission=0;
         if(Lives<=0)Finished=true;
     }
-    else if(!CrowdViewRotation.Equals(Camera->GetComponentQuat())||!PreviousViewLocation.Equals(Camera->GetComponentLocation())) {
-        UpdateCrowd();DrawVehicleTrails();UpdateWeaponFX(0);
+    else {
+        const bool bCameraMoved=!CrowdViewRotation.Equals(Camera->GetComponentQuat())||!PreviousViewLocation.Equals(Camera->GetComponentLocation());
+        const bool bFinishBurn=Finished&&!Paused&&(!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty());
+        if(bFinishBurn)GameTime+=FMath::Min(Dt,.05f)*Speed;
+        if(bCameraMoved||bFinishBurn)UpdateCrowd();
+        else if(bTankRenderTransformsMoved)RefreshCombatMeshes();
+        if(bCameraMoved){DrawVehicleTrails();UpdateWeaponFX(0);}
     }
     if(VerifyMode)Verify();
     // Optional evidence from an ordinary playable launch, without verify mode.

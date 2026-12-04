@@ -118,7 +118,7 @@ FVector ShellPosition(const FSiegeEffect& E,float T) {
 }
 
 void ASiegeGameMode::UpdateTankHeadlights() {
-    const float Intensity = IsRainyWeather() ? 2.f * FMath::SmoothStep(.5f, 1.f, RainAmount) : 0.f;
+    const float Intensity = IsRainyWeather() ? 2.f * FMath::SmoothStep(.5f, 1.f, static_cast<float>(RainAmount)) : 0.f;
     if (Intensity == 0.f) {
         for (auto& Light : HeadlightLights) Light->SetVisibility(false);
         return;
@@ -188,8 +188,17 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         E.Life-=Dt;if(E.Life>0)continue;
         const FSiegeEffect Hit=E;Effects.RemoveAtSwap(I);
         if(Hit.Kind==1) {
-            SpawnArtilleryExplosion(WorldAt(Hit.B.X, Hit.B.Y, 15.f));
-            for(int32 J=0;J<Orcs.Num();++J)if(Orcs[J].Alive&&Orcs[J].Kind!=2&&FVector2f::DistSquared(Orcs[J].Position,FVector2f(Hit.B.X,Hit.B.Y))<=FMath::Square(Hit.Radius>0?Hit.Radius:300.f))Damage(J,Hit.Damage,1,Hit.SourceTowerId);
+            // In-flight shells from older saves also use the current balance.
+            const float Radius = TowerSpec(1).Splash;
+            const float RadiusSquared = FMath::Square(Radius);
+            const FVector2f Center(Hit.B.X, Hit.B.Y);
+            SpawnArtilleryExplosion(WorldAt(Center.X, Center.Y, 15.f), Radius);
+            for (int32 J = 0; J < Orcs.Num(); ++J) {
+                const FSiegeOrc& Orc = Orcs[J];
+                if (Orc.Alive && CanTarget(1, Orc.Kind) && FVector2f::DistSquared(Orc.Position, Center) <= RadiusSquared) {
+                    Damage(J, Hit.Damage, 1, Hit.SourceTowerId);
+                }
+            }
         } else if(Hit.Kind==0||Hit.Kind==5||Hit.Kind==14) {
             if(Hit.Kind==5) PlayCombatSound(AirDefenseImpactSound,Hit.B,.85f);
             if(const int32* Index=Targets.Find(Hit.TargetId))if(Orcs[*Index].Alive) {
@@ -329,9 +338,10 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             Sprite(E.A,Branch?35:75,E.Kind+6,Branch?.6f+.4f*T:T);Sprite(E.B,Branch?45:90,E.Kind+6,Branch?.6f+.4f*T:T);
             const int32 BeamSamples=FMath::Clamp(FMath::CeilToInt(Length/200),1,10);
             const FQuat Rotation=FRotationMatrix::MakeFromZ(D).ToQuat();
-            const float Energy=E.Kind==4?(Branch?.14f:.55f):1;
-            for(int32 S=0;S<BeamSamples;++S)Light(BeamPoint((S+.5f)/BeamSamples),Color,1.25f*Energy,460,10,Length/BeamSamples*.85f,Rotation,0,2);
-            Light(E.B+FVector(0,0,20),Color,2.5f*Energy,560,16,0,FQuat::Identity,0,3);
+            const bool Fortress=E.Kind==3;
+            const float Energy=Fortress?.2f:E.Kind==4?(Branch?.14f:.55f):1;
+            for(int32 S=0;S<BeamSamples;++S)Light(BeamPoint((S+.5f)/BeamSamples),Color,1.25f*Energy,Fortress?240.f:460.f,10,Length/BeamSamples*.85f,Rotation,0,2);
+            Light(E.B+FVector(0,0,20),Color,2.5f*Energy,Fortress?280.f:560.f,16,0,FQuat::Identity,0,3);
         } else if(E.Kind==5) {
             const FTransform Pose=MissilePose(E.A,E.B,T);
             Rockets.Add(Pose);
@@ -368,7 +378,9 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             } else Sprite(E.A+FVector(0,0,T*8),Size,GuardianImpact?7:E.Kind,T);
             if(!GuardianImpact) {
                 const FLinearColor Color=E.Kind==8?FLinearColor(.75f,.25f,1):E.Kind==9?FLinearColor(.3f,.7f,1):E.Kind==10?FLinearColor(1,.2f,.2f):FLinearColor(1,.6f,.2f);
-                Light(E.A+FVector(0,0,45),Color,(Blast?12.f:E.Kind==10?.8f:2.5f)*(1-T),Blast?1050:520,Blast?35:10,0,FQuat::Identity,Blast?.25f:0,Blast?4:2);
+                const bool FortressImpact=E.Kind==9;
+                const float ImpactStrength=Blast?12.f:E.Kind==10?.8f:FortressImpact?.5f:2.5f;
+                Light(E.A+FVector(0,0,45),Color,ImpactStrength*(1-T),Blast?1050.f:FortressImpact?260.f:520.f,Blast?35:10,0,FQuat::Identity,Blast?.25f:0,Blast?4:2);
             }
             if(Blast||E.Kind==10) {
                 const float Radius=FMath::Max(12.f,E.Radius*T);

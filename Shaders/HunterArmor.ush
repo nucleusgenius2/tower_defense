@@ -1,0 +1,59 @@
+float3 VSHunterArmor(float4 Color, float2 Surface, float3 Normal, float3 Team, float Wetness,
+    out float Metalness, out float Roughness)
+{
+    // The Recoil atlas stores team coverage in Color.a, lamps in Surface.r
+    // and a higher reflectivity value on the track links in Surface.g.
+    float luminance = dot(Color.rgb, float3(.2126, .7152, .0722));
+    float track = smoothstep(.10, .145, Surface.g);
+    float insert = smoothstep(.04, .36, Color.a);
+    float lamp = smoothstep(.01, .13, Surface.r);
+    float bevel = smoothstep(.12, .43, length(Normal.xy));
+
+    // The light scratches in the color atlas expose more steel along the raised edges.
+    float wornEdge = bevel * smoothstep(.071, .14, luminance);
+    float barePanel = (1 - insert) * smoothstep(.043, .086, luminance);
+    float metalCoverage = max(max(track, insert), max(barePanel, wornEdge)) * (1 - lamp);
+    // Approximate the diffuse contribution of the oxidized blue finish.
+    Metalness = metalCoverage * (1 - .15 * insert * (1 - track));
+
+    float3 slate = lerp(luminance.xxx, Color.rgb, .24);
+    float3 paintedArmor = lerp(slate, Color.rgb, lamp);
+    float3 oxidizedSteel = float3(.95, .97, 1) * lerp(.22, .40, smoothstep(.04, .20, luminance));
+    float3 wornSteel = lerp(oxidizedSteel, float3(.49, .51, .53), wornEdge * .72);
+    // Colored metal tints its reflection through BaseColor.
+    float3 blueSteel = (.22 + Team * .36) * lerp(.82, 1.08, smoothstep(.10, .24, luminance));
+    blueSteel = lerp(blueSteel, wornSteel, wornEdge * .25);
+    float3 trackSteel = float3(.26, .26, .25) * lerp(.72, 1.30, smoothstep(.018, .095, luminance));
+    float3 steel = lerp(lerp(wornSteel, blueSteel, insert), trackSteel, track);
+
+    float panelRoughness = lerp(.64, .43, smoothstep(.025, .24, luminance));
+    float steelRoughness = lerp(.46, .28, max(wornEdge, smoothstep(.05, .17, luminance)));
+    // The inserts have a smoother finish across the face of each panel.
+    float insertRoughness = lerp(.39, .33, wornEdge);
+    float trackRoughness = lerp(.59, .42, bevel);
+    float metalRoughness = lerp(lerp(steelRoughness, insertRoughness, insert), trackRoughness, track);
+    Roughness = lerp(panelRoughness, metalRoughness, metalCoverage);
+    Roughness = lerp(Roughness * lerp(1, .77, Wetness), .26, lamp);
+    return lerp(paintedArmor, steel, metalCoverage);
+}
+
+float VSHunterLampBounce(float3 Position, float3 Normal, float3 Source, float Radius)
+{
+    float3 toLamp = Source - Position;
+    float distanceSquared = dot(toLamp, toLamp);
+    float falloff = saturate(1 - distanceSquared / (Radius * Radius));
+    float facing = saturate(dot(Normal, toLamp) * rsqrt(max(distanceSquared, .25)));
+    float forward = smoothstep(-1.5, 2.5, -toLamp.x);
+    return falloff * falloff * lerp(.22, 1, facing) * lerp(.42, 1, forward);
+}
+
+float3 VSHunterGreenLampSpill(float3 Position, float3 Normal, float LampMask)
+{
+    Normal = normalize(Normal);
+    // TechFront's baked green lamp records, grouped by lens and transformed into Hunter.mesh space.
+    float turretTop = VSHunterLampBounce(Position, Normal, float3(-8.10, 0, 28.50), 10.5);
+    float turretFront = VSHunterLampBounce(Position, Normal, float3(4.39, 0, 22.10), 8);
+    float hull = VSHunterLampBounce(Position, Normal, float3(7.78, -4.72, 14.44), 9);
+    float strength = min(.045, .045 * turretTop + .03 * turretFront + .03 * hull);
+    return float3(.07, .89, .29) * strength * (1 - smoothstep(.02, .13, LampMask));
+}

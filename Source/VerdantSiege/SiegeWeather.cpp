@@ -22,10 +22,13 @@ struct FRainSound
 };
 
 constexpr FRainSound LightRainSounds[] = {
-    {TEXT("/Game/WeatherAudio/A_SC_Rain_Light_01.A_SC_Rain_Light_01"), .25f},
-    {TEXT("/Game/WeatherAudio/A_SC_Rain_Light_02.A_SC_Rain_Light_02"), .15f},
-    {TEXT("/Game/WeatherAudio/A_SC_Rain_Splashes_01.A_SC_Rain_Splashes_01"), .065f},
+    {TEXT("/Game/WeatherAudio/A_SC_Rain_Light_01.A_SC_Rain_Light_01"), .30f},
+    {TEXT("/Game/WeatherAudio/A_SC_Rain_Light_02.A_SC_Rain_Light_02"), .18f},
+    {TEXT("/Game/WeatherAudio/A_SC_Rain_Splashes_01.A_SC_Rain_Splashes_01"), .078f},
 };
+
+constexpr float DaySkyIntensity = .53f;
+constexpr float RainSkyIntensity = 1.09f;
 
 struct FPuddleSurface
 {
@@ -144,8 +147,14 @@ void ASiegeGameMode::CreateWeather()
     WeatherSky = Sky->GetLightComponent();
     WeatherSky->SetMobility(EComponentMobility::Movable);
     WeatherSky->SourceType = SLS_SpecifiedCubemap;
-    WeatherSky->Cubemap = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/EngineResources/GrayLightTextureCube.GrayLightTextureCube"));
-    WeatherSky->SetIntensity(.42f);
+    auto* AmbientSky = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/EngineResources/GrayLightTextureCube.GrayLightTextureCube"));
+    auto* DaylightSky = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap"));
+    for (const auto* Cubemap : {AmbientSky, DaylightSky})
+        check(Cubemap && Cubemap->GetSizeX() <= 2048 && Cubemap->GetSizeY() <= 2048);
+    // Keep an ambient fill on the terrain while adding direction to reflections.
+    WeatherSky->SetCubemapBlend(AmbientSky, DaylightSky, .35f);
+    WeatherSky->SetLowerHemisphereColor(FLinearColor(.060f, .057f, .052f));
+    WeatherSky->SetIntensity(DaySkyIntensity);
     WeatherSky->SetLightColor(FLinearColor(.77f, .85f, 1.f));
     WeatherSky->RecaptureSky();
 
@@ -351,26 +360,36 @@ void ASiegeGameMode::CreatePuddles(const TArray<float>& Columns,const TArray<flo
 
 void ASiegeGameMode::UpdateWeather(float DeltaSeconds)
 {
+    double TransitionSeconds = DeltaSeconds;
     if (!Paused && !MenuOpen && !Finished)
     {
         WeatherCycleElapsed += DeltaSeconds;
         if (WeatherCycleElapsed >= WeatherCycleSeconds)
             WeatherCycleElapsed = FMath::Fmod(WeatherCycleElapsed, WeatherCycleSeconds);
+        // A tick crossing the phase boundary only advances the new transition after that boundary.
+        const double PhaseElapsed = WeatherCycleElapsed - (IsRainyWeather() ? DayWeatherSeconds : 0.0);
+        TransitionSeconds = FMath::Min(TransitionSeconds, PhaseElapsed);
     }
 
     const bool bRain = IsRainyWeather();
-    const float Target = bRain ? 1.f : 0.f;
-    const float PreviousRain = RainAmount;
-    RainAmount = FMath::FInterpConstantTo(RainAmount, Target, DeltaSeconds, .8f);
-    if (RainAmount != PreviousRain)
+    const double RainRate = bRain ? 1.0 / RainBuildUpSeconds : -.8;
+    const double WetnessRate = bRain ? 1.0 / SurfaceSoakSeconds : -.32;
+    ApplyWeather(FMath::Clamp(RainAmount + RainRate * TransitionSeconds, 0.0, 1.0),
+        FMath::Clamp(SurfaceWetness + WetnessRate * TransitionSeconds, 0.0, 1.0));
+}
+
+void ASiegeGameMode::ApplyWeather(double NewRainAmount, double NewSurfaceWetness)
+{
+    if (RainAmount != NewRainAmount)
     {
-        const float Overcast = FMath::SmoothStep(0.f, 1.f, RainAmount);
+        RainAmount = NewRainAmount;
+        const float Overcast = FMath::SmoothStep(0.f, 1.f, static_cast<float>(RainAmount));
         WeatherSun->SetIntensity(FMath::Lerp(3.5f, .48f, Overcast));
         WeatherSun->SetLightColor(FMath::Lerp(FLinearColor(1.f, .96f, .87f), FLinearColor(.82f, .89f, 1.f), Overcast));
-        WeatherSky->SetIntensity(FMath::Lerp(.42f, .86f, Overcast));
+        WeatherSky->SetIntensity(FMath::Lerp(DaySkyIntensity, RainSkyIntensity, Overcast));
         WeatherSky->SetLightColor(FMath::Lerp(FLinearColor(.77f, .85f, 1.f), FLinearColor(.81f, .89f, 1.f), Overcast));
         WeatherFog->SetFogDensity(FMath::Lerp(.000001f, .022f, Overcast));
-        RainMaterial->SetScalarParameterValue(TEXT("RainAmount"), .65f * Overcast);
+        RainMaterial->SetScalarParameterValue(TEXT("RainAmount"), Overcast);
         PuddleMaterial->SetScalarParameterValue(TEXT("RainAmount"), Overcast);
         RainMesh->SetVisibility(RainAmount > 0.f);
         for (int32 Index = 0; Index < RainAudioLayers.Num(); ++Index)
@@ -388,13 +407,13 @@ void ASiegeGameMode::UpdateWeather(float DeltaSeconds)
             UpdateTankHeadlights();
     }
 
-    const float PreviousWetness = SurfaceWetness;
-    SurfaceWetness = FMath::FInterpConstantTo(SurfaceWetness, Target, DeltaSeconds, bRain ? .52f : .32f);
-    if (PreviousWetness != SurfaceWetness)
+    if (SurfaceWetness != NewSurfaceWetness)
     {
-        for (auto* Material : {GroundMaterial.Get(), RockMaterial.Get(), ConcreteMaterial.Get()})
-            Material->SetScalarParameterValue(TEXT("Wetness"), SurfaceWetness);
-        const float Fill = FMath::SmoothStep(.2f, .96f, SurfaceWetness);
+        SurfaceWetness = NewSurfaceWetness;
+        const float Wetness = static_cast<float>(SurfaceWetness);
+        for (auto* Material : {GroundMaterial.Get(), RockMaterial.Get(), ConcreteMaterial.Get(), CombatModelMaterials[0].Get()})
+            Material->SetScalarParameterValue(TEXT("Wetness"), Wetness);
+        const float Fill = FMath::SmoothStep(.2f, .96f, Wetness);
         PuddleMaterial->SetScalarParameterValue(TEXT("Fill"), Fill);
         PuddleMesh->SetVisibility(Fill > 0.f);
     }

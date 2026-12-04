@@ -55,7 +55,7 @@ void ASiegeGameMode::VerifyVegetationMotion() {
     if(++Frame>=Warmup+CaptureFrames+1) {
         Frame=0;
         if(++Pass>=Views*2) {
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(2,ECVF_SetByCode);
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(AAM_TSR,ECVF_SetByCode);
             UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames, near trees and far grass, FXAA and TAA."),Views*2*CaptureFrames);
             FPlatformMisc::RequestExitWithStatus(false,0);
         }
@@ -136,12 +136,16 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("keyboard pan and wheel zoom respond immediately and stop without easing"),KeysAndZoom&&Stopped.Equals(Camera->GetComponentTransform(),.000001));
 
     for(int32 I=0;I<300;++I) ApplyCameraInput(Input,1.f/30);
-    Check(TEXT("camera pan and zoom retain map bounds"),CameraFocus.X>=MapEntranceX&&CameraFocus.X<=TerrainCenterX+900&&FMath::Abs(CameraFocus.Y)<=650&&CameraZoom>=3600&&CameraZoom<=9200);
+    Check(TEXT("camera pan and zoom retain map bounds"),FMath::Abs(CameraFocus.X-TerrainCenterX)<=900&&FMath::Abs(CameraFocus.Y)<=650&&CameraZoom>=3600&&CameraZoom<=9200);
 
-    ResetView(3600,55,90);
-    Input=Idle;Input.Keys=FVector2D(-1,0);
-    for(int32 I=0;I<300;++I) ApplyCameraInput(Input,.05f);
-    Check(TEXT("camera can pan to the road entrance at minimum zoom"),CameraFocus.X==MapEntranceX);
+    bool StopsAtLeftBound=true;
+    for(double Zoom:{3600.,7000.,9200.}) {
+        ResetView(Zoom,55,90);
+        Input=Idle;Input.Keys=FVector2D(-1,0);
+        for(int32 I=0;I<300;++I) ApplyCameraInput(Input,.05f);
+        StopsAtLeftBound&=CameraFocus.X==TerrainCenterX-900;
+    }
+    Check(TEXT("camera stops at the original left pan limit at every zoom"),StopsAtLeftBound);
 
     CameraFocus=SavedFocus;CameraOrbit=SavedOrbit;CameraZoom=SavedZoom;
     CameraDragging=false;CameraDragSize=FIntPoint::ZeroValue;
