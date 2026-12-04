@@ -217,8 +217,32 @@ void ASiegeGameMode::ReviewWeaponLighting() {
                     WeaponFX->GetInstanceCount()==1&&Data.IsValidIndex(0)&&Data[0]==7&&Orcs[0].Health<10000&&VisibleLights()==0);
             }
         }
-        Reset();Effects.Add({A,B,.2f,.3f,2});UpdateWeaponFX(0);
-        Check(TEXT("laser has continuous sampled real lighting and a bright ground impact"),VisibleLights()>=5&&CombatLights.ContainsByPredicate([&](auto L){return L->IsVisible()&&L->Intensity>=2500&&FVector::DistSquared(L->GetComponentLocation(),B+FVector(0,0,20))<1;}));
+        for(int32 Kind:{2,3}) {
+            bool StableGroundLight=true;
+            float PreviousDensity=0;
+            for(float TargetDistance:{1190.f,1210.f}) {
+                Reset();
+                const FVector Target=WorldAt(A.X+TargetDistance,A.Y,TargetDistance>1200?300:40);
+                Effects.Add({A,Target,.2f,.3f,Kind});
+                Effects.Add({Target,Target,.25f,.25f,Kind+6});
+                UpdateWeaponFX(0);
+                float BeamLumens=0;
+                int32 EndpointLights=0;
+                for(auto Light:CombatLights)if(Light->IsVisible()) {
+                    const FVector At=Light->GetComponentLocation();
+                    StableGroundLight&=FMath::IsNearlyEqual(At.Z-Height(At.X,At.Y),115.,.01)&&
+                        Light->Intensity>100&&Light->Intensity<260;
+                    if(Light->SourceLength>0)BeamLumens+=Light->Intensity;
+                    else EndpointLights+=At.Equals(WorldAt(Target.X,Target.Y,115),.01)?1:0;
+                }
+                const float Density=BeamLumens/TargetDistance;
+                StableGroundLight&=VisibleLights()==7&&EndpointLights==1&&Density>0&&
+                    (PreviousDensity==0||FMath::IsNearlyEqual(Density,PreviousDensity,.001f));
+                PreviousDensity=Density;
+            }
+            Check(Kind==2?TEXT("violet laser ground lighting stays soft at different target distances and heights"):
+                TEXT("blue laser ground lighting stays visible at different target distances and heights"),StableGroundLight);
+        }
         Reset();StartBonusTankWave();
         Check(TEXT("bonus wave spawns twelve Hunter meshes without consuming a standard wave"),
             Wave==0&&Alive==12&&BonusTankWave&&TankBodies->GetStaticMesh()&&TankBodies->GetInstanceCount()==12&&

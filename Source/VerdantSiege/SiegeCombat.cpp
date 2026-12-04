@@ -26,22 +26,59 @@ const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
     static const FSiegeTowerSpec Specs[]={
         {TEXT("ПРОТИВОПЕХОТНАЯ"),TEXT("Малые пули Guardian II. Одна наземная цель."),1500,.14f,18,0,120,FLinearColor(1,.74f,.25f)},
         {TEXT("АРТИЛЛЕРИЯ EDF"),TEXT("Снаряд линкора. Взрыв по площади."),2050,1.35f,95,210,220,FLinearColor(1,.55f,.15f)},
-        {TEXT("ЛАЗЕР «ГИГАНТ»"),TEXT("Фиолетовый луч. Одна наземная цель."),1800,1.8f,155,0,260,FLinearColor(.75f,.25f,1)},
+        {TEXT("ЛАЗЕР «ГИГАНТ»"),TEXT("Фиолетовый луч. Урон каждые 0,5 с."),1800,1.8f,155,0,260,FLinearColor(.75f,.25f,1)},
         {TEXT("ПВО EDF"),TEXT("Ракета крейсера EDF. Только воздушные цели."),1650,.85f,100,0,200,FLinearColor(1,.65f,.24f)},
-        {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("Голубой луч. Одна наземная цель."),1900,2.1f,215,0,320,FLinearColor(.3f,.7f,1)},
+        {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("Голубой луч. Урон каждые 0,5 с."),1900,2.1f,215,0,320,FLinearColor(.3f,.7f,1)},
         {TEXT("ОСАДНЫЙ ЛАЗЕР EDF"),TEXT("Красный луч командира. Удар по площади."),1750,2.4f,100,225,360,FLinearColor(1,.2f,.2f)},
         {TEXT("ЭЛЕКТРИЧЕСКАЯ"),TEXT("Электрический луч M5. Одна наземная цель."),1650,1.15f,115,0,240,FLinearColor(.25f,.65f,1)},
-        {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Новые пули. Для сравнения с Guardian II."),1500,.14f,18,0,120,FLinearColor(1,.42f,.08f)}
+        {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Новые пули. Для сравнения с Guardian II."),1500,.14f,18,0,120,FLinearColor(1,.42f,.08f)},
+        {TEXT("ОГНЕМЁТНАЯ"),TEXT("Короткая струя накрывает наземные цели в конусе."),1250,.22f,18,0,180,FLinearColor(1,.46f,.12f)}
     };
+    static_assert(UE_ARRAY_COUNT(Specs)==TowerTypes);
     return Specs[FMath::Clamp(Kind,0,TowerTypes-1)];
 }
 
 namespace {
 struct FCombatVertex {FVector3f Position,Normal;FVector2f UV;};
 static_assert(sizeof(FCombatVertex)==32);
+
+void LoadVehiclePivots(const TCHAR* Name, TArrayView<FVector> Pivots) {
+    const FString Path=FPaths::ProjectContentDir()/TEXT("Art/TechFront")/Name;
+    TArray<uint8> Bytes;
+    const bool bLoaded=FFileHelper::LoadFileToArray(Bytes,*Path);
+    checkf(bLoaded && Bytes.Num()==Pivots.Num()*sizeof(FVector3f),TEXT("Invalid vehicle pivots: %s"),*Path);
+    for (int32 Index=0; Index<Pivots.Num(); ++Index) {
+        FVector3f Pivot;
+        FMemory::Memcpy(&Pivot,Bytes.GetData()+Index*sizeof(Pivot),sizeof(Pivot));
+        Pivots[Index]=FVector(Pivot);
+    }
+}
+
+struct FVehicleMeshPoses {
+    TArray<FTransform> Current, Previous;
+
+    void AddPart(const FTransform& Body, const FTransform& PreviousBody, const FVector& Pivot,
+        const FQuat& Rotation, const FQuat& PreviousRotation) {
+        Current.Emplace(Body.GetRotation()*Rotation,Body.TransformPosition(Pivot),Body.GetScale3D());
+        Previous.Emplace(PreviousBody.GetRotation()*PreviousRotation,PreviousBody.TransformPosition(Pivot),
+            PreviousBody.GetScale3D());
+    }
+
+    void Upload(UInstancedStaticMeshComponent* Component, TConstArrayView<float> CustomData={}) const {
+        if (Component->GetInstanceCount()!=Current.Num()) {
+            Component->ClearInstances();
+            Component->AddInstances(Current,false,false,false);
+        }
+        if (Current.IsEmpty()) return;
+        Component->BatchUpdateInstancesTransforms(0,Current,Previous);
+        if (!CustomData.IsEmpty()) Component->SetCustomData(0,Current.Num()-1,CustomData);
+        Component->MarkRenderInstancesDirty();
+    }
+};
+
 void LoadCombatDescription(const FString& Path,FMeshDescription& Description) {
     TArray<uint8> Bytes;
-    checkf(FFileHelper::LoadFileToArray(Bytes,*Path),TEXT("Missing TechFront mesh %s"),*Path);
+    if(!FFileHelper::LoadFileToArray(Bytes,*Path)) UE_LOG(LogTemp,Fatal,TEXT("Missing combat mesh %s"),*Path);
     check(Bytes.Num()>=12);uint32 Counts[3];FMemory::Memcpy(Counts,Bytes.GetData(),12);
     check(Counts[0]>0&&Counts[0]<1000000&&Counts[1]>0&&Counts[1]%3==0);
     check(uint64(Bytes.Num())==12+uint64(Counts[0])*32+uint64(Counts[1])*4);
@@ -68,7 +105,7 @@ void LoadCombatDescription(const FString& Path,FMeshDescription& Description) {
 }
 #if WITH_EDITOR
 void SplitHunterDetails(const FMeshDescription& Source, TConstArrayView<FVector> Headlamps,
-    FMeshDescription& Body, FMeshDescription& Front, FMeshDescription& Barrel) {
+    FMeshDescription& Body, FMeshDescription& Details, FMeshDescription& Barrel) {
     TArray<FBox3f, TInlineAllocator<2>> LampBounds;
     const FVector3f LampExtent(4.f, 1.1f, 1.05f);
     for (const FVector& Headlamp : Headlamps) {
@@ -80,7 +117,7 @@ void SplitHunterDetails(const FMeshDescription& Source, TConstArrayView<FVector>
     // Reduce the barrel on its own so the narrow muzzle cannot collapse into the hull.
     const FBox3f BarrelBounds(FVector3f(3.75f, -3.1f, 14.8f), FVector3f(36.f, 3.1f, 22.5f));
     const auto Positions = FStaticMeshConstAttributes(Source).GetVertexPositions();
-    TArray<FPolygonID> BodyPolygons, FrontPolygons, BarrelPolygons;
+    TArray<FPolygonID> BodyPolygons, DetailPolygons, BarrelPolygons;
     for (FTriangleID Triangle : Source.Triangles().GetElementIDs()) {
         const auto Vertices = Source.GetTriangleVertices(Triangle);
         const auto Inside = [&](const FBox3f& Bounds) {
@@ -88,28 +125,32 @@ void SplitHunterDetails(const FMeshDescription& Source, TConstArrayView<FVector>
                 Bounds.IsInside(Positions[Vertices[2]]);
         };
         const FPolygonID Polygon = Source.GetTrianglePolygon(Triangle);
+        // Keep the rear edge through the center of the hull at distant zoom.
+        const bool bRearEdge=Algo::AnyOf(Vertices,[&](FVertexID Vertex) {
+            return Positions[Vertex].X < -35.1f && FMath::Abs(Positions[Vertex].Y) < .8f;
+        });
         if (Inside(BarrelBounds))
             BarrelPolygons.Add(Polygon);
-        else if (Algo::AnyOf(LampBounds, Inside) || Inside(ArmourBounds))
-            FrontPolygons.Add(Polygon);
+        else if (bRearEdge || Algo::AnyOf(LampBounds, Inside) || Inside(ArmourBounds))
+            DetailPolygons.Add(Polygon);
         else
             BodyPolygons.Add(Polygon);
     }
 
     FElementIDRemappings Remappings;
     Body = Source;
-    Body.DeletePolygons(FrontPolygons);
+    Body.DeletePolygons(DetailPolygons);
     Body.DeletePolygons(BarrelPolygons);
     Body.Compact(Remappings);
 
-    Front = Source;
-    Front.DeletePolygons(BodyPolygons);
-    Front.DeletePolygons(BarrelPolygons);
-    Front.Compact(Remappings);
+    Details = Source;
+    Details.DeletePolygons(BodyPolygons);
+    Details.DeletePolygons(BarrelPolygons);
+    Details.Compact(Remappings);
 
     Barrel = Source;
     Barrel.DeletePolygons(BodyPolygons);
-    Barrel.DeletePolygons(FrontPolygons);
+    Barrel.DeletePolygons(DetailPolygons);
     Barrel.Compact(Remappings);
 }
 
@@ -142,32 +183,34 @@ void SaveCombatDescription(const FString& Path,const FMeshDescription& Descripti
 }
 #endif
 UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* Material,
-    TConstArrayView<FVector> Headlamps) {
+    TConstArrayView<FVector> Headlamps,bool bHasAuthoredFarLOD=false) {
     const FString Root=FPaths::ProjectContentDir()/TEXT("Art/TechFront"),Base=Root/FString(Name);
     FMeshDescription Descriptions[3];LoadCombatDescription(Base+TEXT(".mesh"),Descriptions[0]);
     TArray<uint8> Original;check(FFileHelper::LoadFileToArray(Original,*(Base+TEXT(".mesh"))));
     uint8 Digest[20];FSHA1::HashBuffer(Original.GetData(),Original.Num(),Digest);
     const bool bHunter = !Headlamps.IsEmpty();
-    const FString Signature=FString(bHunter?TEXT("TechFrontLOD4:"):TEXT("TechFrontLOD1:"))+BytesToHex(Digest,20);FString Cached;
+    const TCHAR* LODVersion=bHunter ? TEXT("TechFrontLOD6:") : TEXT("TechFrontLOD1:");
+    const FString Signature=FString(LODVersion)+BytesToHex(Digest,20);FString Cached;
     const bool Fresh=FFileHelper::LoadFileToString(Cached,*(Base+TEXT("_LODs.hash")))&&Cached==Signature;
 #if WITH_EDITOR
-    FMeshDescription Body, Front, Barrel;
+    FMeshDescription Body, Details, Barrel;
 #endif
     for(int32 LOD=1;LOD<=2;++LOD) {
         const FString Path=Base+FString::Printf(TEXT("_LOD%d.mesh"),LOD);
-        if(Fresh&&IFileManager::Get().FileExists(*Path))LoadCombatDescription(Path,Descriptions[LOD]);
+        if ((bHasAuthoredFarLOD && LOD==2) || (Fresh && IFileManager::Get().FileExists(*Path)))
+            LoadCombatDescription(Path,Descriptions[LOD]);
         else {
 #if WITH_EDITOR
             float Deviation = 0;
             if (bHunter) {
                 if (Barrel.Triangles().Num() == 0)
-                    SplitHunterDetails(Descriptions[0], Headlamps, Body, Front, Barrel);
-                ReduceCombatMesh(Body, Descriptions[LOD], LOD==1?.25f:.065f, Deviation);
+                    SplitHunterDetails(Descriptions[0], Headlamps, Body, Details, Barrel);
+                ReduceCombatMesh(Body, Descriptions[LOD], LOD==1?.25f:.060f, Deviation);
                 FMeshDescription ReducedBarrel;
                 float BarrelDeviation = 0;
                 ReduceCombatMesh(Barrel, ReducedBarrel, LOD==1?.44f:.30f, BarrelDeviation);
                 FStaticMeshOperations::AppendMeshDescription(ReducedBarrel, Descriptions[LOD], {});
-                FStaticMeshOperations::AppendMeshDescription(Front, Descriptions[LOD], {});
+                FStaticMeshOperations::AppendMeshDescription(Details, Descriptions[LOD], {});
                 Deviation = FMath::Max(Deviation, BarrelDeviation);
             } else {
                 ReduceCombatMesh(Descriptions[0], Descriptions[LOD], LOD==1?.25f:.08f, Deviation);
@@ -193,7 +236,48 @@ UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* 
 }
 }
 
+void ASiegeGameMode::LoadTowerModels() {
+    const FString Root=FPaths::ProjectContentDir()/TEXT("Art/TurretPack");
+    TMap<FString, int32> Loaded;
+    auto LoadPart=[&](const FString& ModelPath, const TCHAR* Part, UMaterialInterface* Material) {
+        FMeshDescription Description;
+        LoadCombatDescription(ModelPath+Part+TEXT(".mesh"),Description);
+        auto* Mesh=NewObject<UStaticMesh>(this);
+        Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bFastBuild=true;
+        Params.bBuildSimpleCollision=false;
+        Params.bCommitMeshDescription=false;
+        if(!Mesh->BuildFromMeshDescriptions({&Description},Params))
+            UE_LOG(LogTemp,Fatal,TEXT("Could not build turret mesh %s%s"),*ModelPath,Part);
+        Resources.Add(Mesh);
+        return Mesh;
+    };
+    for(int32 Kind=0; Kind<TowerTypes; ++Kind) {
+        const FString Id=TowerModelId(Kind);
+        auto& Model=TowerModels[Kind];
+        if(const int32* Other=Loaded.Find(Id)) {
+            Model=TowerModels[*Other];
+            continue;
+        }
+        const FString Path=Root/(Id+TEXT("_"));
+        auto* Material=TowerMaterials[Kind][0];
+        Model.Base=LoadPart(Path,TEXT("Base"),Material);
+        Model.Head=LoadPart(Path,TEXT("Head"),Material);
+        Model.Barrel=LoadPart(Path,TEXT("Barrel"),Material);
+
+        TArray<uint8> Bytes;
+        const bool bLoaded=FFileHelper::LoadFileToArray(Bytes,*(Path+TEXT("Muzzles.bin")));
+        if(!bLoaded || Bytes.Num()==0 || Bytes.Num()>4*sizeof(FVector3f) || Bytes.Num()%sizeof(FVector3f)!=0)
+            UE_LOG(LogTemp,Fatal,TEXT("Invalid muzzle positions for turret %s"),*Id);
+        Model.Muzzles.SetNumUninitialized(Bytes.Num()/sizeof(FVector3f));
+        FMemory::Memcpy(Model.Muzzles.GetData(),Bytes.GetData(),Bytes.Num());
+        Loaded.Add(Id,Kind);
+    }
+}
+
 void ASiegeGameMode::CreateCombatMeshes() {
+    LoadTowerModels();
     // A closed 120-triangle solid, shared by every projectile and spark.
     FMeshDescription CoreDescription;FStaticMeshAttributes CoreAttributes(CoreDescription);CoreAttributes.Register();
     CoreAttributes.GetVertexInstanceUVs().SetNumChannels(1);const auto CoreGroup=CoreDescription.CreatePolygonGroup();
@@ -221,13 +305,29 @@ void ASiegeGameMode::CreateCombatMeshes() {
         FMemory::Memcpy(&Point,BurnPoints.GetData()+Index*sizeof(Point),sizeof(Point));
         HunterBurnPoints[Index]=FVector(Point);
     }
-    int32 I=0;
-    for(auto* Component:{TankBodies.Get(),Copters.Get(),Missiles.Get()}) {
-        const TCHAR* Names[]={TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")};
-        const auto Headlamps = I == 0 ? TConstArrayView<FVector>(HeadlampOffsets) : TConstArrayView<FVector>();
-        auto* Mesh=LoadCombatMesh(this,Names[I],CombatModelMaterials[I],Headlamps);Resources.Add(Mesh);
-        Component->SetStaticMesh(Mesh);Component->SetMaterial(0,CombatModelMaterials[I]);++I;
-    }
+    LoadVehiclePivots(TEXT("HunterAxles.bin"),HunterAxles);
+    LoadVehiclePivots(TEXT("CopterRotorHubs.bin"),CopterRotorHubs);
+    const auto SetModel=[&](UInstancedStaticMeshComponent* Component,const TCHAR* Name,int32 MaterialIndex,
+        FVector2f PartLODSizes=FVector2f::ZeroVector) {
+        auto* Material=CombatModelMaterials[MaterialIndex].Get();
+        const auto Headlamps=Component==TankBodies ? TConstArrayView<FVector>(HeadlampOffsets) : TConstArrayView<FVector>();
+        auto* Mesh=LoadCombatMesh(this,Name,Material,Headlamps,PartLODSizes.X>0);
+        if (PartLODSizes.X>0) {
+            Mesh->GetRenderData()->ScreenSize[1].Default=PartLODSizes.X;
+            Mesh->GetRenderData()->ScreenSize[2].Default=PartLODSizes.Y;
+        }
+        Resources.Add(Mesh);
+        Component->SetStaticMesh(Mesh);
+        Component->SetMaterial(0,Material);
+    };
+    SetModel(TankBodies,TEXT("Hunter"),0);
+    // The smaller bounds of the axle and blade meshes have smaller projected diameters.
+    SetModel(HunterRoadWheels,TEXT("HunterRoadWheels"),0,{.016f,.010f});
+    SetModel(HunterSprockets,TEXT("HunterSprockets"),0,{.016f,.010f});
+    SetModel(Copters,TEXT("Copter"),1);
+    SetModel(CopterUpperRotors,TEXT("CopterUpperRotor"),1,{.029f,.014f});
+    SetModel(CopterLowerRotors,TEXT("CopterLowerRotor"),1,{.029f,.014f});
+    SetModel(Missiles,TEXT("AAMissile"),2);
     auto* WreckMesh=LoadCombatMesh(this,TEXT("HunterWreck"),HunterWrecks->GetMaterial(0),{});
     Resources.Add(WreckMesh);
     HunterWrecks->SetStaticMesh(WreckMesh);
@@ -248,18 +348,25 @@ FTransform ASiegeGameMode::TankTransform(const FSiegeOrc& Tank) const {
 void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Tank) {
     const FTransform Transform=TankTransform(Tank);
     TankWrecks.Add({Transform,GameTime+TankWreckBurnSeconds,Tank.Id});
-    HunterWrecks->AddInstance(Transform);
+    const int32 Index=HunterWrecks->AddInstance(Transform);
+    HunterWrecks->SetCustomDataValue(Index,0,1.f);
 }
 
 void ASiegeGameMode::SetHunterDetailEnabled(bool bEnabled) {
     if (TankBodies->bRenderCustomDepth != bEnabled) {
         TankBodies->SetRenderCustomDepth(bEnabled);
+        HunterRoadWheels->SetRenderCustomDepth(bEnabled);
+        HunterSprockets->SetRenderCustomDepth(bEnabled);
         Camera->AddOrUpdateBlendable(HunterDetailMaterial.Get(), bEnabled ? 1.f : 0.f);
     }
 }
 
 void ASiegeGameMode::RefreshCombatMeshes() {
-    TArray<FTransform> Tanks,PreviousTanks,Air,LensGlows;
+    FVehicleMeshPoses Tanks, RoadWheels, Sprockets, Air, UpperRotors, LowerRotors;
+    TArray<FTransform> LensGlows;
+    TArray<float> TrackScroll;
+    const double WheelRadii[]={HunterRoadWheels->GetStaticMesh()->GetBounds().BoxExtent.X,
+        HunterSprockets->GetStaticMesh()->GetBounds().BoxExtent.X};
     bTankRenderTransformsMoved=false;
     TArray<FSiegeTankBurnSprite> Fire;
     const FVector Eye=Camera->GetComponentLocation();
@@ -288,12 +395,26 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     const float MaxTankHealth=BonusTankWave?BonusTankHealth:TankMaxHealth(Wave);
     for(auto& O:Orcs)if(O.Alive&&O.Kind>0) {
         const bool bBurning=!Finished && IsTank(O.Kind) && O.Health>0 && O.Health*10.f<MaxTankHealth*3.f;
+        const double PreviousTravel=O.LastVehicleRenderTransform.IsSet() ? O.LastRenderedTravelDistance : O.TravelDistance;
         if(O.Kind==1) {
-            const FTransform& Tank=Tanks.Add_GetRef(TankTransform(O));
-            const FTransform& Previous=O.LastTankRenderTransform.Get(Tank);
-            PreviousTanks.Add(Previous);
+            const FTransform& Tank=Tanks.Current.Add_GetRef(TankTransform(O));
+            const FTransform& Previous=Tanks.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Tank));
             bTankRenderTransformsMoved |= !Previous.Equals(Tank);
-            O.LastTankRenderTransform=Tank;
+            O.LastVehicleRenderTransform=Tank;
+            const double Scale=Tank.GetScale3D().X;
+            // The bottom of the source belt spans 63.27 model units per U wrap.
+            TrackScroll.Add(float(-FMath::Fmod(O.TravelDistance/(63.27*Scale),1.)));
+            FQuat Roll[2], PreviousRoll[2];
+            for (int32 Type=0; Type<2; ++Type) {
+                const double Radius=WheelRadii[Type]*Scale;
+                Roll[Type]=FQuat(FVector::RightVector,FMath::Fmod(O.TravelDistance/Radius,2.*PI));
+                PreviousRoll[Type]=FQuat(FVector::RightVector,FMath::Fmod(PreviousTravel/Radius,2.*PI));
+            }
+            for (int32 Axle=0; Axle<UE_ARRAY_COUNT(HunterAxles); ++Axle) {
+                const bool bSprocket=Axle==0 || Axle==UE_ARRAY_COUNT(HunterAxles)-1;
+                auto& Poses=bSprocket ? Sprockets : RoadWheels;
+                Poses.AddPart(Tank,Previous,HunterAxles[Axle],Roll[bSprocket],PreviousRoll[bSprocket]);
+            }
             const FVector ToTank=Tank.GetLocation()-Eye;
             const double Depth=FVector::DotProduct(ToTank,ViewForward);
             if (Depth>0 && FMath::Abs(FVector::DotProduct(ToTank,ViewRight))<Depth*HalfWidth+100 &&
@@ -314,7 +435,20 @@ void ASiegeGameMode::RefreshCombatMeshes() {
             if (bBurning) {
                 AddBurnAt(Tank,TankBodies->GetStaticMesh(),HunterBurnPoints,O.Id,O.Velocity,O.NextBurnSmokeTime,1.f);
             }
-        } else if(O.Kind==2)Air.Emplace(FQuat::Identity,EnemyLocation(O),FVector(CopterScale));
+        } else if (O.Kind==2) {
+            const FTransform& Copter=Air.Current.Emplace_GetRef(FQuat::Identity,EnemyLocation(O),FVector(CopterScale));
+            const FTransform& Previous=Air.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Copter));
+            O.LastVehicleRenderTransform=Copter;
+            // TechFront spins each pair of coaxial blades in opposite directions at 650 degrees/s.
+            const double Spin=FMath::DegreesToRadians(650.)/CopterSpeed;
+            const FQuat Rotor(FVector::UpVector,FMath::Fmod(O.TravelDistance*Spin,2.*PI));
+            const FQuat PreviousRotor(FVector::UpVector,FMath::Fmod(PreviousTravel*Spin,2.*PI));
+            UpperRotors.AddPart(Copter,Previous,CopterRotorHubs[0],Rotor,PreviousRotor);
+            LowerRotors.AddPart(Copter,Previous,CopterRotorHubs[0],Rotor.Inverse(),PreviousRotor.Inverse());
+            UpperRotors.AddPart(Copter,Previous,CopterRotorHubs[1],Rotor.Inverse(),PreviousRotor.Inverse());
+            LowerRotors.AddPart(Copter,Previous,CopterRotorHubs[1],Rotor,PreviousRotor);
+        }
+        O.LastRenderedTravelDistance=O.TravelDistance;
         if (!bBurning) O.NextBurnSmokeTime=0;
     }
     // Wrecks are appended in simulation-time order, so expired entries form a prefix.
@@ -329,26 +463,34 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     }
     // Positions on the wreck's engine deck and hull roof, in mesh space.
     static const FVector WreckBurnPoints[TankBurnPointCount]={{-15,-5,17},{2,5,22},{15,-3,17}};
-    for (FSiegeTankWreck& Wreck : TankWrecks) {
-        const float Strength=FMath::SmoothStep(0.f,3.f,Wreck.ExpiresAt-GameTime);
+    bool bWreckOpacityChanged=false;
+    for (int32 Index=0; Index<TankWrecks.Num(); ++Index) {
+        FSiegeTankWreck& Wreck=TankWrecks[Index];
+        const float Remaining=Wreck.ExpiresAt-GameTime;
+        const float Opacity=FMath::SmoothStep(0.f,TankWreckFadeSeconds,Remaining);
+        if (HunterWrecks->PerInstanceSMCustomData[Index]!=Opacity) {
+            HunterWrecks->SetCustomDataValue(Index,0,Opacity);
+            bWreckOpacityChanged=true;
+        }
+        const float Strength=FMath::SmoothStep(0.f,3.f,Remaining);
         AddBurnAt(Wreck.Transform,HunterWrecks->GetStaticMesh(),WreckBurnPoints,Wreck.TankId,
             FVector2f::ZeroVector,Wreck.NextSmokeTime,Strength);
     }
-    auto Upload=[](UInstancedStaticMeshComponent* C,const TArray<FTransform>& Instances){
-        if(C->GetInstanceCount()==Instances.Num()) {if(!Instances.IsEmpty())C->BatchUpdateInstancesTransforms(0,Instances,false,true,true);}
-        else {C->ClearInstances();C->AddInstances(Instances,false,false,false);}
-    };
+    if (bWreckOpacityChanged) HunterWrecks->MarkRenderInstancesDirty();
     // Keep motion history with the unit when the CPU array compacts after a death.
-    if(TankBodies->GetInstanceCount()!=Tanks.Num()) {
-        TankBodies->ClearInstances();
-        TankBodies->AddInstances(Tanks,false,false,false);
-    }
-    if(!Tanks.IsEmpty()) {
-        TankBodies->BatchUpdateInstancesTransforms(0,Tanks,PreviousTanks);
-        TankBodies->MarkRenderInstancesDirty();
-    }
+    Tanks.Upload(TankBodies,TrackScroll);
+    RoadWheels.Upload(HunterRoadWheels);
+    Sprockets.Upload(HunterSprockets);
+    Air.Upload(Copters);
+    UpperRotors.Upload(CopterUpperRotors);
+    LowerRotors.Upload(CopterLowerRotors);
     SetHunterDetailEnabled(bTankRenderTransformsMoved && !Paused && !MenuOpen && !Finished);
-    Upload(Copters,Air);Upload(TankLensGlows,LensGlows);
+    if (TankLensGlows->GetInstanceCount()!=LensGlows.Num()) {
+        TankLensGlows->ClearInstances();
+        TankLensGlows->AddInstances(LensGlows,false,false,false);
+    } else if (!LensGlows.IsEmpty()) {
+        TankLensGlows->BatchUpdateInstancesTransforms(0,LensGlows,false,true,true);
+    }
     DrawTankBurn(Billboard,Fire);
 }
 
@@ -358,7 +500,7 @@ void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
         Tank.Position.X=FMath::Min(Tank.Position.X,O.Position.X-TankGap);
     Tank.Velocity=FVector2f::ZeroVector;
     Tank.LastTrailX.Reset();
-    Tank.LastTankRenderTransform.Reset();
+    Tank.LastVehicleRenderTransform.Reset();
 }
 
 void ASiegeGameMode::StartBonusTankWave() {

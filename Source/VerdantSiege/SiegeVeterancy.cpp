@@ -40,12 +40,16 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
     Check(TEXT("three gold bars at 5 10 15 kills then one star at 20 with no duplicate credit"),Stages);
     Check(TEXT("each earned rank starts one chevron on the promoted turret"),RankAnimation);
     Check(TEXT("only the turret that killed earns experience"),Pads[1].Experience==0);
-    auto CountTint=[](const FSiegePad& Pad,const UMaterialInterface* Tint) {
-        return Pad.Parts.FilterByPredicate([Tint](const UStaticMeshComponent* Part){return Part->GetMaterial(0)==Tint;}).Num();
+    auto UsesMaterial=[](const FSiegePad& Pad,const UMaterialInterface* Material) {
+        return Pad.Parts.Num()==3 && !Pad.Parts.ContainsByPredicate([Material](const UStaticMeshComponent* Part){
+            return Part->GetMaterial(0)!=Material;
+        });
     };
-    Check(TEXT("promotion turns all three electrical terminals orange on the veteran only"),CountTint(P,VeteranElectricTint)==3&&CountTint(Pads[1],WeaponTints[6])==3);
+    Check(TEXT("promotion applies the orange Tesla material only to the veteran"),
+        UsesMaterial(P,VeteranTowerMaterials[0])&&UsesMaterial(Pads[1],TowerMaterials[6][0]));
     Upgrade(0);Check(TEXT("paid upgrades preserve the veteran rank and multiply upgraded damage by 1.30"),IsVeteran(P)&&FMath::IsNearlyEqual(TowerDamage(P),TowerDamage(6,2)*1.3f));
-    Check(TEXT("rebuilding an upgraded veteran preserves its orange terminals and power modules"),CountTint(P,VeteranElectricTint)==3*P.Level&&CountTint(P,WeaponTints[6])==0);
+    Check(TEXT("rebuilding an upgraded veteran preserves its orange accents at the new tier"),
+        UsesMaterial(P,VeteranTowerMaterials[1]));
 
     bool AllKills=true,AllDamage=true;
     for(int32 Kind=0;Kind<TowerTypes;++Kind) {
@@ -53,15 +57,55 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
         const FVector At=Pads[0].Position;
         for(int32 I=0;I<3;++I){Orcs[I].Position=FVector2f(At.X+400+I*18,At.Y);Orcs[I].Kind=I;Orcs[I].Health=1;}
         UpdateTowers(.11f);UpdateWeaponFX(4);
-        AllKills&=Pads[0].Experience==(Kind==1||Kind==5?2:1);
+        AllKills&=Pads[0].Experience==(Kind==1||Kind==5||Kind==FlamethrowerTower?2:1);
         Reset();Gold=100000;Build(0,Kind);for(int32 T=1;T<MaxTowerLevel;++T)Upgrade(0);
         Pads[0].Experience=VeteranKills;SpawnHorde(1);Orcs[0].Kind=Kind==3?2:0;
-        Orcs[0].Position=FVector2f(Pads[0].Position.X+400,Pads[0].Position.Y);Orcs[0].Health=10000;
+        Orcs[0].Position=FVector2f(Pads[0].Position.X+400,Pads[0].Position.Y);Orcs[0].Health=2000;
         UpdateTowers(.11f);UpdateWeaponFX(4);
-        AllDamage&=FMath::IsNearlyEqual(10000-Orcs[0].Health,TowerDamage(Kind,4)*1.3f,.002f);
+        AllDamage&=FMath::IsNearlyEqual(2000-Orcs[0].Health,TowerDamage(Kind,4)*1.3f,.002f);
     }
-    Check(TEXT("all eight turrets credit real hits including delayed bullets missiles and splash kills"),AllKills);
-    Check(TEXT("all eight veteran turrets deliver exactly 30 percent extra damage at tier four"),AllDamage);
+    Check(TEXT("all turrets credit real hits including delayed bullets missiles and area kills"),AllKills);
+    Check(TEXT("all veteran turrets deliver exactly 30 percent extra damage at tier four"),AllDamage);
+
+    FString LaserSaveDir;
+    const bool TestLaserSave=FParse::Value(FCommandLine::Get(),TEXT("SiegeSaveDir="),LaserSaveDir)&&!IFileManager::Get().FileExists(*SaveSlotPath(4));
+    bool LaserDelay=true,LaserRetarget=true,LaserPulses=true,LaserSave=true;
+    for(int32 Kind:{2,4}) {
+        Reset();Gold=100000;Build(0,Kind);SpawnHorde(4);
+        const FVector At=Pads[0].Position;
+        const float PulseDamage=TowerDamage(Pads[0])/LaserPulseCount;
+        const FVector2f TargetPositions[]={
+            FVector2f(At.X+900,At.Y),FVector2f(At.X+650,At.Y),
+            FVector2f(At.X+750,At.Y),FVector2f(At.X+950,At.Y+TowerRange(Kind)+50)
+        };
+        for(int32 I=0;I<4;++I){Orcs[I].Position=TargetPositions[I];Orcs[I].Kind=I==2?1:0;Orcs[I].Health=1000.f;}
+        Orcs[0].Health=PulseDamage*.5f;
+        const int32 NextId=Orcs[1].Id;
+        const int32 TankId=Orcs[2].Id;
+        UpdateTowers(.11f);UpdateWeaponFX(.25f);
+        LaserDelay&=Orcs[0].Alive&&Orcs[0].Health==PulseDamage*.5f;
+        if(TestLaserSave) {
+            const bool Saved=SaveSlot(4);
+            LaserSave&=Saved&&LoadSlot(4);
+            if(Saved)IFileManager::Get().Delete(*SaveSlotPath(4));
+        }
+        UpdateWeaponFX(.25f);
+        LaserRetarget&=Kills==1&&Pads[0].Experience==1&&Effects.ContainsByPredicate([&](const FSiegeEffect& E){
+            return E.IsSustainedLaser()&&E.TargetId==NextId&&E.Life==3.5f;
+        });
+        UpdateCrowd();UpdateWeaponFX(.25f);
+        const auto* Next=Orcs.FindByPredicate([&](const FSiegeOrc& O){return O.Id==NextId;});
+        LaserPulses&=Next&&Next->Health==1000.f;
+        UpdateWeaponFX(.25f);
+        LaserPulses&=Next&&FMath::IsNearlyEqual(Next->Health,1000.f-PulseDamage,.002f);
+        UpdateWeaponFX(3.f);
+        const auto* Tank=Orcs.FindByPredicate([&](const FSiegeOrc& O){return O.Id==TankId;});
+        LaserPulses&=Next&&FMath::IsNearlyEqual(Next->Health,1000.f-7*PulseDamage,.002f)&&Tank&&Tank->Health==1000.f&&Effects.IsEmpty();
+    }
+    Check(TEXT("sustained lasers wait half a second before doing damage"),LaserDelay);
+    Check(TEXT("sustained lasers retarget in-range infantry immediately and credit the original tower"),LaserRetarget);
+    Check(TEXT("sustained laser pulses stay on half-second boundaries and end after four seconds"),LaserPulses);
+    if(TestLaserSave)Check(TEXT("sustained lasers resume their pulse timing and infantry retargeting after loading"),LaserSave&&LaserDelay&&LaserRetarget&&LaserPulses);
 
     Reset();Gold=100000;Build(0,1);SpawnHorde(2);
     for(auto& O:Orcs){O.Position=FVector2f(Pads[0].Position.X+400,Pads[0].Position.Y);O.Health=1;}
@@ -77,7 +121,7 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
     Reset();Gold=100000;Build(0,6);Pads[0].Experience=20;SpawnHorde(1);
     Orcs[0].Position=FVector2f(Pads[0].Position.X+500,Pads[0].Position.Y);Orcs[0].Health=10000;
     UpdateTowers(.11f);UpdateWeaponFX(0);
-    Check(TEXT("veteran electric selects the orange beam without a new tower type"),TowerTypes==8&&Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==13&&E.VeteranBeam;}));
+    Check(TEXT("veteran electric selects the orange beam within the electric tower type"),Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==13&&E.VeteranBeam;}));
     bool Original=NativeParticlesUsed.Num()==2&&WeaponFX->GetInstanceCount()==1;
     for(auto* Template:{M5VeteranLightning.Get(),M5VeteranMuzzle.Get()}) {
         Original&=NativeParticles.ContainsByPredicate([&](auto C){return C->Template==Template&&C->IsVisible();});

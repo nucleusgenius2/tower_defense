@@ -15,6 +15,7 @@ const FLinearColor Panel(.018f,.030f,.028f,.95f),EdgeColor(.19f,.25f,.21f,1);
 const FLinearColor RankGold(1,.73f,.12f),RankHighlight(1,.93f,.52f),RankOutline(.09f,.055f,.012f,.9f);
 constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
 constexpr float WeatherX=1390,WeatherY=28,WeatherW=90,WeatherH=34,WeatherGap=4;
+constexpr float WavesW=228,WavesH=46,WavesX=(1600-WavesW)*.5f,WavesY=16;
 
 template <int32 PointCount, int32 RingCount>
 void DrawBadgePolygon(UCanvas& Canvas, const FVector2D& Center, const FVector2D (&Points)[PointCount],
@@ -131,7 +132,7 @@ void ASiegeHUD::VeteranMarkers() {
 void ASiegeHUD::ResourceBar() {
     const float X=ResourceX,Y=ResourceY,W=ResourceW,H=ResourceH;
     // Techfront resource_bar.rcss: a 280x110 frame with 16px nine-patch borders.
-    // Keep the corners intact when adapting its two rows for base HP and gold.
+    // Keep the corners intact when adapting its two rows for base HP and dollars.
     if(Game->ResourceFrame) {
         const float XS[]={X,X+16,X+W-16,X+W},YS[]={Y,Y+16,Y+H-16,Y+H};
         const float U[]={0,16.f/280,264.f/280,1},V[]={0,16.f/110,94.f/110,1};
@@ -149,9 +150,9 @@ void ASiegeHUD::ResourceBar() {
     Rect(X+17,Y+33,(W-34)*Health,5,HP);
     if(Health>0)Rect(X+17,Y+33,(W-34)*Health,1,FLinearColor(.8f,1,.85f,.55f));
     Rect(X+16,Y+46,W-32,1,FLinearColor(.32f,.39f,.43f));
-    Text(TEXT("РЕСУРСЫ"),X+16,Y+57,10,Label);
-    Text(Game->UsesTestRules()?TEXT("∞"):FString::FromInt(Game->Gold),X+91,Y+53,17,ResourceGold);
-    Text(FString::Printf(TEXT("+%d / убийство"),ASiegeGameMode::KillReward),X+165,Y+57,10,ResourceGold);
+    Text(TEXT("РЕСУРСЫ В ДОЛЛАРАХ"),X+16,Y+57,10,Label);
+    const FString Balance=Game->UsesTestRules()?TEXT("$∞"):FString::Printf(TEXT("$%d"),Game->Gold);
+    Text(Balance,X+164,Y+53,17,ResourceGold);
 }
 bool ASiegeHUD::Button(const FString& Label,float X,float Y,float W,float H,bool Active) {
     bool Hover=Mouse.X>=X&&Mouse.X<=X+W&&Mouse.Y>=Y&&Mouse.Y<=Y+H;
@@ -177,7 +178,7 @@ void ASiegeHUD::DrawHUD() {
     if(!Game->ReadyToPlay) {
         // Populate the runtime font atlases behind the loading screen, so
         // opening a menu never reveals partially uploaded letters or digits.
-        const FString Glyphs=TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя /+-×∞—·:.,[]()");
+        const FString Glyphs=TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя /+$-×∞—·:.,[]()");
         for(float Size:{8.f,9.f,10.f,11.f,12.f,13.f,14.f,15.f,16.f,17.f,18.f,21.f,22.f,29.f,30.f})
             Text(Glyphs,0,-100,Size,Ivory);
         Rect(0,0,1600,H,FLinearColor(.012f,.020f,.025f,1));
@@ -193,12 +194,19 @@ void ASiegeHUD::DrawHUD() {
     if(Game->PreviewPointer.X>=0){MX=Game->PreviewPointer.X;MY=Game->PreviewPointer.Y;HasMouse=true;Mouse=Game->PreviewPointer/Scale;WasClick=Game->PreviewClick;Game->PreviewClick=false;}
     const bool MenuClick=WasClick;
     if(Game->MenuOpen){WasClick=false;HasMouse=false;}
-    float Bottom=H-172,PanelX=24,PanelW=574;
+    const float Bottom=H-172;
+    constexpr float BuildX=24;
+    // Fit the strip to the reference height and keep it inside narrow viewports.
+    const float BuildScale=FMath::Min(1.f,H/900.f);
+    const float BuildY=H-172*BuildScale;
+    const float BuildW=574*BuildScale,BuildH=148*BuildScale;
     const bool OverResources=Mouse.X>=ResourceX&&Mouse.X<=ResourceX+ResourceW&&Mouse.Y>=ResourceY&&Mouse.Y<=ResourceY+ResourceH;
     const bool OverWeather=Mouse.X>=WeatherX&&Mouse.X<=WeatherX+2*WeatherW+WeatherGap
         &&Mouse.Y>=WeatherY&&Mouse.Y<=WeatherY+WeatherH;
-    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||(Mouse.Y>=Bottom&&Mouse.X>=PanelX&&Mouse.X<=PanelX+PanelW)
-        ||(Mouse.X>=1252&&Mouse.X<=1574&&Mouse.Y>=H-218&&Mouse.Y<=H-18);
+    const bool OverBuild=Mouse.X>=BuildX&&Mouse.X<BuildX+BuildW&&Mouse.Y>=BuildY&&Mouse.Y<BuildY+BuildH;
+    const bool OverWaves=!Game->Stress&&Mouse.X>=WavesX&&Mouse.X<=WavesX+WavesW&&Mouse.Y>=WavesY&&Mouse.Y<=WavesY+WavesH;
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverBuild||OverWaves
+        ||(Mouse.X>=1252&&Mouse.X<=1574&&Mouse.Y>=H-145&&Mouse.Y<=H-18);
     Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
     int32 HoverPad=Game->BuildKind>=0?Game->PlacementPad:Game->FindPadAtScreen(FVector2D(MX,MY),8);
     if(OverUI)HoverPad=-1;
@@ -220,19 +228,40 @@ void ASiegeHUD::DrawHUD() {
     if(Game->PlacementVisible) {
         FLinearColor Color=Game->PlacementValid?FLinearColor(.1f,1,.3f):FLinearColor(1,.18f,.12f);
         Ring(Game->PlacementPosition,ASiegeGameMode::TowerRange(Game->BuildKind),FLinearColor(Color.R,Color.G,Color.B,.22f),1);
-        const TCHAR* Hint=Game->PlacementValid?TEXT("ЛКМ — построить"):Game->PlacementPad<0?TEXT("Нужна свободная платформа"):Game->Pads[Game->PlacementPad].Kind>=0?TEXT("Платформа занята"):TEXT("Недостаточно золота");
+        const TCHAR* Hint=Game->PlacementValid?TEXT("ЛКМ — построить"):Game->PlacementPad<0?TEXT("Нужна свободная платформа"):Game->Pads[Game->PlacementPad].Kind>=0?TEXT("Платформа занята"):TEXT("Недостаточно долларов");
         float X=FMath::Clamp(float(Mouse.X+22),8.f,1310.f),Y=FMath::Clamp(float(Mouse.Y+26),8.f,H-70);
         Rect(X-8,Y-5,280,28,FLinearColor(.02f,.03f,.025f,.9f));Text(Hint,X,Y,11,Color);
     }
-    for(const auto& N:Game->Numbers){FVector2D S;PlayerOwner->ProjectWorldLocationToScreen(N.Position,S);Text(FString::FromInt(N.Damage),S.X/Scale,S.Y/Scale,10,FLinearColor(1,.88f,.56f,FMath::Min(1.f,N.Life*3)));}
+    for(const FSiegeNumber& Number:Game->Numbers) {
+        FVector2D Screen;
+        const bool bHitProjected=PlayerOwner->ProjectWorldLocationToScreen(Number.Position,Screen);
+        const float Rise=Number.Age*32.f;
+        if(bHitProjected&&Number.Age<FSiegeNumber::DamageDuration) {
+            const float Opacity=FMath::Min(1.f,(FSiegeNumber::DamageDuration-Number.Age)*3.f);
+            Text(FString::FromInt(Number.Damage),Screen.X/Scale,Screen.Y/Scale-Rise,10,FLinearColor(1,.88f,.56f,Opacity),true);
+        }
+        if(Number.Reward<=0)continue;
+
+        const FBox& Bounds=Number.InfantryRewardBounds;
+        if(Bounds.IsValid&&Bounds.Min!=Bounds.Max) {
+            if(!PlayerOwner->ProjectWorldLocationToScreen(Bounds.GetCenter(),Screen))continue;
+            // Anchor the sum over the group and clear its highest damage label in screen space.
+            FVector Corners[8];
+            Bounds.GetVertices(Corners);
+            for(const FVector& Corner:Corners) {
+                FVector2D Projected;
+                if(PlayerOwner->ProjectWorldLocationToScreen(Corner,Projected))Screen.Y=FMath::Min(Screen.Y,Projected.Y);
+            }
+        } else if(!bHitProjected)continue;
+        const float Opacity=FMath::Min(1.f,(FSiegeNumber::RewardDuration-Number.Age)*3.f);
+        Text(FString::Printf(TEXT("+$%d"),Number.Reward),Screen.X/Scale,Screen.Y/Scale-Rise-38.f,17,FLinearColor(.39f,1.f,.48f,Opacity),true);
+    }
 
     ResourceBar();
     const bool bRain=Game->IsRainyWeather();
     if(Button(TEXT("ДЕНЬ"),WeatherX,WeatherY,WeatherW,WeatherH,!bRain))Game->SetRainyWeather(false);
     if(Button(TEXT("ДОЖДЬ"),WeatherX+WeatherW+WeatherGap,WeatherY,WeatherW,WeatherH,bRain))Game->SetRainyWeather(true);
 
-    // Techfront's construction tab: 82dp portrait tiles, 5dp gaps, hover cards.
-    // Only construction content is exposed. The new frame uses weathered iron.
     auto Frame=[&](float X,float Y,float W,float HH) {
         FVector2D P[8]={{X+12,Y},{X+W-12,Y},{X+W,Y+12},{X+W,Y+HH-12},{X+W-12,Y+HH},{X+12,Y+HH},{X,Y+HH-12},{X,Y+12}};
         TArray<FCanvasUVTri> Tri;for(int32 J=0;J<8;++J){FCanvasUVTri T;T.V0_Pos=FVector2D(X+W*.5f,Y+HH*.5f)*Scale;T.V1_Pos=P[J]*Scale;T.V2_Pos=P[(J+1)%8]*Scale;T.V0_Color=T.V1_Color=T.V2_Color=FLinearColor(.020f,.027f,.029f,.98f);Tri.Add(T);}
@@ -240,21 +269,32 @@ void ASiegeHUD::DrawHUD() {
         for(int32 J=0;J<8;++J){auto A=P[J]*Scale,B=P[(J+1)%8]*Scale;DrawLine(A.X,A.Y,B.X,B.Y,FLinearColor(.10f,.12f,.12f),6*Scale);DrawLine(A.X,A.Y,B.X,B.Y,J<4?FLinearColor(.42f,.40f,.30f):FLinearColor(.22f,.26f,.25f),2*Scale);}
         Rect(X+16,Y+6,W-32,1,FLinearColor(.60f,.54f,.34f));Rect(X+16,Y+HH-7,W-32,1,FLinearColor(.12f,.16f,.16f));
     };
-    Frame(PanelX,Bottom,PanelW,148);
-    Rect(PanelX+17,Bottom+17,3,15,Gold);Text(TEXT("СТРОИТЕЛЬСТВО"),PanelX+28,Bottom+17,13,Ivory);
-    Text(TEXT("ОБОРОНА"),PanelX+470,Bottom+19,10,Muted);
-    Rect(PanelX+17,Bottom+40,PanelW-34,1,EdgeColor);
+    if(!Game->Stress) {
+        Frame(WavesX,WavesY,WavesW,WavesH);
+        Text(FString::Printf(TEXT("ОСТАЛОСЬ ВОЛН  %d"),Game->WavesLeft()),800,WavesY+14,17,Ivory,true);
+    }
+    Frame(BuildX,BuildY,BuildW,BuildH);
+    Rect(BuildX+17*BuildScale,BuildY+17*BuildScale,3*BuildScale,15*BuildScale,Gold);
+    Text(TEXT("СТРОИТЕЛЬСТВО"),BuildX+28*BuildScale,BuildY+17*BuildScale,13*BuildScale,Ivory);
+    Text(TEXT("ОБОРОНА"),BuildX+470*BuildScale,BuildY+19*BuildScale,10*BuildScale,Muted);
+    Rect(BuildX+17*BuildScale,BuildY+40*BuildScale,BuildW-34*BuildScale,BuildScale,EdgeColor);
     int32 HoverBuild=-1;
+    const float Tile=60*BuildScale,Footer=19*BuildScale,ArtSize=Tile-2*BuildScale;
+    const float CardY=BuildY+49*BuildScale;
     for(int32 I=0;I<ASiegeGameMode::TowerTypes;++I) {
-        constexpr float Tile=64,Step=68;
-        float X=PanelX+18+I*Step,Y=Bottom+50;
-        bool Hover=Mouse.X>=X&&Mouse.X<X+Tile&&Mouse.Y>=Y&&Mouse.Y<Y+Tile;
+        const float X=BuildX+(13+I*61)*BuildScale;
+        const bool Hover=Mouse.X>=X&&Mouse.X<X+Tile&&Mouse.Y>=CardY&&Mouse.Y<CardY+Tile+Footer;
         if(Hover)HoverBuild=I;
-        FLinearColor Border=Hover?Ivory:Game->BuildKind==I?Cyan:FLinearColor(.46f,.46f,.46f);
-        Rect(X,Y,Tile,Tile,Border);Rect(X+1,Y+1,Tile-2,Tile-2,FLinearColor(.035f,.043f,.045f));
-        if(Game->UIAssets.IsValidIndex(I)&&Game->UIAssets[I])DrawTexture(Game->UIAssets[I],(X+1)*Scale,(Y+1)*Scale,(Tile-2)*Scale,(Tile-2)*Scale,0,0,1,1,FLinearColor::White,BLEND_Translucent);
-        if(Game->BuildKind==I)Rect(X+1,Y+1,Tile-2,Tile-2,FLinearColor(.235f,.60f,.85f,.17f));
-        Rect(X+2,Y+Tile-18,Tile-4,16,FLinearColor(.025f,.028f,.026f,.88f));Text(FString::FromInt(ASiegeGameMode::TowerCost(I)),X+7,Y+Tile-16,10,Gold);Text(FString::FromInt(I+1),X+Tile-18,Y+4,10,Muted);
+        const bool Selected=Game->BuildKind==I;
+        const FLinearColor Border=Selected?Cyan:Hover?Ivory:FLinearColor(.34f,.38f,.36f);
+        Rect(X,CardY,Tile,Tile+Footer,Border);
+        DrawTexture(Game->BuildPortraits[I],(X+BuildScale)*Scale,(CardY+BuildScale)*Scale,
+            ArtSize*Scale,ArtSize*Scale,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+        Rect(X+BuildScale,CardY+Tile,ArtSize,Footer-BuildScale,
+            Selected?FLinearColor(.035f,.10f,.10f):FLinearColor(.023f,.029f,.028f));
+        const float LabelY=CardY+Tile+3*BuildScale;
+        Text(FString::Printf(TEXT("$%d"),ASiegeGameMode::TowerCost(I)),X+5*BuildScale,LabelY,11*BuildScale,Gold);
+        Text(FString::FromInt(I+1),X+46*BuildScale,LabelY,11*BuildScale,Selected?Cyan:Muted,true);
         if(Hover&&WasClick)Game->BeginPlacement(I);
     }
     if(Game->Pads.IsValidIndex(Game->Selected)&&Game->Pads[Game->Selected].Kind>=0) {
@@ -263,33 +303,46 @@ void ASiegeHUD::DrawHUD() {
         Text(Spec.Name,X+18,Y+15,14,Ivory);
         Text(FString::Printf(TEXT("УЛУЧШЕНИЯ  %d / 3"),P.Level-1),X+380,Y+17,11,Spec.Color);
         Rect(X+18,Y+40,572,1,EdgeColor);
-        Text(FString::Printf(TEXT("Урон %.0f%s   ·   %.2f с / выстрел"),ASiegeGameMode::TowerDamage(P),ASiegeGameMode::IsVeteran(P)?TEXT(" (+30%)"):TEXT(""),ASiegeGameMode::TowerReload(P.Kind,P.Level)),X+18,Y+54,12,Ivory);
-        Text(FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),P.Kind==3?TEXT("Только воздух"):Spec.Splash>0?TEXT("По площади"):TEXT("Одна цель")),X+18,Y+78,11,Muted);
+        const float Damage=ASiegeGameMode::TowerDamage(P),Reload=ASiegeGameMode::TowerReload(P.Kind,P.Level);
+        const TCHAR* Bonus=ASiegeGameMode::IsVeteran(P)?TEXT(" (+30%)"):TEXT("");
+        const bool bFlamethrower=P.Kind==ASiegeGameMode::FlamethrowerTower;
+        const FString DamageText=bFlamethrower?
+            FString::Printf(TEXT("Урон %.0f%s каждые %.2f с"),Damage,Bonus,Reload):ASiegeGameMode::IsSustainedLaserTower(P.Kind)?
+            FString::Printf(TEXT("Урон %.0f%s за 4 с   ·   Перезарядка %.2f с"),Damage,Bonus,Reload):
+            FString::Printf(TEXT("Урон %.0f%s   ·   %.2f с / выстрел"),Damage,Bonus,Reload);
+        Text(DamageText,X+18,Y+54,12,Ivory);
+        Text(FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),P.Kind==3?TEXT("Только воздух"):bFlamethrower?TEXT("Конус огня"):Spec.Splash>0?TEXT("По площади"):TEXT("Одна цель")),X+18,Y+78,11,Muted);
         if(P.Level<ASiegeGameMode::MaxTowerLevel) {
             const int32 Price=100*P.Level;
-            if(Button(FString::Printf(TEXT("УЛУЧШИТЬ  [U]   %d"),Price),X+330,Y+103,260,32,Game->CanAfford(Price)))Game->Upgrade(Game->Selected);
+            if(Button(FString::Printf(TEXT("УЛУЧШИТЬ  [U]   $%d"),Price),X+330,Y+103,260,32,Game->CanAfford(Price)))Game->Upgrade(Game->Selected);
         } else Text(TEXT("МАКСИМАЛЬНОЕ УЛУЧШЕНИЕ"),X+330,Y+112,10,Gold);
         Text(ASiegeGameMode::IsVeteran(P)?TEXT("ВЕТЕРАН  ·  УРОН +30%"):FString::Printf(TEXT("Ветеранство: %d / %d убийств"),P.Experience,ASiegeGameMode::VeteranKills),X+18,Y+113,10,ASiegeGameMode::IsVeteran(P)?Gold:Muted);
     }
-    bool CanWave=Game->Alive==0&&Game->WaveRemaining==0&&!Game->Finished&&!Game->Stress;
-    if(Button(Game->BonusTankWave?TEXT("ТАНКИ HUNTER В ПУТИ"):TEXT("ДОП. ВОЛНА: ТАНКИ HUNTER [T]"),1252,H-216,322,32,CanWave))Game->StartBonusTankWave();
-    Text(FString::Printf(TEXT("ВОЛНА  %02d / 10"),Game->Wave),1264,H-168,12,Ivory);
     if(Button(Game->Paused?TEXT("ПРОДОЛЖИТЬ"):TEXT("ПАУЗА  [P]"),1252,H-145,156,34,Game->Paused))Game->SetPaused(!Game->Paused);
     if(Button(FString::Printf(TEXT("×%.0f  [F]"),Game->Speed),1418,H-145,156,34))Game->SetSpeed();
-    if(Button(CanWave?TEXT("НАЧАТЬ ВОЛНУ  [ПРОБЕЛ]"):Game->Stress?TEXT("ОРДА  8000"):TEXT("ВОЛНА В ПУТИ"),1252,H-93,322,44,CanWave))Game->StartWave();
+    if(!Game->Finished&&!Game->Stress&&Game->Wave==0)
+        Text(FString::Printf(TEXT("ДО ПЕРВОЙ ВОЛНЫ  %d С"),FMath::CeilToInt(Game->TimeUntilFirstWave())),1264,H-82,13,Ivory);
     Text(FString::Printf(TEXT("ВРАГИ  %d    ПОБЕЖДЕНО  %d"),Game->Alive,Game->Kills),1264,H-37,11,Muted);
     Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),620,H-25,9,Muted);
-    if(Game->BuildKind>=0)Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ — ОТМЕНА    1—8 — БАШНЯ    ESC — МЕНЮ"),620,H-47,10,Ivory);
+    if(Game->BuildKind>=0)Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ — ОТМЕНА    1—9 — БАШНЯ    ESC — МЕНЮ"),620,H-47,10,Ivory);
     if(Game->PreviewTooltip>=0)HoverBuild=Game->PreviewTooltip;
     if(HoverBuild>=0&&HoverBuild<ASiegeGameMode::TowerTypes) {
         int32 I=HoverBuild;const auto& Spec=ASiegeGameMode::TowerSpec(I);
-        float X=PanelX+12,Y=Bottom-210;Frame(X,Y,470,198);
+        float X=BuildX+12,Y=BuildY-210;Frame(X,Y,470,198);
         Text(Spec.Name,X+20,Y+17,15,Ivory);Rect(X+18,Y+44,434,1,EdgeColor);
         Text(I==3?TEXT("Только воздушные цели"):TEXT("Наземные цели"),X+20,Y+57,11,Spec.Color);
         Text(Spec.Description,X+20,Y+80,10,Ivory);
-        Text(FString::Printf(TEXT("Урон: %.0f    ·    Выстрел: %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
-        Text(Spec.Splash>0?FString::Printf(TEXT("Радиус поражения: %.0f"),Spec.Splash):TEXT("Без урона соседним целям"),X+20,Y+132,11,Muted);
-        Text(FString::Printf(TEXT("Дальность: %.0f    ·    Цена: %d"),Spec.Range,Spec.Cost),X+20,Y+158,12,Gold);
+        if(I==ASiegeGameMode::FlamethrowerTower) {
+            Text(FString::Printf(TEXT("Урон %.0f каждые %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
+            Text(TEXT("Поражает несколько целей одной струёй"),X+20,Y+132,11,Muted);
+        } else if(ASiegeGameMode::IsSustainedLaserTower(I)) {
+            Text(FString::Printf(TEXT("Урон %.0f за 4 с   ·   Перезарядка %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
+            Text(TEXT("После гибели пехотинца луч переходит на следующего"),X+20,Y+132,11,Muted);
+        } else {
+            Text(FString::Printf(TEXT("Урон: %.0f    ·    Выстрел: %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
+            Text(Spec.Splash>0?FString::Printf(TEXT("Радиус поражения: %.0f"),Spec.Splash):TEXT("Без урона соседним целям"),X+20,Y+132,11,Muted);
+        }
+        Text(FString::Printf(TEXT("Дальность: %.0f    ·    Цена: $%d"),Spec.Range,Spec.Cost),X+20,Y+158,12,Gold);
         Text(TEXT("Базовая башня + 3 улучшения через выбор и [U]"),X+20,Y+180,9,Muted);
     }
     if(Game->NoticeTime>0) {

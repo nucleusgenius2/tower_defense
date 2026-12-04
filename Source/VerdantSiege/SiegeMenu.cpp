@@ -15,9 +15,10 @@ namespace {
 constexpr int32 LegacyTankKind=3;
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
-    if(!Save||Save->Version<1||Save->Version>5||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
+    if(!Save||Save->Version<1||Save->Version>7||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
         Save->Effects.Num()>32000||Save->Corpses.Num()>600||Save->Gold<0||Save->Lives<0||
-        Save->Wave<0||Save->Wave>10||Save->WaveRemaining<0||Save->WaveRemaining>10000||
+        Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
+        Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?10000:ASiegeGameMode::TutorialWaveSize(Save->Wave))||
         Save->LastCopterColumn<INDEX_NONE||Save->LastCopterColumn>=ASiegeGameMode::CopterColumns||
         !FMath::IsFinite(Save->LastCopterRowX)||
         Save->Kills<0||Save->TotalSpawned<0||Save->Leaks<0||
@@ -29,7 +30,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
     for(const auto& P:Save->Pads)if(P.Kind< -1||P.Kind>=ASiegeGameMode::TowerTypes||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
-        !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim))return false;
+        !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim)||P.NextMuzzle<0||P.NextMuzzle>3)return false;
     if(Save->Version>=4&&(!FMath::IsFinite(Save->RainAmount)||Save->RainAmount<0.0||Save->RainAmount>1.0||
         !FMath::IsFinite(Save->SurfaceWetness)||Save->SurfaceWetness<0.0||Save->SurfaceWetness>1.0))return false;
     if(Save->Version>=3) {
@@ -47,9 +48,14 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         FMath::Abs(O.Position.X)>30000||FMath::Abs(O.Position.Y)>30000||
         !FMath::IsFinite(O.Health)||!FMath::IsFinite(O.Phase)||!FMath::IsFinite(O.Slow)||
         (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>LegacyTankKind||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
-    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>14||
+    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::Flamethrower||
         !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
         !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
+    if(Save->Version>=6)for(const auto& E:Save->Effects) {
+        const bool SustainedLaser=(E.Kind==2||E.Kind==3)&&E.Damage>0;
+        if(E.RetargetInfantry&&!SustainedLaser)return false;
+        if(SustainedLaser&&(E.SourceTowerId==0||E.MaxLife!=ASiegeGameMode::LaserDuration||E.Life>E.MaxLife))return false;
+    }
     for(const auto& T:Save->Corpses)if(T.ContainsNaN())return false;
     if(Save->TankWrecks.Num()>Save->Kills)return false;
     float PreviousExpiry=0.f;
@@ -123,10 +129,12 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->WeatherCycleElapsed=WeatherCycleElapsed;
     Save->RainAmount=RainAmount;Save->SurfaceWetness=SurfaceWetness;
     Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->BonusTankWave=BonusTankWave;
+    Save->LegacyWaveSpawns=LegacyWaveSpawns;
     Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
     for(const auto& P:Pads) {
         FSiegeSavedPad S;S.Kind=P.Kind;S.Level=P.Level;S.Cooldown=P.Cooldown;
-        S.Aim=P.Head?P.Head->GetComponentRotation().Yaw:P.Aim;S.TowerId=P.TowerId;S.Experience=P.Experience;Save->Pads.Add(S);
+        S.Aim=P.Head?P.Head->GetComponentRotation().Yaw:P.Aim;S.TowerId=P.TowerId;S.Experience=P.Experience;
+        S.NextMuzzle=P.NextMuzzle;Save->Pads.Add(S);
     }
     for(const auto& O:Orcs) {
         FSiegeSavedOrc S;S.Position=FVector2D(O.Position);S.Velocity=FVector2D(O.Velocity);
@@ -134,7 +142,8 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     }
     for(const auto& E:Effects) {
         FSiegeSavedEffect S;S.A=E.A;S.B=E.B;S.Life=E.Life;S.MaxLife=E.MaxLife;
-        S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;Save->Effects.Add(S);
+        S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;
+        S.RetargetInfantry=E.RetargetInfantry;Save->Effects.Add(S);
     }
     for(int32 I=0;I<Corpses->GetInstanceCount();++I){FTransform T;Corpses->GetInstanceTransform(I,T);Save->Corpses.Add(T);}
     Save->TankWrecks=TankWrecks;
@@ -164,24 +173,28 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
     WeatherCycleElapsed=Save->WeatherCycleElapsed;
     Stress=Save->Stress;
+    LegacyWaveSpawns=Save->Version<7?Wave>0&&!Stress:Save->LegacyWaveSpawns;
     Lives=UsesTestRules()?MaxLives:Save->Lives;
     // A previous defeat can be resumed when base healing is enabled.
     Paused=Save->Paused;Finished=Save->Finished&&(!UsesTestRules()||Save->Lives>0);BonusTankWave=Save->BonusTankWave;
+    // A victory from the ten-wave version can continue from the same intermission.
+    if(Save->Version<7&&Wave==10&&Save->Lives>0)Finished=false;
     NextTowerId=Save->Version>=3?Save->NextTowerId:1;
     for(int32 I=0;I<Pads.Num();++I) {
         auto& P=Pads[I];const auto& S=Save->Pads[I];
         P.Kind=S.Kind;P.Level=S.Level;P.Cooldown=S.Cooldown;P.Aim=S.Aim;
         P.TowerId=Save->Version>=3?S.TowerId:P.Kind>=0?NextTowerId++:0;
-        P.Experience=Save->Version>=3?S.Experience:0;CreateTower(I);
-        if(P.Head)P.Head->SetWorldRotation(FRotator(0,S.Aim,0));
+        P.Experience=Save->Version>=3?S.Experience:0;
+        P.NextMuzzle=P.Kind>=0?S.NextMuzzle%TowerModels[P.Kind].Muzzles.Num():0;
+        CreateTower(I);
     }
     for(const auto& S:Save->Orcs) {
         const bool bLegacyTank=S.Kind==LegacyTankKind;
         BonusTankWave|=bLegacyTank&&S.Alive;
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
         O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
-        // Infantry saved on the extended road need a cell on the restored navigation grid.
-        if(O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
+        // Mixed groups deliberately enter from beyond the navigation grid.
+        if(!IsMixedFormation()&&O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
             const float LaneOffset=FMath::Clamp(O.Position.Y-RoadCenter(O.Position.X),-105.f,105.f);
             O.Position.X=MapEntranceX+65.f;
             O.Position.Y=RoadCenter(O.Position.X)+LaneOffset;
@@ -190,7 +203,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);
         Crowd->SetCustomDataValue(Instance,0,O.Phase,false);Alive+=O.Alive?1:0;
     }
-    if(LastCopterColumn==INDEX_NONE&&!Stress) {
+    if(LastCopterColumn==INDEX_NONE&&LegacyWaveSpawns) {
         // Old saves had no formation. Start the grid at their leading aircraft.
         TArray<FSiegeOrc*> Airborne;
         for(auto& O:Orcs)if(O.Alive&&O.Kind==2)Airborne.Add(&O);
@@ -203,8 +216,10 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         }
     }
     if(Save->Version>=2)for(const auto& S:Save->Effects) {
-        Effects.Add({S.A,S.B,S.Life,S.MaxLife,S.Kind,S.Damage,S.TargetId,S.Radius});
+        const bool LegacyLaser=Save->Version<6&&(S.Kind==2||S.Kind==3);
+        Effects.Add({S.A,S.B,S.Life,S.MaxLife,S.Kind,LegacyLaser?0.f:S.Damage,S.TargetId,S.Radius});
         if(Save->Version>=3){Effects.Last().SourceTowerId=S.SourceTowerId;Effects.Last().VeteranBeam=S.VeteranBeam;}
+        if(Save->Version>=6)Effects.Last().RetargetInfantry=S.RetargetInfantry;
     }
     Corpses->AddInstances(Save->Corpses,false,false,false);
     TankWrecks=MoveTemp(Save->TankWrecks);

@@ -41,7 +41,7 @@ struct FTechFrontWeapons {
             if(Kind<2.5)C=Texture2DSample(Giant,GiantSampler,U).rgb*float3(.75,.25,1);
             else if(Kind<3.5)C=Texture2DSample(Fortress,FortressSampler,U).rgb*float3(.3,.7,1);
             else C=Texture2DSample(Commander,CommanderSampler,float2(frac(UV.x*3-Time*1.5),UV.y)).rgb*float3(1,.2,.2);
-            return float4(C*14*Envelope*Fade,1);
+            return float4(C*12.46*Envelope*Fade,1);
         }
         if(Kind<5.5)return float4(MissileFlame(UV,Age),1);
         if(Kind<6.5) {

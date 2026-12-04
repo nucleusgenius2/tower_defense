@@ -9,8 +9,10 @@
 
 class UProceduralMeshComponent;
 class UInstancedStaticMeshComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UCameraComponent;
 class UTexture2D;
 class UFont;
@@ -47,7 +49,8 @@ struct FSiegeOrc {
     int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship.
     int32 TankLane=-1;
     TOptional<float> LastTrailX;
-    TOptional<FTransform> LastTankRenderTransform;
+    double TravelDistance=0, LastRenderedTravelDistance=0;
+    TOptional<FTransform> LastVehicleRenderTransform;
     float NextBurnSmokeTime=0;
 };
 struct FSiegePad {
@@ -55,10 +58,19 @@ struct FSiegePad {
     int32 Kind=-1, Level=1;
     float Cooldown=0, Aim=0;
     int32 NextShotSound=0;
+    int32 NextMuzzle=0;
     UStaticMeshComponent* Head=nullptr;
+    UStaticMeshComponent* Barrel=nullptr;
     TArray<UStaticMeshComponent*> Parts;
     int32 TowerId=0,Experience=0;
     double RankAnimationStart=-1.0;
+};
+
+struct FSiegeTowerModel {
+    UStaticMesh* Base=nullptr;
+    UStaticMesh* Head=nullptr;
+    UStaticMesh* Barrel=nullptr;
+    TArray<FVector3f, TInlineAllocator<4>> Muzzles;
 };
 
 USTRUCT()
@@ -69,6 +81,8 @@ struct FSiegeTowerShotSounds {
 };
 
 struct FSiegeEffect {
+    static constexpr int32 Flamethrower=15;
+
     FVector A,B;
     float Life=0, MaxLife=0;
     int32 Kind=0;
@@ -78,8 +92,17 @@ struct FSiegeEffect {
     int32 VisualId=0;
     int32 SourceTowerId=0;
     bool VeteranBeam=false;
+    bool RetargetInfantry=false;
+
+    bool IsSustainedLaser() const { return (Kind==2||Kind==3)&&Damage>0; }
 };
-struct FSiegeNumber { FVector Position; float Life; int32 Damage; };
+struct FSiegeNumber {
+    static constexpr float DamageDuration=.65f,RewardDuration=1.2f;
+    FVector Position;
+    int32 Damage,Reward;
+    float Age=0.f;
+    FBox InfantryRewardBounds{ForceInit};
+};
 
 struct FSiegeMissileWakePoint {
     static constexpr int32 RingSides=12;
@@ -147,18 +170,26 @@ public:
     static float Edge(float X,int32 Side);
     static float RoadCenter(float X);
     static bool Walkable(float X,float Y,float Margin=0);
-    static constexpr int32 TowerTypes=8,MaxTowerLevel=4;
+    static constexpr int32 FlamethrowerTower=8,TowerTypes=FlamethrowerTower+1,MaxTowerLevel=4;
     static const FSiegeTowerSpec& TowerSpec(int32 Kind);
-    static float TowerRange(int32 Kind,int32 Level=1){return TowerSpec(Kind).Range+(Level-1)*100;}
+    static float TowerRange(int32 Kind,int32 Level=1){return TowerSpec(Kind).Range+(Level-1)*(Kind==FlamethrowerTower?75:100);}
     static float TowerDamage(int32 Kind,int32 Level){return TowerSpec(Kind).Damage*(1+(Level-1)*.65f);}
     static constexpr int32 VeteranKills=20,KillsPerBar=5;
     static bool IsVeteran(const FSiegePad& Pad){return Pad.Experience>=VeteranKills;}
     static int32 VeteranBars(const FSiegePad& Pad){return IsVeteran(Pad)?0:FMath::Clamp(Pad.Experience/KillsPerBar,0,3);}
     static float TowerDamage(const FSiegePad& Pad){return TowerDamage(Pad.Kind,Pad.Level)*(IsVeteran(Pad)?1.3f:1.f);}
     static float TowerReload(int32 Kind,int32 Level){return TowerSpec(Kind).Reload/(1+(Level-1)*.18f);}
+    static bool IsSustainedLaserTower(int32 Kind){return Kind==2||Kind==4;}
+    static constexpr int32 LaserPulseCount=8;
+    static constexpr float LaserPulseInterval=.5f,LaserDuration=LaserPulseInterval*LaserPulseCount;
     FVector WorldAt(float X,float Y,float Offset=0) const;
+    static constexpr int32 TutorialWaveCount=30;
+    static int32 TutorialWaveSize(int32 WaveNumber);
+    int32 WavesLeft() const;
+    float TimeUntilFirstWave() const;
+    bool CanStartWave() const;
     void StartWave();
-    void SpawnHorde(int32 Count,bool AcrossMap=false);
+    void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f);
     void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
     static bool IsTank(int32 Kind){return Kind==1;}
@@ -207,7 +238,7 @@ public:
     double MissileWakeTime=0;
     int32 NextMissileWakeId=0;
     TArray<FSiegeNumber> Numbers;
-    static constexpr int32 MaxLives=100,KillReward=2;
+    static constexpr int32 MaxLives=100;
     int32 Gold=600,Lives=MaxLives,Wave=0,Kills=0,Alive=0,Selected=-1,BuildKind=-1;
     int32 PlacementPad=-1;
     FVector PlacementPosition=FVector::ZeroVector;
@@ -243,11 +274,14 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CombatSmoke;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageFire;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageSmoke;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FlamethrowerFire;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FlamethrowerSmoke;
     TRingBuffer<FSiegeTankBurnSmoke> TankBurnSmoke;
     static constexpr int32 TankBurnPointCount=3;
     bool bTankRenderTransformsMoved=false;
     UPROPERTY() TObjectPtr<UMaterialInterface> HunterDetailMaterial;
     static constexpr float TankWreckBurnSeconds=15.f;
+    static constexpr float TankWreckFadeSeconds=2.f;
     FVector HunterBurnPoints[TankBurnPointCount];
     TArray<FSiegeTankWreck> TankWrecks;
     void AddTankWreck(const FSiegeOrc& Tank);
@@ -272,9 +306,15 @@ public:
     void DrawVehicleTrails();
     void ClearVehicleTrails();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HunterRoadWheels;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HunterSprockets;
+    FVector HunterAxles[8];
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankLensGlows;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HunterWrecks;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Copters;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CopterUpperRotors;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CopterLowerRotors;
+    FVector CopterRotorHubs[2];
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Missiles;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CombatLights;
     UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> CombatVolumes;
@@ -289,9 +329,11 @@ public:
     UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> HeadlightLights;
     TArray<FVector> HeadlampOffsets;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> CombatModelMaterials;
-    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WeaponTints;
-    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> VeteranElectricTint;
-    UPROPERTY() TArray<TObjectPtr<UTexture2D>> UIAssets;
+    FSiegeTowerModel TowerModels[TowerTypes];
+    float TeslaModelScale=1.f;
+    UMaterialInstanceDynamic* TowerMaterials[TowerTypes][MaxTowerLevel]={};
+    UMaterialInstanceDynamic* VeteranTowerMaterials[MaxTowerLevel]={};
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> BuildPortraits;
     UPROPERTY() TObjectPtr<UTexture2D> ResourceFrame;
     UPROPERTY() TObjectPtr<UTexture2D> EscMenuFrame;
     UPROPERTY() TArray<TObjectPtr<UObject>> Resources;
@@ -322,6 +364,20 @@ public:
     int32 CorpseCursor=0;
 private:
     static constexpr float TerrainRadius=20000.f;
+    static constexpr int32 InfantryColumns=8;
+    static constexpr float InfantrySpacing=48.f;
+    static constexpr float InfantryMarchSpeed=106.f;
+    static constexpr float InfantryRankInterval=InfantrySpacing/InfantryMarchSpeed;
+    static constexpr int32 FirstMixedWave=9,FirstAirWave=28;
+    static float InfantryFileOffset(int32 Column);
+    void AddCombatNumber(const FSiegeOrc& Enemy,int32 Damage,int32 Reward);
+    void RegisterSpawnedEnemies(int32 First);
+    bool IsMixedFormation() const;
+    float WaveRankInterval() const;
+    void SpawnWaveRank(int32 Count,float Advance);
+    void SpawnWaveUnits(float Dt);
+    void UpdateWaveProgress(float Dt);
+    bool LegacyWaveSpawns=false;
     int32 LastCopterColumn=INDEX_NONE;
     float LastCopterRowX=0.f;
     void PutCopterInFormation(FSiegeOrc& Copter,float FirstRowX);
@@ -335,8 +391,8 @@ private:
 #endif
     void SpawnTankExplosion(const FSiegeOrc& Tank);
     void SpawnCopterExplosion(FVector Position);
-    void SpawnArtilleryExplosion(FVector Position, float Radius);
-    void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position, float RefractionRadius = 0.f);
+    void SpawnArtilleryExplosion(FVector Position);
+    void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
     void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
@@ -357,6 +413,7 @@ private:
     UPROPERTY() TObjectPtr<USoundConcurrency> ExplosionSoundConcurrency;
     UPROPERTY() TMap<int32, FSiegeTowerShotSounds> TowerShotSounds;
     UPROPERTY() TObjectPtr<USoundConcurrency> TowerShotConcurrency;
+    UPROPERTY() TObjectPtr<USoundConcurrency> MachineGunShotConcurrency;
     int32 NextTankDeathSound = 0;
     UPROPERTY() TMap<TObjectPtr<UNiagaraComponent>, FTimerHandle> ActiveCombatExplosions;
     FRandomStream TankExplosionRandom;
@@ -380,9 +437,18 @@ private:
     double SurfaceWetness = 0.0;
     void CreateTower(int32 Index);
     void CreateTower(FSiegePad& Pad);
+    static const TCHAR* TowerModelId(int32 Kind);
+    void LoadTowerModels();
+    void CreateTowerMaterials(UMaterialInterface* GrayParent, UMaterialInterface* BlueParent);
+    UMaterialInstanceDynamic* TowerMaterial(const FSiegePad& Pad) const;
+    FVector TowerMuzzle(const FSiegePad& Pad, int32 Index) const;
     void Simulate(float Dt);
     void UpdateCrowd();
+    int32 FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly=false) const;
     void UpdateTowers(float Dt);
+    void FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle);
+    void DrawFlamethrowers();
+    void UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,float Dt);
     void UpdateTankHeadlights();
     void UpdateWeaponFX(float Dt);
     void LoadNativeWeapons();
@@ -426,11 +492,9 @@ private:
     static float SandRockEdgeWeight(float X,float Y);
     static float SandMountainProgressAt(float X,float Y);
     void CreateVegetation();
-    void RenderBuildIcons();
     UStaticMeshComponent* Piece(FName Mesh,FVector Position,FVector Scale,UMaterialInstanceDynamic* Material,FRotator Rotation=FRotator::ZeroRotator);
     float VerifyClock=0;
     bool TestMode=false,VerifyMode=false,Verified=false;
-    bool IconsReady=false;
     bool StartupFenceQueued=false;
     int32 StartupStableFrames=0;
     FRenderCommandFence StartupRenderFence;

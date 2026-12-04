@@ -1,0 +1,113 @@
+{
+  "title": "Turret Pack",
+  "author": "Purbosky / Purbo Alam",
+  "url": "https://www.fab.com/listings/64f5a6d8-8c53-4c65-ba8a-d307bfc532c4",
+  "license": "Fab Standard License",
+  "sources": {
+    "turret_p1_4c.fbx": "98d2f2587f5a5be0523baf05ca9b911142b32906bdfdaa9b658f044a4b7f8ac2",
+    "Turret P1_4C P.blend": "cf639e3a79d93254ee15efd6c44ee783c84cca0cee8642fce8d070fb0a1ccdb4"
+  },
+  "textures": "Lossless original 2048 px PNG base colors. Masks store the original metallic and roughness in red and green, the gameplay accent selection in blue and the original UV coverage in alpha.",
+  "adaptations": "D01 has two auxiliary artillery outlets fitted to the sides of the original main muzzle.",
+  "models": {
+    "B01": {
+      "triangles": {
+        "Barrel": 4970,
+        "Head": 868,
+        "Base": 1264
+      },
+      "muzzles": 2,
+      "armor_reference_srgb": [
+        21,
+        18,
+        13
+      ]
+    },
+    "D01": {
+      "triangles": {
+        "Barrel": 3354,
+        "Head": 2324,
+        "Base": 3482
+      },
+      "muzzles": 3,
+      "armor_reference_srgb": [
+        18,
+        17,
+        13
+      ]
+    },
+    "A03": {
+      "triangles": {
+        "Barrel": 4172,
+        "Head": 1470,
+        "Base": 1962
+      },
+      "muzzles": 1,
+      "armor_reference_srgb": [
+        23,
+        20,
+        13
+      ]
+    },
+    "C03": {
+      "triangles": {
+        "Barrel": 3064,
+        "Head": 220,
+        "Base": 1364
+      },
+      "muzzles": 4,
+      "armor_reference_srgb": [
+        21,
+        19,
+        13
+      ]
+    },
+    "A05": {
+      "triangles": {
+        "Barrel": 2294,
+        "Head": 570,
+        "Base": 826
+      },
+      "muzzles": 1,
+      "armor_reference_srgb": [
+        19,
+        17,
+        12
+      ]
+    },
+    "D05": {
+      "triangles": {
+        "Barrel": 4846,
+        "Head": 348,
+        "Base": 9860
+      },
+      "muzzles": 1,
+      "armor_reference_srgb": [
+        19,
+        17,
+        13
+      ],
+      "relative_model_scale": 1.1400167584289036,
+      "scale_source": "Original D05 base extent divided by the median base extent of the other imported models."
+    },
+    "C02": {
+      "triangles": {
+        "Barrel": 2960,
+        "Head": 672,
+        "Base": 3942
+      },
+      "muzzles": 4,
+      "armor_reference_srgb": [
+        17,
+        16,
+        13
+      ]
+    }
+  },
+  "armor_display_linear_rgb": [
+    0.13843169808387756,
+    0.1384316086769104,
+    0.13843165338039398
+  ],
+  "armor_display_source": "The Blender material viewport display diffuse color defines the neutral armor tone. The median RGB of opaque base-color texels is the reference for the original surface detail."
+}

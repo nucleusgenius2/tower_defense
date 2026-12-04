@@ -1,35 +1,36 @@
 {
   "archive": "NiagaraExplosion01.rar",
   "archive_sha256": "7817170F8698B6586C6BB48BA776F4F9D6BBD3358AB443A172C9EDCE9ABF39DE",
-  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Hunter uses a single particle with the authored fireball curves and the Tech Front fire and smoke material response. The artillery ground impact uses the original N_ExplosionAir_004 refraction and a low fireball. The copter has its own short fireball.",
+  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Each Hunter variant uses its own Niagara system, material, and atlases. The alternate plays the 2048px fire and density masks from the 40 percent Tech Front variant. The artillery ground impact pairs a smaller alternate fireball with a refraction wave. The copter has its own short fireball.",
   "tech_front_reference": {
     "unit": "Units/EDF/land/Hunter.lua",
     "renderer": "LuaUI/Widgets/gfx_ng_edf_detailed_deaths.lua",
-    "original_niagara_emitter": "N_ExplosionGround_010/NE_Fireball01001",
+    "fireball_shader": "LuaUI/Shaders/ng_talon_explosion_gl4.frag.glsl",
     "variants": [
       {
         "variant": "Hunter",
         "atlas": "015",
         "system": "NS_HunterDeath",
+        "original_niagara_emitter": "N_ExplosionGround_010/NE_Fireball01001",
         "chance": 0.6
       },
       {
         "variant": "Hunter alternate",
         "atlas": "013",
         "system": "NS_HunterDeathAlternate",
+        "mask_manifest": "tools/mentaris_shared_burst_manifest.json",
+        "fire_mask": "Bitmaps/ng/techfront_mentaris_burst_fire_mask_8x8.png",
+        "density_mask": "Bitmaps/ng/techfront_mentaris_burst_density_mask_8x8.png",
         "chance": 0.4
       }
     ],
     "artillery_impact": {
       "system": "NS_ArtilleryGroundImpact",
-      "source": "N_ExplosionAir_004",
-      "fireball": "NE_Fireball01 with reduced size, upward velocity and lifetime",
-      "refraction_mask": "M_Flare_004 and M_Ref clip the background to the damage radius supplied by the impact component.",
-      "original_refraction": [
-        "NE_Ref_Dish",
-        "NE_Ref_Dish001",
-        "ChromaLine"
-      ]
+      "fireball_source": "NS_HunterDeathAlternate/NE_Fireball01001",
+      "fireball_material": "M_ArtilleryFireball",
+      "shockwave_emitter": "NE_Shockwave",
+      "shockwave_material": "M_ArtilleryShockwave",
+      "visual_radius_cm": 105
     },
     "copter_death": "NS_CopterFireball at the copter position, scaled to the model, with a 0.64 s lifetime",
     "preserved_full_effect": "N_ExplosionAir_004"
@@ -1453,19 +1454,36 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Hunter/NS_HunterDeathAlternate.uasset",
-      "sha256": "300DEFAEEAFE66E1AD3C2CE6B5FA5B1DBBC9AB19606190EE41E97AF49FC8E583",
+      "sha256": "553913CBFC5EB415AFC0267C0879B743391377688814C15B7983DBF955585034",
       "registry_dependencies": [
-        "/Game/NiagaraExplosion01/Hunter/MI_HunterDeathAlternate",
+        "/Game/NiagaraExplosion01/Hunter/M_HunterDeathAlternate",
         "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
       ]
     },
     {
-      "file": "Content/NiagaraExplosion01/Hunter/MI_HunterDeathAlternate.uasset",
-      "sha256": "20CF82C48077AFFAC64956C7251C135DBD0CAF56A9228253865BF5F0F5149B6E",
+      "file": "Content/NiagaraExplosion01/Hunter/M_HunterDeathAlternate.uasset",
+      "sha256": "CE4500704E8BFAA29F7BD748C654FCDFB2FDDCE95AB59A9C8B281C36DD5380EF",
       "registry_dependencies": [
-        "/Game/NiagaraExplosion01/Hunter/M_CombatFireball",
-        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013",
-        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_013_E"
+        "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateDensity",
+        "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateHeat"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/T_HunterAlternateDensity.uasset",
+      "sha256": "D562A4359FF9F3E59EFCA66DE05B2559E19E6B95688ABFBB8C0CBE75D6920975",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Hunter/T_HunterAlternateHeat.uasset",
+      "sha256": "4AF3A4CB73372AC2595328FDC26D6F1854B5C06D3D20F91505444FDA0E13EBD7",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
       ]
     },
     {
@@ -1502,14 +1520,25 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryGroundImpact.uasset",
-      "sha256": "EFE677F4C776ED3FA80A9C6A99EC74BC7D8FA208363A34B1F9F0B53C15CF2D0F",
+      "sha256": "F82EEB8CCFCAA2AAE37459066523CB552043295A14F4D22A96259A84FC6342DA",
       "registry_dependencies": [
-        "/Game/NiagaraExplosion01/Materials/M_Aura_Inst_010",
-        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_017",
-        "/Game/NiagaraExplosion01/Materials/M_Ring_Inst_001",
-        "/Game/NiagaraExplosion01/Mesh/SM_Cones03",
-        "/Game/NiagaraExplosion01/Mesh/SM_Spheres01"
+        "/Game/NiagaraExplosion01/Niagaras/Air/M_ArtilleryFireball",
+        "/Game/NiagaraExplosion01/Niagaras/Air/M_ArtilleryShockwave",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
       ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/M_ArtilleryFireball.uasset",
+      "sha256": "76AA93ECE854F55E352797E88EDEBD9037D8AD79B53DA5814C8398DB23E1B81C",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateDensity",
+        "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateHeat"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/M_ArtilleryShockwave.uasset",
+      "sha256": "641D59CB5C05B5880D1D1429B5840982D545155BE26E2AB66AA57F77FDB8B57E",
+      "registry_dependencies": []
     }
   ]
 }

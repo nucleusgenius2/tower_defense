@@ -5,14 +5,81 @@ S3O geometry, UVs and texture channel semantics are retained. Output <= 2048px.
 """
 from pathlib import Path
 import argparse
+from collections import defaultdict
 import hashlib
 import json
+import math
 import struct
 import zlib
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'Content/Art/TechFront'
+
+def connected_triangles(vertices, triangles):
+    parents = list(range(len(vertices)))
+
+    def find(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    points = {}
+    for i, vertex in enumerate(vertices):
+        # The S3O splits vertices at normal and texture seams.
+        point = tuple(round(value, 3) for value in vertex[:3])
+        parents[i] = points.setdefault(point, i)
+    for a, b, c in triangles:
+        parents[find(b)] = find(a)
+        parents[find(c)] = find(a)
+    groups = defaultdict(list)
+    for triangle in triangles:
+        groups[find(triangle[0])].append(triangle)
+    return list(groups.values())
+
+
+def hunter_axles(vertices, triangles):
+    wheels = [[], []]
+    for group in connected_triangles(vertices, triangles):
+        points = [vertices[i] for i in {i for triangle in group for i in triangle}]
+        low = [min(v[i] for v in points) for i in range(3)]
+        high = [max(v[i] for v in points) for i in range(3)]
+        if len(group) == 128 and high[2] < 10 and (low[1] > 9 or high[1] < -9):
+            wheels[low[1] > 0].append(((low[0] + high[0]) / 2, (low[2] + high[2]) / 2,
+                                       (high[0] - low[0]) / 2, group))
+    for side in wheels:
+        side.sort(key=lambda wheel: wheel[0])
+    assert len(wheels[0]) == len(wheels[1]) == 8
+    axles = []
+    for left, right in zip(*wheels):
+        assert all(abs(a - b) < .001 for a, b in zip(left[:3], right[:3]))
+        x, z, radius = [(a + b) / 2 for a, b in zip(left[:3], right[:3])]
+        axles.append(((x, 0, z), radius, left[3] + right[3]))
+    return axles
+
+
+def distant_wheel_faces(vertices, pivot, radius, triangles):
+    indices = sorted({i for face in triangles for i in face})
+    faces = []
+    for side in (-1, 1):
+        disc = [i for i in indices if side * vertices[i][1] > 0 and side * vertices[i][4] > .95]
+        def distance(i):
+            return math.hypot(vertices[i][0] - pivot[0], vertices[i][2] - pivot[2])
+
+        center = min(disc, key=distance)
+        rim = {}
+        for i in disc:
+            x, _, z = vertices[i][:3]
+            if abs(distance(i) - radius) < .001:
+                rim.setdefault((round(x, 4), round(z, 4)), i)
+        assert len(rim) == 16
+        by_angle = sorted(rim, key=lambda p: math.atan2(p[1] - pivot[2], p[0] - pivot[0]))
+        outline = [rim[p] for p in by_angle[::2]]
+        if side < 0:
+            outline.reverse()
+        faces.extend((center, a, b) for a, b in zip(outline, outline[1:] + outline[:1]))
+    return faces
 
 
 def main(source):
@@ -89,13 +156,73 @@ def main(source):
         # Ground the model; retain proportions and the original relative pieces.
         minz=min(v[2] for v in verts); cx=(min(v[0] for v in verts)+max(v[0] for v in verts))*.5
         cy=(min(v[1] for v in verts)+max(v[1] for v in verts))*.5
-        target = OUT / (name+'.mesh')
-        with target.open('wb') as f:
-            f.write(struct.pack('<III',len(verts),len(indices),1))
-            for v in verts: f.write(struct.pack('<8f',v[0]-cx,v[1]-cy,v[2]-minz,*v[3:]))
-            f.write(struct.pack('<'+'I'*len(indices),*indices))
-        record(src,target,pieces=pieces,vertices=len(verts),triangles=len(indices)//3,
-               bounds=[max(v[i] for v in verts)-min(v[i] for v in verts) for i in range(3)])
+        verts = [(v[0]-cx, v[1]-cy, v[2]-minz, *v[3:]) for v in verts]
+        triangles = list(zip(indices[::3], indices[1::3], indices[2::3]))
+
+        def save_mesh(asset, faces, pivot=(0, 0, 0), **metadata):
+            used = sorted({i for face in faces for i in face})
+            remap = {i: new for new, i in enumerate(used)}
+            target = OUT / (asset + '.mesh')
+            with target.open('wb') as f:
+                f.write(struct.pack('<III', len(used), len(faces) * 3, 1))
+                for i in used:
+                    v = verts[i]
+                    f.write(struct.pack('<8f', v[0]-pivot[0], v[1]-pivot[1], v[2]-pivot[2], *v[3:]))
+                for face in faces:
+                    f.write(struct.pack('<III', *(remap[i] for i in face)))
+            record(src, target, vertices=len(used), triangles=len(faces),
+                   bounds=[max(verts[i][a] for i in used) - min(verts[i][a] for i in used)
+                           for a in range(3)], **metadata)
+
+        def save_pivots(asset, pivots, **metadata):
+            target = OUT / (asset + '.bin')
+            target.write_bytes(b''.join(struct.pack('<3f', *pivot) for pivot in pivots))
+            record(src, target, offsets=pivots, **metadata)
+
+        moving_faces = set()
+        if name == 'Hunter':
+            axles = hunter_axles(verts, triangles)
+            for _, _, faces in axles:
+                moving_faces.update(faces)
+            for asset, (pivot, radius, faces) in [('HunterRoadWheels', axles[1]),
+                                                  ('HunterSprockets', axles[0])]:
+                save_mesh(asset, faces, pivot, source_pivot=pivot, radius=radius)
+                save_mesh(asset + '_LOD2', distant_wheel_faces(verts, pivot, radius, faces), pivot)
+            save_pivots('HunterAxles', [pivot for pivot, _, _ in axles],
+                        radii=[radius for _, radius, _ in axles])
+        elif name == 'Copter':
+            rotors = {}
+            start = 0
+            for piece in pieces:
+                end = start + piece['vertices']
+                if piece['name'].startswith('Rotort'):
+                    origin = piece['origin']
+                    pivot = (origin[2]-cx, origin[0]-cy, origin[1]-minz)
+                    faces = [triangle for triangle in triangles if start <= triangle[0] < end]
+                    moving_faces.update(faces)
+                    rotors[piece['name']] = (pivot, faces)
+                start = end
+            for suffix, asset in [('1', 'CopterUpperRotor'), ('2', 'CopterLowerRotor')]:
+                piece = 'RotortLeft' + suffix
+                pivot, faces = rotors[piece]
+                save_mesh(asset, faces, pivot, piece=piece)
+                # The upper and lower surfaces retain the outline of every blade.
+                blade_faces = [face for face in faces if all(abs(verts[i][5]) > .9 for i in face)]
+                assert len(blade_faces) == 32
+                save_mesh(asset + '_LOD2', blade_faces, pivot, piece=piece)
+            save_pivots('CopterRotorHubs', [rotors[piece][0] for piece in ('RotortLeft1', 'RotortRight1')])
+        if moving_faces:
+            save_mesh(name, [face for face in triangles if face not in moving_faces], pieces=pieces)
+        else:
+            # Keep even the vertex-only attachment pieces in the static model format.
+            target = OUT / (name + '.mesh')
+            with target.open('wb') as f:
+                f.write(struct.pack('<III', len(verts), len(indices), 1))
+                for v in verts:
+                    f.write(struct.pack('<8f', *v))
+                f.write(struct.pack('<'+'I'*len(indices), *indices))
+            record(src, target, pieces=pieces, vertices=len(verts), triangles=len(triangles),
+                   bounds=[max(v[i] for v in verts)-min(v[i] for v in verts) for i in range(3)])
         if name == 'Hunter':
             manifest=json.loads((source/'tools/model_lights_manifest.json').read_text(encoding='utf-8'))
             lamps=manifest['records']['EDF/land/Hunter.s3o']

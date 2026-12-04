@@ -5,9 +5,26 @@ float VSArtilleryRefractionMask(float3 Position, float3 Camera, float SceneDepth
     if (Impact.z <= 0.0)
         return 1.0;
 
-    // Use the surface behind the particle so tilted views and uneven ground share the damage footprint.
+    // Measure the radius on the surface behind the particle for tilted views and uneven ground.
     float2 Surface = Camera.xy + (Position.xy - Camera.xy) * (SceneDepth / max(PixelDepth, 1.0));
     float2 Delta = Surface - Impact.xy;
     clip(Impact.z * Impact.z - dot(Delta, Delta));
     return 1.0;
+}
+
+float3 VSArtilleryShockwave(float2 UV, float Age, float3 Position, float3 Camera,
+                          float SceneDepth, float PixelDepth, float3 Impact)
+{
+    // Project the wave onto the surface visible through the Niagara sprite.
+    float2 Surface = Camera.xy + (Position.xy - Camera.xy) * (SceneDepth / max(PixelDepth, 1.0));
+    float2 Delta = Impact.z > 0.0 ? (Surface - Impact.xy) / Impact.z : frac(UV) * 2.0 - 1.0;
+    float Radius = length(Delta);
+    float Front = lerp(0.12, 0.82, saturate(Age));
+    float Crest = clamp((Radius - Front) / 0.18, -1.0, 1.0);
+    float Pulse = sin(3.14159265 * Crest);
+    float Fade = 1.0 - smoothstep(0.38, 0.9, Age);
+    float2 Gradient = float2(ddx(Radius), ddy(Radius));
+    float2 Direction = Gradient / max(length(Gradient), 0.00001);
+    float Coverage = Fade * (1.0 - smoothstep(0.18, 1.0, abs(Crest)));
+    return float3(0.021 * Pulse * Direction, Coverage);
 }

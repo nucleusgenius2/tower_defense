@@ -25,6 +25,7 @@ struct FSiegeSavedPad {
     UPROPERTY() int32 Level=1;
     UPROPERTY() float Cooldown=0;
     UPROPERTY() float Aim=0;
+    UPROPERTY() int32 NextMuzzle=0;
     UPROPERTY() int32 TowerId=0;
     UPROPERTY() int32 Experience=0;
 };
@@ -42,13 +43,14 @@ struct FSiegeSavedEffect {
     UPROPERTY() float Radius=0;
     UPROPERTY() int32 SourceTowerId=0;
     UPROPERTY() bool VeteranBeam=false;
+    UPROPERTY() bool RetargetInfantry=false;
 };
 
 UCLASS()
 class USiegeSaveGame : public USaveGame {
     GENERATED_BODY()
 public:
-    UPROPERTY() int32 Version=5;
+    UPROPERTY() int32 Version=7;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
     UPROPERTY() int32 Lives=100;
@@ -70,6 +72,7 @@ public:
     UPROPERTY() bool Finished=false;
     UPROPERTY() bool Stress=false;
     UPROPERTY() bool BonusTankWave=false;
+    UPROPERTY() bool LegacyWaveSpawns=false;
     UPROPERTY() FVector CameraFocus=FVector::ZeroVector;
     UPROPERTY() FRotator CameraOrbit=FRotator::ZeroRotator;
     UPROPERTY() double CameraZoom=7000;

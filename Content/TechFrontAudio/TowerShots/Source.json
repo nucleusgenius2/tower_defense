@@ -72,6 +72,66 @@
       "source_sha256": "B34E7862E4650A7C817A5B6FF454468CA4C34A072204B558FF87E5276AA87070",
       "duration_seconds": 2.0083,
       "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/SMG_Shot_1.uasset",
+      "sha256": "52A67B643BEE850C4A8BCDC7F4A58B08F2DFB66DD18D3B26B7F38EC7CA695723",
+      "source_project": "TechFrontier2",
+      "source": "TechFrontier/Content/Assets/Sounds/Gunshots/SMG/SMG_Shot_1.uasset",
+      "source_sha256": "719D686B195AADE803F91E2AF7CF6FBDEE4EA334A095FE6CBA0358DAC577545B",
+      "duration_seconds": 0.084333,
+      "processing": "Embedded PCM downmixed to mono with 1 ms fade-in and 4 ms fade-out",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/SMG_Shot_3.uasset",
+      "sha256": "5EFF8FDF01B9A5166D37698B21831922282162A0475D65984D89E97635B92023",
+      "source_project": "TechFrontier2",
+      "source": "TechFrontier/Content/Assets/Sounds/Gunshots/SMG/SMG_Shot_3.uasset",
+      "source_sha256": "BC6337E29BCBD44258BEFBA4CE1609EB893516ACEF718F9ACC1564B36A84D7A0",
+      "duration_seconds": 0.086729,
+      "processing": "Embedded PCM downmixed to mono with 1 ms fade-in and 4 ms fade-out",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/SMG_Shot_4.uasset",
+      "sha256": "DA053B593A15C217A3E8BF3534C542400C44D37833C7B673D0F3C8CEC716E869",
+      "source_project": "TechFrontier2",
+      "source": "TechFrontier/Content/Assets/Sounds/Gunshots/SMG/SMG_Shot_4.uasset",
+      "source_sha256": "9965F998496B6BC8CC347A856E332DAA020C937AE03E4572E56AC4F0877A5D83",
+      "duration_seconds": 0.084188,
+      "processing": "Embedded PCM downmixed to mono with 1 ms fade-in and 4 ms fade-out",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/SMG_Shot_6.uasset",
+      "sha256": "9C5AC70C398924510ABEA1D8A71FCA4C42FFD7E7366D3C16C630E16DF6AA7D30",
+      "source_project": "TechFrontier2",
+      "source": "TechFrontier/Content/Assets/Sounds/Gunshots/SMG/SMG_Shot_6.uasset",
+      "source_sha256": "FCBEA376F90A4DE11D52152E0AF7F2242A9361535A9EB3CCB6DA52ABCF2BA76E",
+      "duration_seconds": 0.084188,
+      "processing": "Embedded PCM downmixed to mono with 1 ms fade-in and 4 ms fade-out",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/SMG_Shot_7.uasset",
+      "sha256": "5C0A9F132D97AA4E89816A66314E6B7849F5A01790342A1E0A3BD8BD95AF7382",
+      "source_project": "TechFrontier2",
+      "source": "TechFrontier/Content/Assets/Sounds/Gunshots/SMG/SMG_Shot_7.uasset",
+      "source_sha256": "7B6F2659A06788E4005E10ADDD229576DD3B68AE95E9F4C8E9B920B5298BA6F2",
+      "duration_seconds": 0.08575,
+      "processing": "Embedded PCM downmixed to mono with 1 ms fade-in and 4 ms fade-out",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/TowerShots/SMG_Shot_10.uasset",
+      "sha256": "0CAE3C191C977EEFF2A42A2569D40096D98D3BDD66395321CDE2E034DB40AD79",
+      "source_project": "TechFrontier2",
+      "source": "TechFrontier/Content/Assets/Sounds/Gunshots/SMG/SMG_Shot_10.uasset",
+      "source_sha256": "AC1A28E6AF4D8CB9594EB60398AEDE06EBAD7D86CA34ADAF58FC65F195CABDA1",
+      "duration_seconds": 0.082083,
+      "processing": "Embedded PCM downmixed to mono with 1 ms fade-in and 4 ms fade-out",
+      "registry_dependencies": []
     }
   ]
 }

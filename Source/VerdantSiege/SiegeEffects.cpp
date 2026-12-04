@@ -176,10 +176,19 @@ void ASiegeGameMode::UpdateTankHeadlights() {
 void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     MissileWakeTime+=Dt;
     TMap<int32,int32> Targets;
-    if(!Effects.IsEmpty()){Targets.Reserve(Orcs.Num());for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive)Targets.Add(Orcs[I].Id,I);}
+    if(Effects.ContainsByPredicate([](const FSiegeEffect& Effect){return Effect.TargetId>0;})) {
+        Targets.Reserve(Orcs.Num());
+        for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive)Targets.Add(Orcs[I].Id,I);
+    }
     for(int32 I=Effects.Num()-1;I>=0;--I) {
         // Stable IDs prevent a missile from switching victims after swap removal.
         auto& E=Effects[I];
+        if(E.IsSustainedLaser()) {
+            const int32* Target=Targets.Find(E.TargetId);
+            UpdateSustainedLaser(E,Target?*Target:INDEX_NONE,Dt);
+            if(E.Life<=0)Effects.RemoveAtSwap(I);
+            continue;
+        }
         const FVector PreviousTarget=E.B;
         if(E.TargetId>0&&(E.Kind==5||E.Kind==13||(E.Kind>=2&&E.Kind<=4))) {
             if(const int32* Index=Targets.Find(E.TargetId))if(Orcs[*Index].Alive)E.B=EnemyLocation(Orcs[*Index]);
@@ -192,7 +201,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             const float Radius = TowerSpec(1).Splash;
             const float RadiusSquared = FMath::Square(Radius);
             const FVector2f Center(Hit.B.X, Hit.B.Y);
-            SpawnArtilleryExplosion(WorldAt(Center.X, Center.Y, 15.f), Radius);
+            SpawnArtilleryExplosion(WorldAt(Center.X, Center.Y, 15.f));
             for (int32 J = 0; J < Orcs.Num(); ++J) {
                 const FSiegeOrc& Orc = Orcs[J];
                 if (Orc.Alive && CanTarget(1, Orc.Kind) && FVector2f::DistSquared(Orc.Position, Center) <= RadiusSquared) {
@@ -209,6 +218,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         }
     }
     if(!Camera)return;
+    DrawFlamethrowers();
     NativeParticlesUsed.Reset();
     TArray<FTransform> FX,Smoke,Rockets,Cores,Tracers;TArray<FVector2f> Data,SmokeData,CoreData;
     struct FLight {FVector At;FLinearColor Color;float Lumens,Radius,Source,Length,Scatter,Priority;FQuat Rotation;};TArray<FLight> Lights;
@@ -234,6 +244,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         Volumes.Add({At,Radius,Density,Albedo,Emission});
     };
     for(auto& E:Effects) {
+        if(E.Kind==FSiegeEffect::Flamethrower) continue;
         const float T=FMath::Clamp(1-E.Life/FMath::Max(.001f,E.MaxLife),0.f,1.f);
         const FVector D=(E.B-E.A).GetSafeNormal();
         if(E.Kind==1) {
@@ -336,12 +347,30 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             const int32 Sections=Branch?4:1;
             for(int32 S=0;S<Sections;++S){const FVector From=BeamPoint(float(S)/Sections),To=BeamPoint(float(S+1)/Sections);Quad(From,To,Width*2.8f,Tint,BeamAge);Quad(From,To,Width,E.Kind,BeamAge);}
             Sprite(E.A,Branch?35:75,E.Kind+6,Branch?.6f+.4f*T:T);Sprite(E.B,Branch?45:90,E.Kind+6,Branch?.6f+.4f*T:T);
-            const int32 BeamSamples=FMath::Clamp(FMath::CeilToInt(Length/200),1,10);
-            const FQuat Rotation=FRotationMatrix::MakeFromZ(D).ToQuat();
-            const bool Fortress=E.Kind==3;
-            const float Energy=Fortress?.2f:E.Kind==4?(Branch?.14f:.55f):1;
-            for(int32 S=0;S<BeamSamples;++S)Light(BeamPoint((S+.5f)/BeamSamples),Color,1.25f*Energy,Fortress?240.f:460.f,10,Length/BeamSamples*.85f,Rotation,0,2);
-            Light(E.B+FVector(0,0,20),Color,2.5f*Energy,Fortress?280.f:560.f,16,0,FQuat::Identity,0,3);
+            if(E.Kind==4) {
+                const int32 BeamSamples=FMath::Clamp(FMath::CeilToInt(Length/200),1,10);
+                const FQuat Rotation=FRotationMatrix::MakeFromZ(D).ToQuat();
+                const float Energy=Branch?.14f:.55f;
+                for(int32 S=0;S<BeamSamples;++S)Light(BeamPoint((S+.5f)/BeamSamples),Color,1.25f*Energy,460.f,10,Length/BeamSamples*.85f,Rotation,0,2);
+                Light(E.B+FVector(0,0,20),Color,2.5f*Energy,560.f,16,0,FQuat::Identity,0,3);
+            } else {
+                // Keep the lights at a consistent height above the terrain and
+                // distribute their energy by segment length as the target moves.
+                constexpr int32 BeamSamples=6;
+                constexpr float GroundLightHeight=115.f;
+                const bool Fortress=E.Kind==3;
+                const FVector Delta=E.B-E.A;
+                const float SegmentLength=Delta.Size2D()/BeamSamples;
+                const FQuat Rotation=FRotationMatrix::MakeFromZ(Delta.GetSafeNormal2D(SMALL_NUMBER,FVector::ForwardVector)).ToQuat();
+                const float Fade=FMath::Min(1.f,(1-T)*8);
+                const float BeamStrength=(Fortress?.19f:.155f)*(SegmentLength/200)*Fade;
+                const float BeamRadius=Fortress?250.f:235.f;
+                for(int32 S=0;S<BeamSamples;++S) {
+                    const FVector At=BeamPoint((S+.5f)/BeamSamples);
+                    Light(WorldAt(At.X,At.Y,GroundLightHeight),Color,BeamStrength,BeamRadius,12,SegmentLength,Rotation,0,2);
+                }
+                Light(WorldAt(E.B.X,E.B.Y,GroundLightHeight),Color,(Fortress?.18f:.17f)*Fade,225.f,16,0,FQuat::Identity,0,3);
+            }
         } else if(E.Kind==5) {
             const FTransform Pose=MissilePose(E.A,E.B,T);
             Rockets.Add(Pose);
@@ -376,11 +405,10 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
                     Volume(E.A+Spread*T*E.Radius*.3f+FVector(0,0,30+T*85),35+T*95,.65f*(1-T),FLinearColor(.065f,.06f,.05f));
                 }
             } else Sprite(E.A+FVector(0,0,T*8),Size,GuardianImpact?7:E.Kind,T);
-            if(!GuardianImpact) {
-                const FLinearColor Color=E.Kind==8?FLinearColor(.75f,.25f,1):E.Kind==9?FLinearColor(.3f,.7f,1):E.Kind==10?FLinearColor(1,.2f,.2f):FLinearColor(1,.6f,.2f);
-                const bool FortressImpact=E.Kind==9;
-                const float ImpactStrength=Blast?12.f:E.Kind==10?.8f:FortressImpact?.5f:2.5f;
-                Light(E.A+FVector(0,0,45),Color,ImpactStrength*(1-T),Blast?1050.f:FortressImpact?260.f:520.f,Blast?35:10,0,FQuat::Identity,Blast?.25f:0,Blast?4:2);
+            if(!GuardianImpact&&E.Kind!=8&&E.Kind!=9) {
+                const FLinearColor Color=E.Kind==10?FLinearColor(1,.2f,.2f):FLinearColor(1,.6f,.2f);
+                const float ImpactStrength=Blast?12.f:E.Kind==10?.8f:2.5f;
+                Light(E.A+FVector(0,0,45),Color,ImpactStrength*(1-T),Blast?1050.f:520.f,Blast?35:10,0,FQuat::Identity,Blast?.25f:0,Blast?4:2);
             }
             if(Blast||E.Kind==10) {
                 const float Radius=FMath::Max(12.f,E.Radius*T);

@@ -1,10 +1,10 @@
 float3 VSHunterArmor(float4 Color, float2 Surface, float3 Normal, float3 Team, float Wetness,
-    out float Metalness, out float Roughness)
+    float HunterDetails, out float Metalness, out float Roughness)
 {
     // The Recoil atlas stores team coverage in Color.a, lamps in Surface.r
     // and a higher reflectivity value on the track links in Surface.g.
     float luminance = dot(Color.rgb, float3(.2126, .7152, .0722));
-    float track = smoothstep(.10, .145, Surface.g);
+    float track = smoothstep(.10, .145, Surface.g) * HunterDetails;
     float insert = smoothstep(.04, .36, Color.a);
     float lamp = smoothstep(.01, .13, Surface.r);
     float bevel = smoothstep(.12, .43, length(Normal.xy));

@@ -27,7 +27,7 @@ void ASiegeGameMode::Verify() {
 #if WITH_EDITOR
     if(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())return;
 #endif
-    if(!IconsReady)return;
+    if(!ReadyToPlay)return;
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVegetationMotion"))) {VerifyVegetationMotion();return;}
     static int32 Stage=0;static double Start=0,Last=0;static bool All=true;static int32 CollisionFailures=0;
     static TArray<TSharedPtr<FJsonValue>> Checks;
@@ -380,16 +380,16 @@ void ASiegeGameMode::Verify() {
         Gold=0;Check(TEXT("reject unaffordable build"),!Build(2,0));Gold=5000;
         Upgrade(1);Upgrade(1);Upgrade(1);int32 Before=Gold;Upgrade(1);Check(TEXT("three upgrades capped at level 4"),Pads[1].Level==4&&Gold==Before);
         Sell(1);Check(TEXT("sell clears foundation and returns investment fraction"),Pads[1].Kind==-1&&Gold==Before+504);
-        Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==188);
+        Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==48&&WavesLeft()==30);
         int32 Remaining=WaveRemaining;StartWave();Check(TEXT("reject simultaneous wave"),Wave==1&&WaveRemaining==Remaining);
         WaveRemaining=0;Stress=true;SpawnHorde(1200,true);
         float HP=Orcs[0].Health;int32 K=Kills,RewardGold=Gold,BaseHP=Lives;
         Damage(0,HP*.25f,0);
-        Check(TEXT("nonlethal damage does not award resources"),Gold==RewardGold&&Kills==K&&Lives==BaseHP);
+        Check(TEXT("nonlethal damage displays damage only"),Gold==RewardGold&&Kills==K&&Lives==BaseHP&&Numbers.Num()==1&&Numbers[0].Reward==0);
         Damage(0,HP+1,0);
-        Check(TEXT("kill awards exactly two resources and creates corpse without losing HP"),Gold==RewardGold+KillReward&&Kills==K+1&&Lives==BaseHP&&Corpses->GetInstanceCount()==1);
+        Check(TEXT("infantry kill awards $50 and creates a corpse without losing base HP"),Gold==RewardGold+50&&Kills==K+1&&Lives==BaseHP&&Corpses->GetInstanceCount()==1);
         Damage(0,HP+1,0);
-        Check(TEXT("dead enemy cannot award resources twice"),Gold==RewardGold+KillReward&&Kills==K+1);
+        Check(TEXT("dead enemy cannot award or display dollars twice"),Gold==RewardGold+50&&Kills==K+1&&Numbers.Num()==2&&Numbers.Last().Reward==50);
         UpdateCrowd();Check(TEXT("CPU GPU index counts agree after swap removal"),Orcs.Num()==Crowd->GetInstanceCount());
         Stage=1;Start=Now;return;
     }
@@ -523,6 +523,14 @@ void ASiegeGameMode::Verify() {
     }
     if(Stage==33&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ConcretePlatformLowAngle.png"),true,false);Stage=34;Start=Now;return;}
     if((Stage==34||Stage==36)&&Now-Start>.8) {
+        if(Stage==36&&!Numbers.IsEmpty()) {
+            const int32 PreviousCount=Numbers.Num();
+            Numbers[0].Age=.5f;
+            FSiegeOrc LaterInfantry;
+            LaterInfantry.Position=FVector2f(Numbers[0].Position.X,Numbers[0].Position.Y);
+            AddCombatNumber(LaterInfantry,60,50);
+            Check(TEXT("a later infantry kill at the same position starts its own reward"),Numbers.Num()==PreviousCount+1&&Numbers.Last().Reward==50);
+        }
         DesignPhoto=true;Paused=true;PreviewPointer=FVector2D(-1,-1);PreviewTooltip=-1;
         Effects.Reset();Numbers.Reset();WeaponFX->ClearInstances();
         const FVector Focus=StonyGrassReviewFocus,Eye=Focus+FVector(0,350,1600);
@@ -543,12 +551,29 @@ void ASiegeGameMode::Verify() {
         TestMode=true;Lives=1;Wave=1;SpawnHorde(MaxLives+1);
         for(int32 I=0;I<MaxLives;++I)Orcs[I].Position=FVector2f(4675,RoadCenter(4675));
         Simulate(0);Damage(MaxLives,Orcs[MaxLives].Health+1,0);UpdateCrowd();
-        Check(TEXT("test mode immediately restores base HP after breaches"),Lives==MaxLives&&Leaks==MaxLives&&Gold==600+KillReward&&Kills==1);
+        Check(TEXT("test mode immediately restores base HP after breaches"),Lives==MaxLives&&Leaks==MaxLives&&Gold==650&&Kills==1);
         Stage=35;Start=Now;return;
     }
     if(Stage==35&&Now-Start>.5) {
-        Check(TEXT("test mode waves continue after lethal breaches"),!Finished&&Intermission>0);
-        TestMode=false;
+        Check(TEXT("test mode automatically starts the next wave after lethal breaches"),!Finished&&Wave==2&&(Alive>0||WaveRemaining>0));
+        Reset();TestMode=false;Paused=true;NoticeTime=0;
+        constexpr int32 ExpectedRewards[]={150,0,0,400,250,50};
+        constexpr int32 EnemyKinds[]={0,0,0,1,2,0},EnemyHealth[]={60,60,60,700,220,60};
+        constexpr float EnemyX[]={2130.f,2178.f,2226.f,2410.f,2640.f,2850.f};
+        SpawnHorde(UE_ARRAY_COUNT(ExpectedRewards));
+        for(int32 I=0;I<Orcs.Num();++I) {
+            FSiegeOrc& Enemy=Orcs[I];
+            const float X=EnemyX[I];
+            Enemy.Kind=EnemyKinds[I];Enemy.Health=EnemyHealth[I];Enemy.Position={X,RoadCenter(X)};
+            Damage(I,1000,Enemy.Kind==2?3:0);
+        }
+        bool RewardsMatch=Numbers.Num()==UE_ARRAY_COUNT(ExpectedRewards);
+        for(int32 I=0;RewardsMatch&&I<Numbers.Num();++I)RewardsMatch=Numbers[I].Reward==ExpectedRewards[I];
+        Check(TEXT("nearby infantry share one $150 label while distant infantry and vehicles keep separate payouts"),RewardsMatch&&Gold==1450&&Kills==6);
+        const FVector Focus=WorldAt(2450,RoadCenter(2450),65),Eye=Focus+FVector(-50,-850,1200);
+        Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());
+        GetWorld()->GetFirstPlayerController()->PlayerCameraManager->UpdateCamera(0);
+        UpdateCrowd();
         FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("ResourceBar.png"),true,false);Stage=36;Start=Now;return;
     }
     if(Stage==37&&Now-Start>.8){FScreenshotRequest::RequestScreenshot(OutputDir/TEXT("GrassStonesDetail.png"),true,false);Stage=38;Start=Now;return;}

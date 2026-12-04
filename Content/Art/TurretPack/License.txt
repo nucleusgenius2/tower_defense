@@ -1,0 +1,60 @@
+Thank you for the purchase on Turret Pack, I hope you will find it useful
+ in your modeling and scene creation. Feel free to use in any private or 
+commercial works, however reselling of the assets is not allowed.
+
+For more products and updates, you can also follow me on these links :
+
+purbosky.artstation.com
+www.instagram.com/purbo_art
+www.sketchfab.com/purbosky
+www.cgtrader.com/purbosky
+www.turbosquid.com/Search/Artists/Purbosky
+blendermarket.com/creators/purbosky
+purbosky.gumroad.com
+
+Thanks!
+
+~ purbosky / Purbo Alam
+
+_____________________________________________
+
+TECHNICAL NOTES
+_____________________________________________
+
+'Textures' folder must be placed in the same location of the model files, so it
+will look like this in one same folder :
+
+Turret P1_4C.*** <-- model file (blend/fbx/obj/glb)
+[Textures]       <-- textures folder
+
+Texture variations :
+
+> Basecolor
+MT-nnn BaseColor    : textures with decals
+MT-nnn BaseColor ND : textures without decals
+
+* nnn = type (A01; B03; C04; etc.)
+_____________________________________________
+
+Empty/null objects used for positioning :
+> C-nnna for rotation around vertical / Z axis
+> C-nnnb for rotation around horizontal / local X axis
+
+* nnn = type (A01; B03; C04; etc.)
+_____________________________________________
+
+Blender file (.blend) provided in two versions :
+
+a. With asset assignments for Asset Browser, variation includes parts as 
+individual/unparented objects, and as parented objects
+b. Without asset assignments
+
+For version with asset assignments, individual/unparented items can be 
+accessed through their respective folders in the asset browser screen (A/B/C), 
+while parented items can be accessed on last folder (D). To avoid confusion, 
+individual/unparented items have '1_' prefix (e.g. '1_T-A01_barrel', 
+while the parented item is 'T-A01_barrel').
+
+For items in folder D, you only need to drag the Barrel object and 
+all associated parent objects would have been automatically included 
+with the base level as the insertion point.

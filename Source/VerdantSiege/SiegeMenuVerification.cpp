@@ -21,7 +21,7 @@
 void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Reset();
     Check(TEXT("gameplay starts after textures, scene and icons reach the renderer"),
-        ReadyToPlay&&IconsReady&&StartupRenderFence.IsFenceComplete());
+        ReadyToPlay&&BuildPortraits.Num()==TowerTypes&&StartupRenderFence.IsFenceComplete());
     Check(TEXT("escape menu uses Techfront's original 64px nine-patch"),
         EscMenuFrame&&EscMenuFrame->GetSizeX()==64&&EscMenuFrame->GetSizeY()==64);
     BeginPlacement(1);ToggleMenu();
@@ -49,14 +49,14 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Orcs[0].Health=23;Orcs[0].Slow=1.75f;Orcs[0].Velocity=FVector2f(15,-4);
     const FVector2f Position=Orcs[0].Position;const float Phase=Orcs[0].Phase;
     Effects.Add({FVector(100,0,100),FVector(200,0,0),.3f,.65f,1,128});
-    Gold=4242;Lives=87;Wave=3;WaveRemaining=99;Speed=2;GameTime=31.5f;SpawnClock=.0125f;Paused=true;
+    Gold=4242;Lives=87;Wave=3;WaveRemaining=48;Speed=2;GameTime=31.5f;SpawnClock=.0125f;Paused=true;
     SetRainyWeather(true);UpdateWeather(7.5f);
     Pads[4].Cooldown=.42f;Pads[4].Head->SetWorldRotation(FRotator(0,72,0));ToggleMenu();
     Check(TEXT("save records an active wave with towers and projectiles"),SaveSlot(4));
     Reset();UpdateWeather(4.f);Gold=1;CameraFocus.X+=100;
     const bool Loaded=LoadSlot(4);
     Check(TEXT("load restores resources, wave, towers, enemies, camera and pause"),
-        Loaded&&Gold==4242&&Lives==87&&Wave==3&&WaveRemaining==99&&Speed==2&&
+        Loaded&&Gold==4242&&Lives==87&&Wave==3&&WaveRemaining==48&&Speed==2&&
         GameTime==31.5f&&SpawnClock==.0125f&&Paused&&!MenuOpen&&Kills==2&&TotalSpawned==13&&
         Pads[0].Kind==0&&Pads[0].Level==2&&Pads[4].Kind==1&&Pads[13].Kind==2&&
         Pads[4].Cooldown==.42f&&FMath::IsNearlyEqual(Pads[4].Head->GetComponentRotation().Yaw,72.,.001)&&

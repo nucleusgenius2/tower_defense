@@ -348,6 +348,13 @@
       "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
       "output": "Content/Art/TechFront/Hunter.mesh",
       "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "vertices": 3130,
+      "triangles": 2238,
+      "bounds": [
+        71.06399707479977,
+        31.75202178955078,
+        30.54250052144198
+      ],
       "pieces": [
         {
           "name": "Base",
@@ -421,13 +428,6 @@
             34.84800510092282
           ]
         }
-      ],
-      "vertices": 5244,
-      "triangles": 4286,
-      "bounds": [
-        71.06399707479977,
-        31.75202178955078,
-        30.54250052144198
       ]
     },
     {
@@ -575,6 +575,13 @@
       "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
       "output": "Content/Art/TechFront/Copter.mesh",
       "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "vertices": 5911,
+      "triangles": 4380,
+      "bounds": [
+        44.284616470336914,
+        53.6783390045166,
+        23.439533710479736
+      ],
       "pieces": [
         {
           "name": "Base",
@@ -720,13 +727,6 @@
             -1.5608968624292174e-06
           ]
         }
-      ],
-      "vertices": 6877,
-      "triangles": 4700,
-      "bounds": [
-        44.284616470336914,
-        53.6783390045166,
-        23.439533710479736
       ]
     },
     {
@@ -920,6 +920,192 @@
           255
         ]
       ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterRoadWheels.mesh",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "vertices": 264,
+      "triangles": 256,
+      "bounds": [
+        6.80401611328125,
+        29.672993659973145,
+        6.803997874259949
+      ],
+      "source_pivot": [
+        -19.630796335556624,
+        0,
+        4.164400662681146
+      ],
+      "radius": 3.4020023345947266
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterSprockets.mesh",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "vertices": 264,
+      "triangles": 256,
+      "bounds": [
+        5.292015075683594,
+        29.67299461364746,
+        5.2920002937316895
+      ],
+      "source_pivot": [
+        -25.114941023209212,
+        0,
+        7.046649719974084
+      ],
+      "radius": 2.6460022926330566
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterAxles.bin",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "offsets": [
+        [
+          -25.114941023209212,
+          0,
+          7.046649719974084
+        ],
+        [
+          -19.630796335556624,
+          0,
+          4.164400662681146
+        ],
+        [
+          -12.68504729113829,
+          0,
+          4.164402152797265
+        ],
+        [
+          -5.7392986583645325,
+          0,
+          4.164403166076227
+        ],
+        [
+          1.2064501643990297,
+          0,
+          4.16440370251803
+        ],
+        [
+          8.15219853081453,
+          0,
+          4.164405192634149
+        ],
+        [
+          15.09794626393068,
+          0,
+          4.16440620591311
+        ],
+        [
+          20.57894287266481,
+          0,
+          7.04665615727572
+        ]
+      ],
+      "radii": [
+        2.6460022926330566,
+        3.4020023345947266,
+        3.4020020961761475,
+        3.4020014461129904,
+        3.4020015373826027,
+        3.4020007848739624,
+        3.4020023345947266,
+        2.646000385284424
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
+      "output": "Content/Art/TechFront/CopterUpperRotor.mesh",
+      "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "vertices": 240,
+      "triangles": 80,
+      "bounds": [
+        12.483814239501953,
+        12.483814239501953,
+        0.6618281304836273
+      ],
+      "piece": "RotortLeft1"
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
+      "output": "Content/Art/TechFront/CopterLowerRotor.mesh",
+      "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "vertices": 240,
+      "triangles": 80,
+      "bounds": [
+        12.241273880004883,
+        12.241273403167725,
+        0.6618315577507019
+      ],
+      "piece": "RotortLeft2"
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
+      "output": "Content/Art/TechFront/CopterRotorHubs.bin",
+      "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "offsets": [
+        [
+          -1.5656232833862305,
+          18.787416458129883,
+          13.598499774932861
+        ],
+        [
+          -1.5656191222371945,
+          -18.787419319152832,
+          13.598499774932861
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterRoadWheels_LOD2.mesh",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "vertices": 18,
+      "triangles": 16,
+      "bounds": [
+        6.80401611328125,
+        29.67299175262451,
+        6.803997874259949
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\land\\Hunter.s3o",
+      "output": "Content/Art/TechFront/HunterSprockets_LOD2.mesh",
+      "sha256": "776cd4f20fef8f4d82a5776c99c2ed650f10741fa2d331c8c78e87cdd28992d0",
+      "vertices": 18,
+      "triangles": 16,
+      "bounds": [
+        5.292015075683594,
+        29.672993659973145,
+        5.2920002937316895
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
+      "output": "Content/Art/TechFront/CopterUpperRotor_LOD2.mesh",
+      "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "vertices": 96,
+      "triangles": 32,
+      "bounds": [
+        12.483814239501953,
+        12.483814239501953,
+        0.6618281304836273
+      ],
+      "piece": "RotortLeft1"
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\EDF\\air\\GunshipTech1.s3o",
+      "output": "Content/Art/TechFront/CopterLowerRotor_LOD2.mesh",
+      "sha256": "0fd39fe6b4708fa8a75b3e043a85ec107268e3d9e4c3ff6cb1764ffde3d82edc",
+      "vertices": 96,
+      "triangles": 32,
+      "bounds": [
+        12.241273880004883,
+        12.241273403167725,
+        0.6618315577507019
+      ],
+      "piece": "RotortLeft2"
     }
   ],
   "weapon_definitions": {
