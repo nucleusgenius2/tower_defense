@@ -1,0 +1,7 @@
+#pragma once
+
+float3 SoftenLightningHighlights(float3 Emission)
+{
+    const float Peak = max(Emission.r, max(Emission.g, Emission.b));
+    return Emission * (1.0 - 0.15 * smoothstep(0.75, 3.0, Peak));
+}
