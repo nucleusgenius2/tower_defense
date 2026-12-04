@@ -7,7 +7,7 @@
     "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning",
     "/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning1"
   ],
-  "changes": "Beam_00 and Beam_01 use the original Cascade beams and muzzle flashes. The game draws the contact spark in its shared weapon mesh. Runtime beam materials repeat the pattern along long shots, use a single transverse tile for orange and keep the thin arcs visible between flashes.",
+  "changes": "Beam_00 and Beam_01 use the original Cascade emitters. The beam and muzzle materials soften the brightest emissive values with LightningHighlights.ush, which also applies to the contact spark in the shared weapon mesh. Runtime beam materials repeat the pattern along long shots, use a single transverse tile for orange and keep the thin arcs visible between flashes.",
   "files": [
     {
       "file": "Content/M5VFXRPG2/Materials/FF_Circle_Inst/FF_circle_03_Inst.uasset",
@@ -51,7 +51,7 @@
     },
     {
       "file": "Content/M5VFXRPG2/Materials/Master/Basic_Add_Mat.uasset",
-      "sha256": "b0779612adbd87795bbafd6f1f1d36d446cac35fecbeb43f859586c620885b87",
+      "sha256": "45053ee5ff3cb570affe7183f4745abe3a25574741f6cb96693167e19f50fce1",
       "registry_dependencies": [
         "/Game/M5VFXRPG2/Textures/Fav_tex/HitSpark_E",
         "/Game/M5VFXRPG2/Textures/ff_flow/ff_flow24_2"
@@ -59,7 +59,7 @@
     },
     {
       "file": "Content/M5VFXRPG2/Materials/Master/ColorMask_Test_Mat.uasset",
-      "sha256": "5f92c23e69fd5cf0fc5906e13f610e0a694e02ef0b6ab6a04dd824c5e60f27b4",
+      "sha256": "25e7d46e5ef7e35c7b8a22ac875d0ea8bd40f24ebeea8c90ab5924cc999ed3aa",
       "registry_dependencies": [
         "/Game/M5VFXRPG2/Textures/ff_etc/ColorMask_Test2",
         "/Game/M5VFXRPG2/Textures/ff_etc/Lightning"

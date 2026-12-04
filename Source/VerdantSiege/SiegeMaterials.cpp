@@ -13,12 +13,7 @@
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
-#include "Materials/MaterialExpressionFmod.h"
-#include "Materials/MaterialExpressionFloor.h"
 #include "Materials/MaterialExpressionMultiply.h"
-#include "Materials/MaterialExpressionAdd.h"
-#include "Materials/MaterialExpressionAppendVector.h"
-#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
@@ -478,30 +473,10 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         return SaveMaterial();
     }
     M->SetShadingModel(Kind==4||Kind==10||Kind==13?MSM_TwoSidedFoliage:Kind==0||Kind==8||Kind==9||Kind==12||Kind==14||Kind==15?MSM_DefaultLit:MSM_Unlit); M->TwoSided=Kind!=14;
-    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==18||Kind==20?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
+    M->BlendMode=Kind==7||Kind==11||Kind==16||Kind==20?BLEND_Translucent:Kind==5?BLEND_Additive:Kind==2||Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==14||Kind==15||Kind==19?BLEND_Opaque:BLEND_Masked;M->OpacityMaskClipValue=.25f;
     if(Kind==13) M->OpacityMaskClipValue=.45f;
     if(Kind==11||Kind==20)M->TwoSided=false;
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,true);
-    if(Kind==17) {
-        // Plain fixed atlas sampling using stock material nodes only.
-        auto* D=Expr<UMaterialExpressionPerInstanceCustomData>(M);D->DataIndex=0;
-        auto* Frame=Expr<UMaterialExpressionVertexInterpolator>(M);Frame->Input.Expression=D;
-        auto* Four=Expr<UMaterialExpressionConstant>(M);Four->R=4;
-        auto* Col=Expr<UMaterialExpressionFmod>(M);Col->A.Expression=Frame;Col->B.Expression=Four;
-        auto* Div=Expr<UMaterialExpressionMultiply>(M);Div->A.Expression=Frame;Div->ConstB=.25f;
-        auto* Row=Expr<UMaterialExpressionFloor>(M);Row->Input.Expression=Div;
-        auto* Cell=Expr<UMaterialExpressionAppendVector>(M);Cell->A.Expression=Col;Cell->B.Expression=Row;
-        auto* UV=Expr<UMaterialExpressionTextureCoordinate>(M);
-        auto* Offset=Expr<UMaterialExpressionAdd>(M);Offset->A.Expression=UV;Offset->B.Expression=Cell;
-        auto* Scale=Expr<UMaterialExpressionConstant2Vector>(M);Scale->R=.25f;Scale->G=.5f;
-        auto* At=Expr<UMaterialExpressionMultiply>(M);At->A.Expression=Offset;At->B.Expression=Scale;
-        auto* Atlas=Expr<UMaterialExpressionTextureSampleParameter2D>(M);Atlas->ParameterName=TEXT("Atlas");
-        Atlas->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
-        Atlas->Coordinates.Expression=At;
-        M->GetEditorOnlyData()->EmissiveColor.Connect(0,Atlas);
-        M->GetEditorOnlyData()->OpacityMask.Connect(4,Atlas);
-        return SaveMaterial();
-    }
     auto* C=Expr<UMaterialExpressionCustom>(M);C->OutputType=CMOT_Float4;C->Inputs.Reset();
     auto Add=[&](FName Name,UMaterialExpression* E) {FCustomInput I;I.InputName=Name;I.Input.Expression=E;C->Inputs.Add(I);};
     auto Tex=[&](const TCHAR* N){auto* E=Expr<UMaterialExpressionTextureObjectParameter>(M);E->ParameterName=N;E->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));Add(N,E);};
@@ -728,9 +703,6 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         // Filmic highlights desaturated the old 12x cream emission to white.
         // Keep a yellow core through the final tone mapper, with an amber rim.
         C->Code=TEXT("float hot=pow(saturate(abs(dot(normalize(N),normalize(View)))),.55);return float4(lerp(float3(1,.38,.008)*1.3,float3(1,.76,.018)*3.2,hot)*Energy,1);");
-    } else if(Kind==18) {
-        Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
-        C->Code=TEXT("float2 d=(UV-.5)*2;return float4(0,0,0,pow(saturate(1-dot(d,d)),1.6)*.40);");
     } else if(Kind==1 || Kind==3) {
         Tex(TEXT("Atlas"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));Add(TEXT("T"),Expr<UMaterialExpressionTime>(M));
         if(Kind==1) {
@@ -755,7 +727,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     auto* RGB=Expr<UMaterialExpressionComponentMask>(M);RGB->Input.Expression=C;RGB->R=RGB->G=RGB->B=true;RGB->A=false;
     if(Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==13||Kind==14||Kind==15){M->GetEditorOnlyData()->BaseColor.Expression=RGB;if(Kind!=0&&Kind!=8&&Kind!=9&&Kind!=14&&Kind!=15){auto* Rough=Expr<UMaterialExpressionConstant>(M);Rough->R=.93f;M->GetEditorOnlyData()->Roughness.Expression=Rough;}if(Kind==4||Kind==10||Kind==13)M->GetEditorOnlyData()->SubsurfaceColor.Expression=RGB;}
     else M->GetEditorOnlyData()->EmissiveColor.Expression=RGB;
-    if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==18||Kind==20){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
+    if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==20){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
     else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->OpacityMask.Expression=A;}
     if (Kind == 0 || Kind == 8)
         AddSurfaceWetness(M, Kind == 0);
@@ -835,8 +807,8 @@ void ASiegeGameMode::CreateMaterials() {
         Layer->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
     }
     auto* Wake=UMaterialInstanceDynamic::Create(Get(TEXT("M_EDFMissileWake_R3"),20),this);Resources.Add(Wake);
-    auto* WakeTexture=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(WakeTexture);
-    Wake->SetTextureParameterValue(TEXT("Smoke"),WakeTexture);MissileWakeMesh->SetMaterial(0,Wake);
+    auto* ExhaustNoise=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(ExhaustNoise);
+    Wake->SetTextureParameterValue(TEXT("Smoke"),ExhaustNoise);MissileWakeMesh->SetMaterial(0,Wake);
     auto* TrailNoise = LoadArt(TEXT("TechFront/VehicleTrailSmoke.png"), true, false, TF_Trilinear);
     auto* Tread = LoadArt(TEXT("TechFront/HunterGroundTrack.png"), true, false, TF_Trilinear);
     Resources.Add(TrailNoise);
@@ -848,17 +820,10 @@ void ASiegeGameMode::CreateMaterials() {
         Mesh->SetMaterial(0, Material);
     };
     SetTrailMaterial(AirTrailMesh, Get(TEXT("M_CopterAirTrail"), 23), TrailNoise);
-    SetTrailMaterial(TankDustMesh, Get(TEXT("M_TankTrackDust"), 24), TrailNoise);
+    SetTrailMaterial(TankDustMesh, Get(TEXT("M_TankTrackDust"), 24), ExhaustNoise);
     SetTrailMaterial(TankTrackMesh, Get(TEXT("M_TankTrackMarks"), 25), Tread);
     PrimeVehicleTrailMaterials();
-    auto* TankSpriteMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_HeavyTankSprites_Atlas_R1"),17),this);Resources.Add(TankSpriteMat);
-    auto* TankAtlas=LoadArt(TEXT("TankSprites/HeavyTankAtlas.png"),false,true,TF_Bilinear);Resources.Add(TankAtlas);TankSpriteMat->SetTextureParameterValue(TEXT("Atlas"),TankAtlas);TankSprites->SetMaterial(0,TankSpriteMat);
-    auto* TankShadowMat=UMaterialInstanceDynamic::Create(Get(TEXT("M_TankSpriteShadows_R1"),18),this);Resources.Add(TankShadowMat);TankSpriteShadows->SetMaterial(0,TankShadowMat);
-    // Warm their actual instanced vertex factories behind the loading screen.
-    // Otherwise the first sprite wave can briefly show opaque fallback cards.
-    const FTransform Warmup(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1));
-    TankSprites->AddInstance(Warmup);TankSpriteShadows->AddInstance(Warmup);
-    WeaponFX->AddInstance(Warmup);
+    WeaponFX->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
     auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
     for(const TCHAR* Name:{TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")}) {
         auto* Mat=UMaterialInstanceDynamic::Create(Model,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);

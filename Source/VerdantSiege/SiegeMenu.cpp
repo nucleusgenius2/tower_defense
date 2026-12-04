@@ -12,6 +12,8 @@
 #include "Misc/SecureHash.h"
 
 namespace {
+constexpr int32 LegacyTankKind=3;
+
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     if(!Save||Save->Version<1||Save->Version>3||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
         Save->Effects.Num()>32000||Save->Corpses.Num()>600||Save->Gold<0||Save->Lives<0||
@@ -40,7 +42,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     for(const auto& O:Save->Orcs)if(O.Position.ContainsNaN()||O.Velocity.ContainsNaN()||
         FMath::Abs(O.Position.X)>30000||FMath::Abs(O.Position.Y)>30000||
         !FMath::IsFinite(O.Health)||!FMath::IsFinite(O.Phase)||!FMath::IsFinite(O.Slow)||
-        (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>3||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
+        (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>LegacyTankKind||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
     for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>14||
         !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
         !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
@@ -107,7 +109,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
     Save->GameTime=GameTime;Save->Speed=Speed;Save->SpawnClock=SpawnClock;Save->Intermission=Intermission;
     Save->WeatherCycleElapsed=WeatherCycleElapsed;
-    Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->TankSpriteWave=TankSpriteWave;
+    Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->BonusTankWave=BonusTankWave;
     Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
     for(const auto& P:Pads) {
         FSiegeSavedPad S;S.Kind=P.Kind;S.Level=P.Level;S.Cooldown=P.Cooldown;
@@ -149,7 +151,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     Stress=Save->Stress;
     Lives=UsesTestRules()?MaxLives:Save->Lives;
     // A previous defeat can be resumed when base healing is enabled.
-    Paused=Save->Paused;Finished=Save->Finished&&(!UsesTestRules()||Save->Lives>0);TankSpriteWave=Save->TankSpriteWave;
+    Paused=Save->Paused;Finished=Save->Finished&&(!UsesTestRules()||Save->Lives>0);BonusTankWave=Save->BonusTankWave;
     NextTowerId=Save->Version>=3?Save->NextTowerId:1;
     for(int32 I=0;I<Pads.Num();++I) {
         auto& P=Pads[I];const auto& S=Save->Pads[I];
@@ -159,8 +161,11 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         if(P.Head)P.Head->SetWorldRotation(FRotator(0,S.Aim,0));
     }
     for(const auto& S:Save->Orcs) {
+        const bool bLegacyTank=S.Kind==LegacyTankKind;
+        BonusTankWave|=bLegacyTank&&S.Alive;
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
-        O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=S.Kind;O.TankLane=S.TankLane;O.Id=Save->Version>=2?S.Id:Orcs.Num()+1;Orcs.Add(O);
+        O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
+        O.TankLane=S.TankLane;O.Id=Save->Version>=2?S.Id:Orcs.Num()+1;Orcs.Add(O);
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);
         Crowd->SetCustomDataValue(Instance,0,O.Phase,false);Alive+=O.Alive?1:0;
     }

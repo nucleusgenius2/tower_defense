@@ -29,7 +29,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Wave=2;
     SpawnHorde(3);
     Orcs[0].Kind=1; Orcs[0].Health=219.f; Orcs[0].Position={2100,0};
-    Orcs[1].Kind=3; Orcs[1].Health=180.f; Orcs[1].Position={2350,0};
+    Orcs[1].Kind=1; Orcs[1].Health=219.f; Orcs[1].Position={2350,0};
     Orcs[2].Kind=2; Orcs[2].Health=1.f;
     UpdateCrowd();
     Check(TEXT("damage fire stays off at 30 percent and never starts on copters"),
@@ -40,7 +40,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const float PreviousGameTime=GameTime;
     GameTime+=.25f;
     UpdateCrowd();
-    Check(TEXT("both tank types emit fire from several points and smoke below 30 percent"),
+    Check(TEXT("Hunter tanks emit fire from several points and smoke below 30 percent"),
         TankDamageFire->GetInstanceCount()>=4 && TankDamageSmoke->GetInstanceCount()==2);
     auto FlameUp=[&]() {
         FTransform Transform;
@@ -61,12 +61,12 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         return FVector::DotProduct(Center,ViewForward)+Direction*FVector::DotProduct(HalfExtent,LocalView);
     };
     const int32 BurnCount=TankDamageFire->GetInstanceCount();
-    const double HunterFront=DepthEdge(TankBodies,0,-1.);
-    const double SpriteFront=DepthEdge(TankSprites,0,-1.);
+    const double FirstTankFront=DepthEdge(TankBodies,0,-1.);
+    const double SecondTankFront=DepthEdge(TankBodies,1,-1.);
     bool bFireInFront=BurnCount>=4;
     // Both targets are at the same effect detail level in this fixture.
     for (int32 Index=0; Index<BurnCount; ++Index) {
-        bFireInFront&=DepthEdge(TankDamageFire,Index,1.)<(Index<BurnCount/2?HunterFront:SpriteFront);
+        bFireInFront&=DepthEdge(TankDamageFire,Index,1.)<(Index<BurnCount/2?FirstTankFront:SecondTankFront);
     }
     Check(TEXT("flames render in front of both tank bodies"),bFireInFront);
     Orcs[0].Velocity=FVector2f::ZeroVector;
@@ -123,12 +123,13 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
             LaunchOnly && Survived && !Orcs[0].Alive && ActiveCount(AirDefenseImpactSound)==2 && ActiveCount(CopterDeathSound)==1);
         Reset();Gold=100000;
         SpawnHorde(1);
+        const int32 PreviousInfantryDeaths=ActiveCount(InfantryDeathSound);
         Damage(0,1.f,1);
-        const bool NoEarlyDeath=Orcs[0].Alive && ActiveCount(InfantryDeathSound)==0;
+        const bool NoEarlyDeath=Orcs[0].Alive && ActiveCount(InfantryDeathSound)==PreviousInfantryDeaths;
         Damage(0,1000.f,1);
         Damage(0,1000.f,1);
         Check(TEXT("infantry death sound plays only when killed and does not repeat on a dead unit"),
-            NoEarlyDeath && !Orcs[0].Alive && ActiveCount(InfantryDeathSound)==1);
+            NoEarlyDeath && !Orcs[0].Alive && ActiveCount(InfantryDeathSound)==PreviousInfantryDeaths+1);
         Reset();Gold=100000;
     }
     bool AllTypes=true,AllTiers=true;
@@ -179,21 +180,42 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     }
     Check(TEXT("all nine distinct TechFront shot sounds load and neither machine gun uses them"),AllShotSounds&&LoadedShots.Num()==9);
     Check(TEXT("artillery and air defense cycle shot sounds only when firing"),ShotSoundsCycle);
-    Reset();Wave=1;SpawnHorde(96,true);UpdateCrowd();
+    Reset();StartWave();SpawnHorde(96);UpdateCrowd();
     int32 Tanks=0,Air=0;TSet<int32> Ids;
     for(const auto& O:Orcs){Tanks+=O.Kind==1;Air+=O.Kind==2;Ids.Add(O.Id);}
     Check(TEXT("regular waves contain infantry Hunter tanks and airborne copters with unique IDs"),Tanks==4&&Air==8&&Ids.Num()==96);
+    bool AtEntrance=Orcs.Num()==96;
+    for(const auto& O:Orcs) {
+        const float Offset=O.Position.X-MapEntranceX;
+        if(IsTank(O.Kind)) {
+            AtEntrance&=Offset>=45.f-TankGap&&Offset<=110.f;
+        } else {
+            AtEntrance&=Offset>=45.f&&Offset<=110.f&&
+                FMath::Abs(O.Position.Y-RoadCenter(O.Position.X))<=105.f+.01f&&Directions[Cell(O.Position)].X>0;
+        }
+    }
+    Check(TEXT("the regular wave enters at the left end of the road with a forward route"),AtEntrance);
     Check(TEXT("original 3D tank and aircraft meshes render independently of infantry sprites"),TankBodies->GetInstanceCount()==Tanks&&Copters->GetInstanceCount()==Air&&TankBodies->GetStaticMesh()&&Copters->GetStaticMesh());
     const FVector AirAt=EnemyLocation(Orcs[8]);Check(TEXT("copters fly above the terrain"),AirAt.Z-Height(AirAt.X,AirAt.Y)>300);
     const float AirHP=Orcs[8].Health;
     for(int32 Kind:{0,1,2,4,5})Damage(8,9999,Kind);
     Check(TEXT("ground weapons cannot damage copters even through direct damage entry"),Orcs[8].Alive&&Orcs[8].Health==AirHP);
+    Reset();StartBonusTankWave();
+    bool QueuedAtEntrance=BonusTankWave&&Wave==0&&Orcs.Num()==12;
+    for(int32 I=0;I<Orcs.Num();++I) {
+        const auto& O=Orcs[I];
+        QueuedAtEntrance&=IsTank(O.Kind)&&O.TankLane==I%3&&O.Position.X==MapEntranceX+65.f-(I/3)*TankGap;
+    }
+    Simulate(.25f);
+    Check(TEXT("bonus Hunter columns queue at the left entrance and advance towards the fort"),
+        QueuedAtEntrance&&Orcs[0].Position.X>MapEntranceX+65.f&&Orcs[1].Position.X>MapEntranceX+65.f&&
+        Orcs[2].Position.X>MapEntranceX+65.f);
     Reset();SpawnHorde(3);
     const FTransform TrailCamera = Camera->GetComponentTransform();
     Camera->SetWorldLocation(FVector(2600, 400, 900));
     Orcs[0].Kind=2; Orcs[0].Position={2000.f, 104.f}; Orcs[0].Velocity={20.f, -130.f};
     Orcs[1].Kind=1; Orcs[1].Position={2000.f, 0.f};
-    Orcs[2].Kind=3; Orcs[2].Position={2000.f, -185.f};
+    Orcs[2].Kind=1; Orcs[2].Position={2000.f, -185.f};
     const FVector AirStart=EnemyLocation(Orcs[0]);
     for (int32 Step=0; Step<160; ++Step) Simulate(.025f);
     const FVector AirEnd=EnemyLocation(Orcs[0]);
@@ -203,18 +225,32 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const auto* AirSection=AirTrailMesh->GetProcMeshSection(0);
     const auto* DustSection=TankDustMesh->GetProcMeshSection(0);
     const auto* TrackSection=TankTrackMesh->GetProcMeshSection(0);
-    bool BothTankTypes=false;
+    bool BothTankLanes=false;
     if (TrackSection) {
-        bool HunterTracks=false, SpriteTracks=false;
+        bool CenterLaneTracks=false, LeftLaneTracks=false;
         for (const auto& Vertex : TrackSection->ProcVertexBuffer) {
             const FVector& At=Vertex.Position;
-            HunterTracks|=FMath::Abs(At.Y)<42.;
-            SpriteTracks|=FMath::Abs(At.Y+185.)<52.;
+            CenterLaneTracks|=FMath::Abs(At.Y)<42.;
+            LeftLaneTracks|=FMath::Abs(At.Y+185.)<42.;
         }
-        BothTankTypes=HunterTracks && SpriteTracks;
+        BothTankLanes=CenterLaneTracks && LeftLaneTracks;
     }
-    Check(TEXT("copters emit air trails and both tank types emit dust and ground tracks"),
-        AirSection && !AirSection->ProcIndexBuffer.IsEmpty() && DustSection && !DustSection->ProcIndexBuffer.IsEmpty() && BothTankTypes);
+    Check(TEXT("copters emit air trails and Hunters emit dust and ground tracks in both lanes"),
+        AirSection && !AirSection->ProcIndexBuffer.IsEmpty() && DustSection && !DustSection->ProcIndexBuffer.IsEmpty() && BothTankLanes);
+    bool DustAtTrackCenters = !TankDust.IsEmpty();
+    uint32 DustSides[2] = {};
+    for (const auto& Puff : TankDust) {
+        const int32 Lane = Puff.Origin.Y > -92.5 ? 0 : 1;
+        const auto& Tank = Orcs[Lane + 1];
+        const double Age = VehicleTrailTime - Puff.BirthTime;
+        const double TankCenter = Tank.Position.X - Tank.Velocity.X * Age;
+        const double AcrossTrack = Puff.Origin.Y - Tank.Position.Y;
+        DustAtTrackCenters &= FMath::IsNearlyEqual(Puff.Origin.X, TankCenter, .1) &&
+            FMath::IsNearlyEqual(FMath::Abs(AcrossTrack), 31., .01);
+        DustSides[Lane] |= AcrossTrack < 0. ? 1u : 2u;
+    }
+    Check(TEXT("dust starts at the center of the hull along both treads in each lane"),
+        DustAtTrackCenters && DustSides[0] == 3 && DustSides[1] == 3);
     const FVector FirstMark=TankTracks.IsEmpty()?FVector::ZeroVector:TankTracks.First().Corners[0];
     const int32 MarkCount=TankTracks.Num(), DustCount=TankDust.Num();
     RecordVehicleTrail(Orcs[1], Orcs[1].Position, .1f);
@@ -239,7 +275,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     for (const USoundWave* Sound : TankDeathSounds) if (Sound && Sound->GetDuration() > 0) TankSamples.Add(Sound);
     bool DeathSoundsRotate = TankSamples.Num() == 4;
     for (int32 Index = 0; Index < Orcs.Num(); ++Index) {
-        Orcs[Index].Kind = Index % 2 == 0 ? 1 : 3;
+        Orcs[Index].Kind = 1;
         const int32 PreviousSound = NextTankDeathSound;
         Damage(Index, 1, 0);
         OneExplosionPerTank &= ActiveCombatExplosions.Num() == Index;
@@ -251,7 +287,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     }
     TSet<const UNiagaraSystem*> UsedExplosionSystems;
     for (const auto& Entry : ActiveCombatExplosions) UsedExplosionSystems.Add(Entry.Key->GetAsset());
-    Check(TEXT("both tank types spawn one of the two Hunter Niagara systems only when killed"),
+    Check(TEXT("tanks spawn one of the two Hunter Niagara systems only when killed"),
         OneExplosionPerTank && UsedExplosionSystems.Num() == 2 &&
         UsedExplosionSystems.Contains(TankExplosionSystems[0]) && UsedExplosionSystems.Contains(TankExplosionSystems[1]) &&
         Effects.IsEmpty() && Kills == 24 && Alive == 0);
@@ -313,16 +349,31 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const FTransform SavedCamera=Camera->GetComponentTransform();
     const FVector LightTarget=WorldAt(2200,0,40),LightEye=LightTarget+FVector(1050,600,850);
     Camera->SetWorldLocationAndRotation(LightEye,(LightTarget-LightEye).Rotation());
-    UpdateWeaponFX(0);
     const auto IsLit=[](auto L){return L->IsVisible();};
-    Check(TEXT("six visible Hunters each have two short soft headlights"),HeadlampOffsets.Num()==2&&
+    UpdateWeather(2.f);
+    UpdateTankHeadlights();
+    Check(TEXT("Hunter headlights do not illuminate the ground in daylight"),Algo::CountIf(HeadlightLights,IsLit)==0);
+    SetRainyWeather(true);
+    UpdateWeather(.25f);
+    UpdateTankHeadlights();
+    Check(TEXT("Hunter ground lights wait for the rain to darken the scene"),Algo::CountIf(HeadlightLights,IsLit)==0);
+    UpdateWeather(1.25f);
+    UpdateTankHeadlights();
+    Check(TEXT("six visible Hunters each have two short soft ground lights in dark rain"),HeadlampOffsets.Num()==2&&
         Algo::CountIf(HeadlightLights,IsLit)==12&&Algo::CountIf(HeadlightLights,[](auto L){
-            return L->IsVisible()&&L->IntensityUnits==ELightUnits::Lumens&&L->Intensity<20.f&&
+            return L->IsVisible()&&L->IntensityUnits==ELightUnits::Lumens&&L->Intensity>0.f&&L->Intensity<20.f&&
                 L->AttenuationRadius<250.f&&L->InnerConeAngle<L->OuterConeAngle*.25f;
         })==12);
     Camera->SetWorldRotation((LightEye-LightTarget).Rotation());
-    UpdateWeaponFX(0);
+    UpdateTankHeadlights();
     Check(TEXT("tank spotlights turn off when their reach is outside the camera view"),Algo::CountIf(HeadlightLights,IsLit)==0);
+    Camera->SetWorldRotation((LightTarget-LightEye).Rotation());
+    UpdateTankHeadlights();
+    Paused=true;
+    SetRainyWeather(false);
+    UpdateWeather(.1f);
+    Check(TEXT("switching to day extinguishes the ground lights even while paused"),Algo::CountIf(HeadlightLights,IsLit)==0);
+    UpdateWeather(2.f);
     Camera->SetWorldTransform(SavedCamera);
     Reset();Gold=100000;Build(0,3);SpawnHorde(2);
     for(int32 I=0;I<2;++I){Orcs[I].Kind=2;Orcs[I].Health=10000;Orcs[I].Position=FVector2f(Pads[0].Position.X+400+I*18,Pads[0].Position.Y);}
@@ -377,6 +428,17 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         int32 LoadedTanks=0,LoadedAir=0;for(const auto& O:Orcs){LoadedTanks+=O.Kind==1;LoadedAir+=O.Kind==2;}
         Check(TEXT("save load preserves enemy classes stable projectile targets and fourth tower level"),Saved&&Loaded&&LoadedTanks==2&&LoadedAir==4&&Pads[0].Kind==5&&Pads[0].Level==4&&Effects.Num()==1&&Effects[0].TargetId==Orcs[8].Id);
         IFileManager::Get().Delete(*SaveSlotPath(3));
+        Reset();StartBonusTankWave();
+        // Earlier saves identify this wave through its serialized enemy kind.
+        BonusTankWave=false;
+        for(auto& Orc:Orcs)Orc.Kind=3;
+        const bool SavedLegacyTank=SaveSlot(3);
+        Reset();
+        const bool LoadedLegacyTank=LoadSlot(3);
+        Check(TEXT("saved legacy tanks load as Hunter meshes and preserve the bonus wave and lanes"),
+            SavedLegacyTank&&LoadedLegacyTank&&BonusTankWave&&Alive==12&&Orcs[0].Kind==1&&
+            Orcs[0].TankLane==0&&TankBodies->GetInstanceCount()==12);
+        IFileManager::Get().Delete(*SaveSlotPath(3));
     }
     Reset();VerifyVeterancy(Check);
 }
@@ -393,8 +455,9 @@ void ASiegeGameMode::ReviewCombat() {
         auto Writer=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(Report,Writer);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("CombatChecks.json")));
         Shot=0;
     }
-    const TCHAR* Names[]={TEXT("Guardian"),TEXT("Artillery"),TEXT("Giant"),TEXT("AntiAir"),TEXT("Fortress"),TEXT("Commander"),TEXT("Tiers"),TEXT("Army"),TEXT("Overview"),TEXT("Headlights"),TEXT("AntiAirClose"),TEXT("AntiAirWake"),TEXT("CopterTrail"),TEXT("TankTracksAndDust"),TEXT("TankBurn"),TEXT("TankBurnMoving")};
+    const TCHAR* Names[]={TEXT("Guardian"),TEXT("Artillery"),TEXT("Giant"),TEXT("AntiAir"),TEXT("Fortress"),TEXT("Commander"),TEXT("Tiers"),TEXT("Army"),TEXT("Overview"),TEXT("Headlights"),TEXT("AntiAirClose"),TEXT("AntiAirWake"),TEXT("CopterTrail"),TEXT("TankTracksAndDust"),TEXT("TankBurn"),TEXT("TankBurnMoving"),TEXT("HeadlightsDay")};
     constexpr int32 PerformanceShot=UE_ARRAY_COUNT(Names);
+    constexpr int32 DayHeadlightsShot=PerformanceShot-1;
     if(Shot==PerformanceShot) {
         static double Begin=0,Previous=0;static TArray<float> Frames;
         if(Begin==0) {
@@ -402,6 +465,7 @@ void ASiegeGameMode::ReviewCombat() {
             for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=I<4000?0:I<6000?1:2;Orcs[I].Health=1000000;}
             for(int32 I=0;I<Pads.Num();++I)Build(I,I%TowerTypes);
             const FVector Target(2400,0,0),Eye(3150,4000,5700);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
+            SetRainyWeather(true);UpdateWeather(2.f);
             Begin=Previous=Now;UpdateCrowd();return;
         }
         const float Frame=Now-Previous;Previous=Now;
@@ -429,7 +493,7 @@ void ASiegeGameMode::ReviewCombat() {
     if(Now-Last<1.2)return;
     if(Captured){Captured=false;++Shot;if(Shot>=PerformanceShot){Last=0;return;}}
     else if(Last>0){UE_LOG(LogTemp,Display,TEXT("COMBAT PHOTO capture %s"),Names[Shot]);FScreenshotRequest::RequestScreenshot(Dir/(FString(Names[Shot])+TEXT(".png")),true,false);Captured=true;Last=Now;return;}
-    Reset();Gold=100000;Paused=true;DesignPhoto=Shot>=10;
+    Reset();Gold=100000;Paused=true;DesignPhoto=Shot>=10&&Shot!=DayHeadlightsShot;
     const bool MissilePhoto=Shot==3||Shot==10||Shot==11;
     if (Shot==14 || Shot==15) {
         const float TravelSpeed=Shot==15?96.f:0.f;
@@ -441,7 +505,7 @@ void ASiegeGameMode::ReviewCombat() {
         Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
         SpawnHorde(2);
         Orcs[0].Kind=1; Orcs[0].Position={2127-Travel,35}; Orcs[0].Health=120;
-        Orcs[1].Kind=3; Orcs[1].Position={2457-Travel,-35}; Orcs[1].Health=120;
+        Orcs[1].Kind=1; Orcs[1].Position={2457-Travel,-35}; Orcs[1].Health=120;
         GameTime=0;
         for (auto& Orc : Orcs) Orc.Velocity={TravelSpeed,0};
         for (int32 Step=0; Step<Steps; ++Step) {
@@ -452,11 +516,12 @@ void ASiegeGameMode::ReviewCombat() {
     } else if (Shot==12 || Shot==13) {
         const bool Airborne=Shot==12;
         const FVector Target=WorldAt(Airborne?2450.f:2250.f, 0, Airborne?330.f:43.f);
-        const FVector Eye=Target+FVector(110, Airborne?900.f:630.f, Airborne?350.f:440.f);
+        const FVector Eye=Target+FVector(110, Airborne?900.f:420.f, Airborne?350.f:760.f);
         Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
         SpawnHorde(2);
         Orcs[0].Kind=Airborne?2:1; Orcs[0].Position={2000.f, Airborne?25.f:0.f};
-        Orcs[1].Kind=Airborne?2:3; Orcs[1].Position={2140.f, Airborne?-148.f:-185.f};
+        Orcs[1].Kind=Airborne?2:1; Orcs[1].Position={2140.f, Airborne?-148.f:-185.f};
+        if (!Airborne) for (auto& Tank : Orcs) Tank.Health=TankMaxHealth(Wave);
         for (int32 Step=0; Step<144; ++Step) Simulate(.025f);
         DrawVehicleTrails();
     } else if(Shot<6||MissilePhoto) {
@@ -494,8 +559,9 @@ void ASiegeGameMode::ReviewCombat() {
         for(int32 I=0;I<Pads.Num();++I)Build(I,I%TowerTypes);Wave=3;SpawnHorde(100,true);UpdateCrowd();UpdateTowers(.11f);UpdateWeaponFX(0);
         const FVector Target(2400,0,0),Eye(3150,4000,5700);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());Selected=4;
     } else {
-        SpawnHorde(6);for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=1;Orcs[I].Position=FVector2f(2000+(I/3)*360,((I%3)-1)*185);}
+        SpawnHorde(6);for(int32 I=0;I<Orcs.Num();++I){Orcs[I].Kind=1;Orcs[I].Health=TankMaxHealth(Wave);Orcs[I].Position=FVector2f(2000+(I/3)*360,((I%3)-1)*185);}
         const FVector Target=WorldAt(2200,0,45),Eye=Target+FVector(1050,600,850);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
+        SetRainyWeather(Shot!=DayHeadlightsShot);UpdateWeather(2.f);
     }
     NoticeTime=0;UpdateCrowd();UpdateWeaponFX(0);
     UE_LOG(LogTemp,Display,TEXT("COMBAT PHOTO prepared %s"),Names[Shot]);Last=Now;

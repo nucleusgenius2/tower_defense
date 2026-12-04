@@ -136,7 +136,12 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("keyboard pan and wheel zoom respond immediately and stop without easing"),KeysAndZoom&&Stopped.Equals(Camera->GetComponentTransform(),.000001));
 
     for(int32 I=0;I<300;++I) ApplyCameraInput(Input,1.f/30);
-    Check(TEXT("camera pan and zoom retain map bounds"),FMath::Abs(CameraFocus.X-TerrainCenterX)<=900&&FMath::Abs(CameraFocus.Y)<=650&&CameraZoom>=3600&&CameraZoom<=9200);
+    Check(TEXT("camera pan and zoom retain map bounds"),CameraFocus.X>=MapEntranceX&&CameraFocus.X<=TerrainCenterX+900&&FMath::Abs(CameraFocus.Y)<=650&&CameraZoom>=3600&&CameraZoom<=9200);
+
+    ResetView(3600,55,90);
+    Input=Idle;Input.Keys=FVector2D(-1,0);
+    for(int32 I=0;I<300;++I) ApplyCameraInput(Input,.05f);
+    Check(TEXT("camera can pan to the road entrance at minimum zoom"),CameraFocus.X==MapEntranceX);
 
     CameraFocus=SavedFocus;CameraOrbit=SavedOrbit;CameraZoom=SavedZoom;
     CameraDragging=false;CameraDragSize=FIntPoint::ZeroValue;

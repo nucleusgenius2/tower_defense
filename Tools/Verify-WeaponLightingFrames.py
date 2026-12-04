@@ -1,4 +1,4 @@
-"""Verify actual rendered terrain lighting, smoke and tank running-gear motion.
+"""Verify rendered terrain lighting, smoke and projectiles.
 
 Run after Launch-Game.ps1 -LightReview at 1600x1000. All writes stay in the
 given F: verification folder; no external dependencies beyond NumPy/Pillow.
@@ -54,12 +54,6 @@ d=pair('SmokeOnly','SmokeDisabled',(300,260,1150,600))
 dark=int(np.sum(d.mean(axis=2)<-3))
 check('the lingering artillery wake darkens the scene after impact',dark>2000 and d.mean()<-.3,
       darkened_pixels=dark,mean_rgb_change=d.mean(axis=(0,1)).tolist())
-tread=np.abs(pair('TracksPhase0','TracksPhase1',(612,574,790,608)))
-hull=np.abs(pair('TracksPhase0','TracksPhase1',(640,495,745,540)))
-moving=int(np.sum(tread.max(axis=2)>5));hull_change=float(np.mean(hull.max(axis=2)>5))
-check('plain tank atlas remains fixed without running gear deformation',moving<100 and tread.mean()<1 and hull_change<.01,
-      changed_tread_pixels=moving,hull_changed_fraction=hull_change,
-      tread_mean_change=float(tread.mean()),hull_mean_change=float(hull.mean()))
 flight=json.loads((folder/'NativeFlightChecks.json').read_text(encoding='utf-8-sig'))
 for frame in flight['checks']:
     name=frame['name']

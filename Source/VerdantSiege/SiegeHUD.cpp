@@ -272,7 +272,7 @@ void ASiegeHUD::DrawHUD() {
         Text(ASiegeGameMode::IsVeteran(P)?TEXT("ВЕТЕРАН  ·  УРОН +30%"):FString::Printf(TEXT("Ветеранство: %d / %d убийств"),P.Experience,ASiegeGameMode::VeteranKills),X+18,Y+113,10,ASiegeGameMode::IsVeteran(P)?Gold:Muted);
     }
     bool CanWave=Game->Alive==0&&Game->WaveRemaining==0&&!Game->Finished&&!Game->Stress;
-    if(Button(Game->TankSpriteWave?TEXT("ТАНКИ-СПРАЙТЫ В ПУТИ"):TEXT("ДОП. ВОЛНА: ТАНКИ-СПРАЙТЫ [T]"),1252,H-216,322,32,CanWave))Game->StartTankSpriteWave();
+    if(Button(Game->BonusTankWave?TEXT("ТАНКИ HUNTER В ПУТИ"):TEXT("ДОП. ВОЛНА: ТАНКИ HUNTER [T]"),1252,H-216,322,32,CanWave))Game->StartBonusTankWave();
     Text(FString::Printf(TEXT("ВОЛНА  %02d / 10"),Game->Wave),1264,H-168,12,Ivory);
     if(Button(Game->Paused?TEXT("ПРОДОЛЖИТЬ"):TEXT("ПАУЗА  [P]"),1252,H-145,156,34,Game->Paused))Game->SetPaused(!Game->Paused);
     if(Button(FString::Printf(TEXT("×%.0f  [F]"),Game->Speed),1418,H-145,156,34))Game->SetSpeed();

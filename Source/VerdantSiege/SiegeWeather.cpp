@@ -384,6 +384,8 @@ void ASiegeGameMode::UpdateWeather(float DeltaSeconds)
                     Audio->Stop();
             }
         }
+        if (Paused || MenuOpen || Finished)
+            UpdateTankHeadlights();
     }
 
     const float PreviousWetness = SurfaceWetness;

@@ -1,5 +1,4 @@
 #include "SiegeWorld.h"
-#include "SiegeTankSpriteLayout.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -220,15 +219,24 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         }
         Reset();Effects.Add({A,B,.2f,.3f,2});UpdateWeaponFX(0);
         Check(TEXT("laser has continuous sampled real lighting and a bright ground impact"),VisibleLights()>=5&&CombatLights.ContainsByPredicate([&](auto L){return L->IsVisible()&&L->Intensity>=2500&&FVector::DistSquared(L->GetComponentLocation(),B+FVector(0,0,20))<1;}));
-        Reset();StartTankSpriteWave();for(auto& O:Orcs)O.Position.X+=2300;UpdateCrowd();FTransform Before,After;
-        TankSprites->GetInstanceTransform(0,Before);const float View=TankSprites->PerInstanceSMCustomData[0];
-        UpdateCrowd();Check(TEXT("stopped sprite tanks preserve their atlas view"),TankSprites->PerInstanceSMCustomData[0]==View);
-        Orcs[0].Position.X+=9;UpdateCrowd();TankSprites->GetInstanceTransform(0,After);
-        Check(TEXT("moving tank keeps its fixed atlas image"),TankSprites->PerInstanceSMCustomData[0]==View&&After.GetLocation().X>Before.GetLocation().X);
-        // Reconstruct the authored lowest tread point in world space.
-        const auto& Rows=SiegeTankArt::ContactRow;bool Grounded=true;
-        for(int32 I=0;I<Orcs.Num();++I){FTransform T;TankSprites->GetInstanceTransform(I,T);const int32 Frame=FMath::RoundToInt(TankSprites->PerInstanceSMCustomData[I]);const FVector Foot=T.GetLocation()-Camera->GetUpVector()*((Rows[Frame]/512-.5f)*280);Grounded&=Foot.Z>=Height(Orcs[I].Position.X,Orcs[I].Position.Y)+3.9f;}
-        Check(TEXT("each sprite view anchors the lowest tread above sampled terrain"),Grounded);
+        Reset();StartBonusTankWave();
+        Check(TEXT("bonus wave spawns twelve Hunter meshes without consuming a standard wave"),
+            Wave==0&&Alive==12&&BonusTankWave&&TankBodies->GetStaticMesh()&&TankBodies->GetInstanceCount()==12&&
+            !Orcs.ContainsByPredicate([](const FSiegeOrc& Orc){return !IsTank(Orc.Kind)||Orc.Health!=BonusTankHealth;}));
+        UpdateCrowd();
+        FTransform Before,After;
+        const bool HadTank=TankBodies->GetInstanceTransform(0,Before);
+        Simulate(.25f);UpdateCrowd();
+        Check(TEXT("bonus wave Hunter meshes advance along their lanes"),
+            HadTank&&TankBodies->GetInstanceTransform(0,After)&&After.GetLocation().X>Before.GetLocation().X&&
+            FMath::IsNearlyEqual(After.GetLocation().Y,Before.GetLocation().Y));
+        bool Grounded=TankBodies->GetInstanceCount()==Orcs.Num();
+        for(int32 I=0;I<Orcs.Num();++I) {
+            FTransform Tank;
+            Grounded&=TankBodies->GetInstanceTransform(I,Tank)&&
+                Tank.GetLocation().Equals(WorldAt(Orcs[I].Position.X,Orcs[I].Position.Y,5),.01);
+        }
+        Check(TEXT("each Hunter mesh follows the sampled terrain height"),Grounded);
         VerifyCombat(Check);
         auto R=MakeShared<FJsonObject>();R->SetBoolField(TEXT("passed"),Passed);R->SetArrayField(TEXT("checks"),Checks);FString JSON;auto W=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(R,W);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("WeaponLightingChecks.json")));
         Shot=FParse::Param(FCommandLine::Get(),TEXT("SiegeNativeOnly"))?14:0;
@@ -258,9 +266,13 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         if(Shot==17){Build(5,7);Pads[4].Cooldown=0;Pads[5].Cooldown=0;UpdateTowers(.01f);for(auto& E:Effects)if(E.Kind==14||E.Kind==0)E.Life=E.MaxLife*.45f;}
         const FVector Target=Pad+FVector(430,220,80);Eye=Target+FVector(950,-1300,1150);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
     } else {
-        StartTankSpriteWave();Paused=true;for(auto& O:Orcs)O.Position.X+=2350;
+        StartBonusTankWave();Paused=true;for(auto& O:Orcs)O.Position.X+=2350-MapEntranceX;
         Eye=P+FVector(700,1100,900);if(Shot==9)Eye=P+FVector(300,1300,680);
         Camera->SetWorldLocationAndRotation(Eye,(P-Eye).Rotation());
+        if(Shot!=9) {
+            for(int32 Step=0;Step<(Shot==7?80:120);++Step)Simulate(.025f);
+            DrawVehicleTrails();
+        }
     }
     if(Shot!=6&&Shot<14&&!(Shot>=7&&Shot<=9))Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());
     NoticeTime=0;UpdateCrowd();UpdateWeaponFX(0);

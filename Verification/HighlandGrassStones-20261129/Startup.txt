@@ -1,3 +1,0 @@
-Live game: process 73256, UnrealEditor-VerdantSiege-58711.dll.
-[2026.11.28-21.37.39:604][  0]LogTemp: Display: Painted grass stones: 20.000 percent of 7440 ordinary highland grass samples; lowlands, canopy, real grass, sand, roads and foundations excluded.
-[2026.11.28-21.37.39:755][  0]LogTemp: Display: Verdant Siege ready: 18 approved concrete platforms, 0 rock build pads, 12288 navigation cells.

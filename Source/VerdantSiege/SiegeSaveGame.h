@@ -64,7 +64,7 @@ public:
     UPROPERTY() bool Paused=false;
     UPROPERTY() bool Finished=false;
     UPROPERTY() bool Stress=false;
-    UPROPERTY() bool TankSpriteWave=false;
+    UPROPERTY() bool BonusTankWave=false;
     UPROPERTY() FVector CameraFocus=FVector::ZeroVector;
     UPROPERTY() FRotator CameraOrbit=FRotator::ZeroRotator;
     UPROPERTY() double CameraZoom=7000;

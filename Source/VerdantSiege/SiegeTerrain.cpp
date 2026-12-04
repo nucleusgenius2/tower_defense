@@ -42,7 +42,6 @@ float Grain(float X,float Y) {
     return Noise(X*.0037f,Y*.0037f)*.58f+Noise(X*.0082f+19,Y*.0082f)*.28f+Noise(X*.019f,Y*.019f+43)*.14f;
 }
 
-constexpr float DetailedHalfWidth=4800.f;
 constexpr float DetailedHalfHeight=4000.f;
 constexpr float BackgroundTransition=1000.f;
 
@@ -151,7 +150,7 @@ float ASiegeGameMode::Height(float X,float Y) {
 FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
 
 bool ASiegeGameMode::Walkable(float X,float Y,float Margin) {
-    return X>=15+Margin && X<=4780-Margin && FMath::Abs(Y)<=Edge(X,Y>0?1:-1)-26-Margin;
+    return X>=MapEntranceX+15+Margin && X<=4780-Margin && FMath::Abs(Y)<=Edge(X,Y>0?1:-1)-26-Margin;
 }
 
 UStaticMeshComponent* ASiegeGameMode::Piece(FName Mesh,FVector P,FVector S,UMaterialInstanceDynamic* M,FRotator R) {
@@ -244,7 +243,7 @@ void ASiegeGameMode::CreateScenery() {
     Piece(TEXT("Cube"),Base+FVector(70,0,38),FVector(.35f,2.7f,.8f),MetalMaterial);
     for(int32 I=-3;I<=3;++I)Piece(TEXT("Cube"),Base+FVector(70,I*33,80),FVector(.4f,.07f,1.3f),BrassMaterial);
     // Entry cairns frame the direction of the horde.
-    for(int32 Side:{-1,1})for(int32 I=0;I<3;++I)Piece(TEXT("Cube"),WorldAt(95,Side*370,38+I*25),FVector(.65f-I*.1f,.55f-I*.08f,.23f),StoneMaterial,FRotator(0,I*13,0));
+    for(int32 Side:{-1,1})for(int32 I=0;I<3;++I)Piece(TEXT("Cube"),WorldAt(MapEntranceX+95,Side*370,38+I*25),FVector(.65f-I*.1f,.55f-I*.08f,.23f),StoneMaterial,FRotator(0,I*13,0));
 }
 
 void ASiegeGameMode::CreateTower(int32 Index) {

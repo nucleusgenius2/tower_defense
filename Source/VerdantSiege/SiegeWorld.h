@@ -44,7 +44,7 @@ struct FSiegeOrc {
     float Health=60, Phase=0, Slow=0;
     int32 Next=-1;
     bool Alive=true;
-    int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship, 3 sprite tank.
+    int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship.
     int32 TankLane=-1;
     TOptional<float> LastTrailX;
     float NextBurnSmokeTime=0;
@@ -102,7 +102,7 @@ struct FSiegeTankTrackSegment {
 struct FSiegeTankDustPuff {
     FVector Origin;
     double BirthTime;
-    float Strength, Seed;
+    float Strength, Seed, LateralDrift;
 };
 
 struct FSiegeTankBurnSmoke {
@@ -148,10 +148,11 @@ public:
     FVector WorldAt(float X,float Y,float Offset=0) const;
     void StartWave();
     void SpawnHorde(int32 Count,bool AcrossMap=false);
-    void StartTankSpriteWave();
+    void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
-    static bool IsTank(int32 Kind){return Kind==1||Kind==3;}
-    static float TankMaxHealth(int32 Kind,int32 Wave){return Kind==3?600.f:550.f+Wave*90.f;}
+    static bool IsTank(int32 Kind){return Kind==1;}
+    static float TankMaxHealth(int32 Wave){return 550.f+Wave*90.f;}
+    static constexpr float BonusTankHealth=600.f;
     static constexpr float TankGap=360.f;
     bool Build(int32 Pad,int32 Kind);
     bool UsesTestRules() const {return TestMode||Stress;}
@@ -203,7 +204,7 @@ public:
     float GameTime=0,Speed=1,SimMilliseconds=0,FrameMilliseconds=16;
     float SpawnClock=0,Intermission=0;
     bool Paused=false,Finished=false,Stress=false;
-    bool TankSpriteWave=false;
+    bool BonusTankWave=false;
     bool MenuOpen=false;
     bool ReadyToPlay=false;
     FString LoadingStatus=TEXT("Подготовка карты");
@@ -251,8 +252,6 @@ public:
     void DrawVehicleTrails();
     void ClearVehicleTrails();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSprites;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankSpriteShadows;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Copters;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Missiles;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CombatLights;
@@ -266,7 +265,6 @@ public:
     TSet<int32> NativeParticlesUsed;
     int32 NativeVisualSerial=0;
     UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> HeadlightLights;
-    UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> TankTailLights;
     TArray<FVector> HeadlampOffsets;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> CombatModelMaterials;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WeaponTints;
@@ -289,8 +287,11 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoverShrubMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GrassVolumeMaterial;
 
-    static constexpr int32 NX=192,NY=64;
+    static constexpr float TerrainCenterX=2400.f;
+    static constexpr float DetailedHalfWidth=4800.f;
+    static constexpr float MapEntranceX=TerrainCenterX-DetailedHalfWidth;
     static constexpr float Grid=25.f;
+    static constexpr int32 NX=static_cast<int32>((4800.f-MapEntranceX)/Grid),NY=64;
     TArray<int32> Distance,Heads;
     TArray<FVector2f> Directions,NextPositions;
     TArray<uint8> Blocked;
@@ -298,7 +299,6 @@ public:
     FQuat CrowdViewRotation=FQuat::Identity;
     int32 CorpseCursor=0;
 private:
-    static constexpr float TerrainCenterX=2400.f;
     static constexpr float TerrainRadius=20000.f;
     void CreateTerrain();
     void CreateFoundation(FVector Position);
@@ -355,6 +355,7 @@ private:
     void Simulate(float Dt);
     void UpdateCrowd();
     void UpdateTowers(float Dt);
+    void UpdateTankHeadlights();
     void UpdateWeaponFX(float Dt);
     void LoadNativeWeapons();
     void AdvanceNativeWeapon(UParticleSystemComponent& Component,float Dt);
@@ -363,7 +364,6 @@ private:
     void CreateCombatMeshes();
     void VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check);
     void ReviewCombat();
-    void ReviewTankSprites();
     void ReviewWeaponLighting();
     void VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check);
     void ReviewVeterancy();
