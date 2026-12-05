@@ -12,6 +12,7 @@ struct FSiegeSavedOrc {
     UPROPERTY() float Health=0;
     UPROPERTY() float Phase=0;
     UPROPERTY() float Slow=0;
+    UPROPERTY() float BurnUntil=0.f;
     UPROPERTY() bool Alive=false;
     UPROPERTY() int32 Kind=0;
     UPROPERTY() int32 Id=0;
@@ -54,7 +55,8 @@ UCLASS()
 class USiegeSaveGame : public USaveGame {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentVersion=11;
+    static constexpr int32 UnifiedLaserVersion=14;
+    static constexpr int32 CurrentVersion=UnifiedLaserVersion;
     UPROPERTY() int32 Version=CurrentVersion;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
@@ -87,5 +89,7 @@ public:
     UPROPERTY() TArray<FSiegeSavedOrc> Orcs;
     UPROPERTY() TArray<FSiegeSavedEffect> Effects;
     UPROPERTY() TArray<FTransform> Corpses;
+    UPROPERTY() TArray<float> CorpseExpirations;
+    UPROPERTY() TArray<float> CorpseBurnExpirations;
     UPROPERTY() TArray<FSiegeTankWreck> TankWrecks;
 };

@@ -41,6 +41,7 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("save-load test has an unused slot on F:"),Isolated);
     if(!Isolated){Reset();return;}
     Gold=5000;Build(0,0);Build(4,1);Build(13,2);Upgrade(0);
+    GameTime=17.5f;
     SpawnHorde(13,true);Damage(0,10000,0);UpdateCrowd();
     GameTime=29.5f;
     Orcs.Last().Kind=1;Orcs.Last().Position={2250,0};
@@ -67,6 +68,10 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
         Camera->GetComponentLocation().Equals(Eye,.01));
     Check(TEXT("loading preserves tower HP and an already paid repair"),
         Loaded&&Pads[4].Health==625.f&&Pads[4].Repairing);
+    Check(TEXT("loading restores an infantry corpse partway through its fade"),
+        Loaded&&CorpseExpirations.Num()==1&&CorpseExpirations[0]==32.5f&&
+        Corpses->PerInstanceSMCustomData.Num()==2&&Corpses->PerInstanceSMCustomData[0]==.5f&&
+        Corpses->PerInstanceSMCustomData[1]==0.f);
     FTransform LoadedWreckPose;
     Check(TEXT("loading preserves the Hunter wreck pose and its remaining lifetime"),
         Loaded&&TankWrecks.Num()==1&&TankWrecks[0].ExpiresAt==44.5f&&HunterWrecks->GetInstanceCount()==1&&

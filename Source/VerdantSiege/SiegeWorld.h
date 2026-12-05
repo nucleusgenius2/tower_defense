@@ -44,6 +44,7 @@ struct FSiegeOrc {
     FVector2f Position=FVector2f::ZeroVector,Velocity=FVector2f::ZeroVector;
     FVector2f InfantryHeading=FVector2f::ZeroVector;
     int32 InfantrySpriteRow=INDEX_NONE;
+    float BurnUntil=0.f;
     float Health=60, Phase=0, Slow=0;
     int32 Next=-1;
     bool Alive=true;
@@ -89,21 +90,27 @@ struct FSiegeTowerShotSounds {
 };
 
 struct FSiegeEffect {
+    static constexpr int32 VioletLaserBeam=2;
+    static constexpr int32 BlueLaserBeam=3;
+    static constexpr int32 VioletLaserImpact=8;
     static constexpr int32 FortressImpact=9;
+    static constexpr int32 RedLaserImpact=10;
     static constexpr int32 ArtilleryWake=12;
     static constexpr int32 Flamethrower=15;
     static constexpr int32 ArtilleryWave=16;
     static constexpr int32 ArtilleryMuzzle=17;
     static constexpr int32 MachineGunMuzzle=18;
-    static constexpr int32 VioletTankImpact=20;
-    static constexpr int32 BlueTankImpact=21;
-    static constexpr int32 RedTankImpact=22;
-    static constexpr float FortressImpactLifetime=5.f/30.f;
-    static constexpr float LaserTankImpactLifetime=.43f;
-    static constexpr float LaserTankFlashLifetime=.15f;
+    static constexpr int32 ElectricImpact=19;
+    static constexpr int32 VeteranElectricImpact=20;
+    static constexpr int32 TracerMuzzle=21;
+    static constexpr float LaserImpactLifetime=.28f;
+    static constexpr float LaserImpactCycle=.48f;
+    static constexpr float LaserImpactFrameCount=30.f;
+    static constexpr float RedLaserBeamLifetime=.17f;
     static constexpr float ArtilleryMuzzlePeakTime=.16f;
     static constexpr float ArtilleryMuzzleDuration=.52f;
     static constexpr float ArtilleryMuzzleSmokeDuration=1.65f;
+    static constexpr float TracerMuzzleDuration=.13f;
     static constexpr float ArtillerySmokeLifetime=1.4f;
     static constexpr float HellcoreSmokeLifetime=62.f/30.f;
 
@@ -119,7 +126,13 @@ struct FSiegeEffect {
     bool RetargetInfantry=false;
     bool VeteranArtillery=false;
 
-    bool IsSustainedLaser() const { return (Kind==2||Kind==3)&&Damage>0; }
+    bool IsSustainedLaser() const { return (Kind==VioletLaserBeam||Kind==BlueLaserBeam)&&Damage>0; }
+    bool IsElectricImpact() const { return Kind==ElectricImpact||Kind==VeteranElectricImpact; }
+    bool IsEnergyImpact() const { return (Kind>=VioletLaserImpact&&Kind<=RedLaserImpact)||IsElectricImpact(); }
+    static float LaserImpactFrame(float Age,float Cycle=LaserImpactCycle) {
+        const float Frame=FMath::Fmod(FMath::Max(Age,0.f),Cycle)*(LaserImpactFrameCount/Cycle);
+        return FMath::Min(Frame,LaserImpactFrameCount-.001f);
+    }
 };
 struct FSiegeNumber {
     static constexpr float DamageDuration=.65f,RewardDuration=1.2f;
@@ -206,7 +219,8 @@ public:
     static float Edge(float X,int32 Side);
     static float RoadCenter(float X);
     static bool Walkable(float X,float Y,float Margin=0);
-    static constexpr int32 FlamethrowerTower=8,TowerTypes=FlamethrowerTower+1,MaxTowerLevel=4;
+    static constexpr int32 FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
+    static constexpr int32 TowerTypes=FlamethrowerTower+1,MaxTowerLevel=4;
     static const FSiegeTowerSpec& TowerSpec(int32 Kind);
     static float TowerRange(int32 Kind,int32 Level=1){return TowerSpec(Kind).Range+(Level-1)*(Kind==FlamethrowerTower?75:100);}
     static float TowerDamage(int32 Kind,int32 Level){return TowerSpec(Kind).Damage*(1+(Level-1)*.65f);}
@@ -215,7 +229,7 @@ public:
     static int32 VeteranBars(const FSiegePad& Pad){return IsVeteran(Pad)?0:FMath::Clamp(Pad.Experience/KillsPerBar,0,3);}
     static float TowerDamage(const FSiegePad& Pad){return TowerDamage(Pad.Kind,Pad.Level)*(IsVeteran(Pad)?1.3f:1.f);}
     static float TowerReload(int32 Kind,int32 Level){return TowerSpec(Kind).Reload/(1+(Level-1)*.18f);}
-    static bool IsSustainedLaserTower(int32 Kind){return Kind==2||Kind==4;}
+    static int32 FortressBeamKind(const FSiegePad& Pad){return IsVeteran(Pad)?FSiegeEffect::VioletLaserBeam:FSiegeEffect::BlueLaserBeam;}
     static constexpr int32 LaserPulseCount=8;
     static constexpr float LaserPulseInterval=.5f,LaserDuration=LaserPulseInterval*LaserPulseCount;
     FVector WorldAt(float X,float Y,float Offset=0) const;
@@ -232,14 +246,18 @@ public:
     static float TankMaxHealth(int32 Wave){return 550.f+Wave*90.f;}
     static constexpr float BonusTankHealth=600.f;
     static constexpr float TankGap=360.f;
+    static constexpr float VehicleScaleMultiplier=1.25f;
+    static constexpr float TankScale=2.5f*VehicleScaleMultiplier;
+    static constexpr float TankTrackOuter=41.f*VehicleScaleMultiplier;
     bool Build(int32 Pad,int32 Kind);
     bool UsesTestRules() const {return TestMode||Stress;}
     bool CanAfford(int32 Cost) const {return UsesTestRules()||Gold>=Cost;}
     static int32 TowerCost(int32 Kind){return Kind>=0&&Kind<TowerTypes?TowerSpec(Kind).Cost:MAX_int32;}
     static bool CanTarget(int32 TowerKind,int32 EnemyKind){return (TowerKind==3)==(EnemyKind==2);}
     FVector EnemyLocation(const FSiegeOrc& Enemy) const;
-    FVector TankLaserContact(const FSiegeOrc& Tank, FVector From, FVector& Normal) const;
-    void AddTankLaserImpact(int32 BeamKind, FVector Contact, FVector Normal, float Age);
+    FVector LaserContact(const FSiegeOrc& Enemy,const FVector& Origin) const;
+    void AddEnergyImpact(const FSiegeEffect& Beam,float Duration,float Age);
+    void FadeEnergyImpact(const FSiegeEffect& Beam,float BeamAge,float FadeAge);
     FTransform TankTransform(const FSiegeOrc& Tank) const;
     void RefreshCombatMeshes();
     void BeginPlacement(int32 Kind);
@@ -313,8 +331,11 @@ public:
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Crowd;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Corpses;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InfantryBurnFire;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> WeaponFX;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> MuzzleFX;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> LaserMuzzleFX;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> LaserImpactFX;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ProjectileCores;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> NativeTracers;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HellcoreProjectiles;
@@ -348,7 +369,7 @@ public:
     double VehicleTrailTime = 0;
     static constexpr float CopterSpeed = 142.f;
     static constexpr float CopterAltitude = 330.f;
-    static constexpr float CopterScale = 2.1f;
+    static constexpr float CopterScale = 2.1f*VehicleScaleMultiplier;
     static constexpr int32 CopterColumns = 3;
     static constexpr float CopterSpacing = 185.f;
     void PrimeVehicleTrailMaterials();
@@ -383,6 +404,7 @@ public:
     float TeslaModelScale=1.f;
     UMaterialInstanceDynamic* TowerMaterials[TowerTypes][MaxTowerLevel]={};
     UMaterialInstanceDynamic* VeteranTowerMaterials[MaxTowerLevel]={};
+    UMaterialInstanceDynamic* VeteranFortressMaterial=nullptr;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> BuildPortraits;
     UPROPERTY() TObjectPtr<UTexture2D> ResourceFrame;
     UPROPERTY() TObjectPtr<UTexture2D> EscMenuFrame;
@@ -411,8 +433,15 @@ public:
     TArray<uint8> Blocked;
     TArray<FTransform> Transforms;
     FQuat CrowdViewRotation=FQuat::Identity;
-    int32 CorpseCursor=0;
 private:
+    static constexpr float CorpseLifetimeSeconds=15.f;
+    static constexpr float CorpseFadeSeconds=2.f;
+    static constexpr float InfantryBurnSeconds=1.6f;
+    static constexpr float CorpseBurnSeconds=3.5f;
+    TArray<float> CorpseExpirations;
+    TArray<float> CorpseBurnExpirations;
+    void UpdateInfantryCorpses();
+    void DrawInfantryBurns(const FQuat& Billboard);
     static constexpr float TerrainRadius=20000.f;
     static constexpr int32 InfantryColumns=8;
     static constexpr float InfantrySpacing=48.f;
@@ -449,7 +478,6 @@ private:
     void SpawnTankExplosion(const FSiegeOrc& Tank);
     void SpawnCopterExplosion(FVector Position);
     void SpawnCopterMissileImpact(FVector Position);
-    void SpawnElectricImpact(FVector Position, bool bVeteran);
     void SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge = 0.f);
     void SpawnArtilleryDust(FVector Position, float Age, bool bVeteran = false);
     void UpdateArtilleryDust(float Dt);
@@ -470,12 +498,11 @@ private:
     UPROPERTY() TObjectPtr<UNiagaraSystem> CopterFireball;
     UPROPERTY() TObjectPtr<UNiagaraSystem> CopterFireballAlternate;
     UPROPERTY() TObjectPtr<UNiagaraSystem> CopterMissileFireball;
-    UPROPERTY() TObjectPtr<UNiagaraSystem> ElectricImpactBlue;
-    UPROPERTY() TObjectPtr<UNiagaraSystem> ElectricImpactOrange;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> TankDeathSounds;
     UPROPERTY() TObjectPtr<USoundWave> ArtilleryImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> AirDefenseImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> LaserImpactSound;
+    UPROPERTY() TObjectPtr<USoundWave> VioletLaserShot;
     UPROPERTY() TObjectPtr<USoundWave> ElectricImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> InfantryDeathSound;
     UPROPERTY() TObjectPtr<USoundWave> CopterDeathSound;
@@ -513,18 +540,21 @@ private:
     void CreateTowerMaterials(UMaterialInterface* GrayParent, UMaterialInterface* BlueParent);
     UMaterialInstanceDynamic* TowerMaterial(const FSiegePad& Pad) const;
     FVector TowerMuzzle(const FSiegePad& Pad, int32 Index) const;
-    FVector AimTower(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target);
+    bool TurnTower(FSiegePad& Pad,const FVector& Target,float Dt);
+    FVector AimTowerBarrel(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target);
     void ApplyTowerBarrelAim(const FSiegePad& Pad) const;
     static FVector TowerShotDirection(int32 Kind,const FVector& Origin,const FVector& Target,float Progress=0.f);
     void Simulate(float Dt);
     void UpdateCrowd();
     int32 FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly=false) const;
     void UpdateTowers(float Dt);
+    void FireVerificationTowers(float Dt);
     void UpdateTowerHealth(float Dt);
     bool Repair(int32 Pad);
     void ClearTower(int32 Pad);
     ESiegeTowerCommand TowerCommand=ESiegeTowerCommand::None;
     static constexpr float FlameEmissionTime = .26f;
+    FVector FlamethrowerEnd(const FSiegePad& Pad) const;
     void FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle);
     void DrawFlamethrowers();
     void UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,float Dt);
@@ -632,5 +662,5 @@ private:
     void NinePatch(UTexture2D* Texture,float X,float Y,float Width,float Height,float Border);
     bool MenuButton(const FString& Label,float X,float Y,float Width,float Height,bool Danger=false,bool Enabled=true,bool Selected=false);
     bool Button(const FString& Label,float X,float Y,float W,float H,bool Active=false);
-    void Ring(FVector Position,float Radius,FLinearColor Color,float Thickness=1.5f);
+    void DrawTowerRange(FVector Position,float Radius,float Opacity);
 };

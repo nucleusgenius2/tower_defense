@@ -8,8 +8,21 @@
     "Turret P1_4C P.blend": "cf639e3a79d93254ee15efd6c44ee783c84cca0cee8642fce8d070fb0a1ccdb4"
   },
   "textures": "Lossless original 2048 px PNG base colors. Masks store the original metallic and roughness in red and green, the gameplay accent selection in blue and the original UV coverage in alpha.",
-  "adaptations": "The artillery D01 barrel has two decorative side outlets and fires through the original center muzzle. The flamethrower uses D01_FlameBarrel.mesh, which preserves the 3098 source triangles and the original center outlet.",
+  "adaptations": "The artillery uses A01 with its original single muzzle. Its base is normalized to the standard 140 cm turret width before applying the 15% gameplay scale. The flamethrower uses D01_FlameBarrel.mesh with the original 3098 source triangles and center outlet.",
   "models": {
+    "A01": {
+      "triangles": {
+        "Barrel": 1640,
+        "Head": 992,
+        "Base": 930
+      },
+      "muzzles": 1,
+      "armor_reference_srgb": [
+        18,
+        17,
+        13
+      ]
+    },
     "B01": {
       "triangles": {
         "Barrel": 4970,
@@ -25,7 +38,7 @@
     },
     "D01": {
       "triangles": {
-        "Barrel": 3354,
+        "Barrel": 3098,
         "Head": 2324,
         "Base": 3482
       },

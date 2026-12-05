@@ -12,6 +12,8 @@
 #include "Misc/SecureHash.h"
 #include "StaticMeshResources.h"
 #include "Camera/CameraComponent.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
+#include "PhysicsEngine/BodySetup.h"
 #if WITH_EDITOR
 #include "Algo/AnyOf.h"
 #include "IMeshReductionManagerModule.h"
@@ -26,9 +28,8 @@ const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
     static const FSiegeTowerSpec Specs[]={
         {TEXT("ПРОТИВОПЕХОТНАЯ"),TEXT("Малые пули Guardian II. Одна наземная цель."),1500,.14f,18,0,120,FLinearColor(1,.74f,.25f)},
         {TEXT("АРТИЛЛЕРИЯ EDF"),TEXT("Снаряд линкора. Взрыв по площади."),2050,1.35f,95,210,220,FLinearColor(1,.55f,.15f)},
-        {TEXT("ЛАЗЕР «ГИГАНТ»"),TEXT("Фиолетовый луч. Урон каждые 0,5 с."),1800,1.8f,155,0,260,FLinearColor(.75f,.25f,1)},
+        {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("При получении звезды синий луч сменяется фиолетовым."),1900,2.1f,215,0,320,FLinearColor(.3f,.7f,1)},
         {TEXT("ПВО EDF"),TEXT("Ракета крейсера EDF. Только воздушные цели."),1650,.85f,100,0,200,FLinearColor(1,.65f,.24f)},
-        {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("Голубой луч. Урон каждые 0,5 с."),1900,2.1f,215,0,320,FLinearColor(.3f,.7f,1)},
         {TEXT("ОСАДНЫЙ ЛАЗЕР EDF"),TEXT("Красный луч командира. Удар по площади."),1750,2.4f,100,225,360,FLinearColor(1,.2f,.2f)},
         {TEXT("ЭЛЕКТРИЧЕСКАЯ"),TEXT("Электрический луч M5. Одна наземная цель."),1650,1.15f,115,0,240,FLinearColor(.25f,.65f,1)},
         {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Новые пули. Для сравнения с Guardian II."),1500,.14f,18,0,120,FLinearColor(1,.42f,.08f)},
@@ -41,6 +42,7 @@ const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
 namespace {
 struct FCombatVertex {FVector3f Position,Normal;FVector2f UV;};
 static_assert(sizeof(FCombatVertex)==32);
+const FName FortressAccentSlotName(TEXT("FortressAccent"));
 
 void LoadVehiclePivots(const TCHAR* Name, TArrayView<FVector> Pivots) {
     const FString Path=FPaths::ProjectContentDir()/TEXT("Art/TechFront")/Name;
@@ -76,7 +78,7 @@ struct FVehicleMeshPoses {
     }
 };
 
-void LoadCombatDescription(const FString& Path,FMeshDescription& Description) {
+void LoadCombatDescription(const FString& Path,FMeshDescription& Description,bool bSplitFortressAccent=false) {
     TArray<uint8> Bytes;
     if(!FFileHelper::LoadFileToArray(Bytes,*Path)) UE_LOG(LogTemp,Fatal,TEXT("Missing combat mesh %s"),*Path);
     check(Bytes.Num()>=12);uint32 Counts[3];FMemory::Memcpy(Counts,Bytes.GetData(),12);
@@ -88,17 +90,26 @@ void LoadCombatDescription(const FString& Path,FMeshDescription& Description) {
     FMemory::Memcpy(Indices.GetData(),Bytes.GetData()+12+Source.Num()*32,Indices.Num()*4);
     FStaticMeshAttributes Attributes(Description);Attributes.Register();
     Attributes.GetVertexInstanceUVs().SetNumChannels(1);
-    const FPolygonGroupID Group=Description.CreatePolygonGroup();TArray<FVertexID> Vertices;
+    const FPolygonGroupID Group=Description.CreatePolygonGroup();
+    FPolygonGroupID AccentGroup;
+    if(bSplitFortressAccent) {
+        AccentGroup=Description.CreatePolygonGroup();
+        Attributes.GetPolygonGroupMaterialSlotNames()[AccentGroup]=FortressAccentSlotName;
+    }
+    TArray<FVertexID> Vertices;
     for(const auto& V:Source){auto ID=Description.CreateVertex();Vertices.Add(ID);Attributes.GetVertexPositions()[ID]=V.Position;}
     for(int32 I=0;I<Indices.Num();I+=3) {
         FVertexInstanceID Corners[3];
+        bool bUpperInsert=bSplitFortressAccent;
         for(int32 J=0;J<3;++J) {
             const uint32 V=Indices[I+J];check(V<Counts[0]);
+            // The A03 barrel mesh contains the flat top insert at 64.8 cm.
+            bUpperInsert=bUpperInsert&&FMath::IsNearlyEqual(Source[V].Position.Z,64.8f,.02f);
             Corners[J]=Description.CreateVertexInstance(Vertices[V]);
             Attributes.GetVertexInstanceNormals()[Corners[J]]=Source[V].Normal;
             Attributes.GetVertexInstanceUVs().Set(Corners[J],0,Source[V].UV);
         }
-        Description.CreatePolygon(Group,Corners);
+        Description.CreatePolygon(bUpperInsert?AccentGroup:Group,Corners);
     }
     FStaticMeshOperations::ComputeTriangleTangentsAndNormals(Description);
     FStaticMeshOperations::ComputeTangentsAndNormals(Description,EComputeNTBsFlags::Tangents|EComputeNTBsFlags::UseMikkTSpace|EComputeNTBsFlags::IgnoreDegenerateTriangles);
@@ -226,8 +237,16 @@ UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* 
     if(!Fresh)check(FFileHelper::SaveStringToFile(Signature,*(Base+TEXT("_LODs.hash"))));
 #endif
     auto* Mesh=NewObject<UStaticMesh>(Owner);Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
+    Mesh->bAllowCPUAccess=bHunter;
     UStaticMesh::FBuildMeshDescriptionsParams Params;Params.bFastBuild=true;Params.bBuildSimpleCollision=false;Params.bCommitMeshDescription=false;
     check(Mesh->BuildFromMeshDescriptions({&Descriptions[0],&Descriptions[1],&Descriptions[2]},Params));
+    if(bHunter) {
+        // Cook the visible hull for local-space impact queries. Tank instances have world collision disabled.
+        UBodySetup* Hull=Mesh->GetBodySetup();
+        Hull->bMeshCollideAll=true;
+        Hull->CollisionTraceFlag=CTF_UseComplexAsSimple;
+        Hull->CreatePhysicsMeshes();
+    }
     Mesh->GetRenderData()->ScreenSize[0].Default=1;
     // Keep Hunter's source geometry at normal map zoom and reduce it at long range.
     Mesh->GetRenderData()->ScreenSize[1].Default=bHunter?.042f:.12f;
@@ -240,17 +259,20 @@ void ASiegeGameMode::LoadTowerModels() {
     const FString Root=FPaths::ProjectContentDir()/TEXT("Art/TurretPack");
     // Pitch axes from the FBX barrel controls, in the baked turret mesh coordinates.
     const TMap<FString,FVector> BarrelPivots={
-        {TEXT("A03"),FVector(0,0,30.465)}, {TEXT("A05"),FVector(0,0,37.553)},
+        {TEXT("A01"),FVector(0,0,31.308)}, {TEXT("A03"),FVector(0,0,30.465)},
+        {TEXT("A05"),FVector(0,0,37.553)},
         {TEXT("B01"),FVector(0,0,37.263)}, {TEXT("C02"),FVector(0,0,62.742)},
         {TEXT("C03"),FVector(-3.735,0,67.738)}, {TEXT("D01"),FVector(.600,0,70.132)},
         {TEXT("D05"),FVector(0,0,65.686)},
     };
     TMap<FString, int32> Loaded;
-    auto LoadPart=[&](const FString& ModelPath, const TCHAR* Part, UMaterialInterface* Material) {
+    auto LoadPart=[&](const FString& ModelPath, const TCHAR* Part, UMaterialInterface* Material,bool bSplitFortressAccent=false) {
         FMeshDescription Description;
-        LoadCombatDescription(ModelPath+Part+TEXT(".mesh"),Description);
+        LoadCombatDescription(ModelPath+Part+TEXT(".mesh"),Description,bSplitFortressAccent);
         auto* Mesh=NewObject<UStaticMesh>(this);
         Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
+        if(bSplitFortressAccent)
+            Mesh->GetStaticMaterials().Add(FStaticMaterial(Material,FortressAccentSlotName));
         UStaticMesh::FBuildMeshDescriptionsParams Params;
         Params.bFastBuild=true;
         Params.bBuildSimpleCollision=false;
@@ -267,15 +289,11 @@ void ASiegeGameMode::LoadTowerModels() {
         auto* Material=TowerMaterials[Kind][0];
         if(const int32* Other=Loaded.Find(Id)) {
             Model=TowerModels[*Other];
-            if(Kind==FlamethrowerTower) {
-                // Share D01's base, head, textures and center muzzle. Use its original barrel mesh.
-                Model.Barrel=LoadPart(Path,TEXT("FlameBarrel"),Material);
-            }
             continue;
         }
         Model.Base=LoadPart(Path,TEXT("Base"),Material);
         Model.Head=LoadPart(Path,TEXT("Head"),Material);
-        Model.Barrel=LoadPart(Path,TEXT("Barrel"),Material);
+        Model.Barrel=LoadPart(Path,Kind==FlamethrowerTower?TEXT("FlameBarrel"):TEXT("Barrel"),Material,Kind==FortressTower);
         Model.BarrelPivot=BarrelPivots.FindChecked(Id);
 
         TArray<uint8> Bytes;
@@ -312,10 +330,16 @@ void ASiegeGameMode::CreateCombatMeshes() {
     TArray<uint8> BurnPoints;
     const bool bLoadedBurnPoints=FFileHelper::LoadFileToArray(BurnPoints,*(FPaths::ProjectContentDir()/TEXT("Art/TechFront/HunterBurnPoints.bin")));
     check(bLoadedBurnPoints && BurnPoints.Num()==TankBurnPointCount*sizeof(FVector3f));
+    // Engine compartment and wing roots of the EDF gunship, in local model units.
+    const FVector3f CopterDamagePoints[TankBurnPointCount]={{-16,0,10},{0,-16,12},{0,16,12}};
     for (int32 Index=0; Index<UE_ARRAY_COUNT(HunterBurnPoints); ++Index) {
         FVector3f Point;
         FMemory::Memcpy(&Point,BurnPoints.GetData()+Index*sizeof(Point),sizeof(Point));
         HunterBurnPoints[Index]=FVector(Point);
+        const FName Parameter(*FString::Printf(TEXT("BurnPoint%d"),Index+1));
+        CombatModelMaterials[0]->SetVectorParameterValue(Parameter,FLinearColor(Point.X,Point.Y,Point.Z));
+        const FVector3f& CopterPoint=CopterDamagePoints[Index];
+        CombatModelMaterials[1]->SetVectorParameterValue(Parameter,FLinearColor(CopterPoint.X,CopterPoint.Y,CopterPoint.Z));
     }
     LoadVehiclePivots(TEXT("HunterAxles.bin"),HunterAxles);
     LoadVehiclePivots(TEXT("CopterRotorHubs.bin"),CopterRotorHubs);
@@ -347,14 +371,45 @@ void ASiegeGameMode::CreateCombatMeshes() {
 
 FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
     if(O.Kind==2)return FVector(O.Position.X,O.Position.Y,CopterAltitude);
-    return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?53:40);
+    return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?5.f+48.f*VehicleScaleMultiplier:40.f);
 }
 
 FTransform ASiegeGameMode::TankTransform(const FSiegeOrc& Tank) const {
     const FVector2f P=Tank.Position;
     const FVector Up(Height(P.X-20,P.Y)-Height(P.X+20,P.Y),Height(P.X,P.Y-20)-Height(P.X,P.Y+20),40);
     const FVector Forward=Tank.Velocity.IsNearlyZero()?FVector::ForwardVector:FVector(Tank.Velocity.X,Tank.Velocity.Y,0);
-    return FTransform(FRotationMatrix::MakeFromZX(Up,Forward).ToQuat(),WorldAt(P.X,P.Y,5),FVector(2.5));
+    return FTransform(FRotationMatrix::MakeFromZX(Up,Forward).ToQuat(),WorldAt(P.X,P.Y,5),FVector(TankScale));
+}
+
+FVector ASiegeGameMode::LaserContact(const FSiegeOrc& Enemy,const FVector& Origin) const {
+    const FVector Center=EnemyLocation(Enemy);
+    if(!IsTank(Enemy.Kind))return Center;
+
+    const UStaticMesh* Mesh=TankBodies->GetStaticMesh();
+    const FTransform Hull=TankTransform(Enemy);
+    const FVector Start=Hull.InverseTransformPosition(Origin);
+    const FVector HullCenter=Mesh->GetBoundingBox().GetCenter();
+    const UBodySetup* Body=Mesh->GetBodySetup();
+    // A steep approach can miss the turret, so also try the middle of the hull.
+    for(const FVector& Aim : {Hull.InverseTransformPosition(Center),HullCenter}) {
+        const FVector Ray=Aim-Start;
+        const double Length=Ray.Size();
+        if(Length<=UE_SMALL_NUMBER)continue;
+        const FVector Direction=Ray/Length;
+        double Nearest=Length;
+        bool Hit=false;
+        for(const auto& Triangles:Body->TriMeshGeometries) {
+            Chaos::FReal HitTime;
+            Chaos::FVec3 HitPosition,HitNormal;
+            int32 FaceIndex;
+            if(Triangles->Raycast(Start,Direction,Nearest,0,HitTime,HitPosition,HitNormal,FaceIndex)&&HitTime>=0) {
+                Nearest=HitTime;
+                Hit=true;
+            }
+        }
+        if(Hit)return Hull.TransformPosition(Start+Direction*Nearest);
+    }
+    return Hull.TransformPosition(HullCenter);
 }
 
 void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Tank) {
@@ -367,7 +422,7 @@ void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Tank) {
 void ASiegeGameMode::RefreshCombatMeshes() {
     FVehicleMeshPoses Tanks, RoadWheels, Sprockets, Air, UpperRotors, LowerRotors;
     TArray<FTransform> LensGlows;
-    TArray<float> TrackScroll;
+    TArray<float> TankCustomData, CopterCustomData;
     const double WheelRadii[]={HunterRoadWheels->GetStaticMesh()->GetBounds().BoxExtent.X,
         HunterSprockets->GetStaticMesh()->GetBounds().BoxExtent.X};
     bTankRenderTransformsMoved=false;
@@ -396,8 +451,10 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         AddTankBurn(TankId,Velocity,NextSmokeTime,Points,Billboard,FrontDepth,Fire,Strength);
     };
     const float MaxTankHealth=BonusTankWave?BonusTankHealth:TankMaxHealth(Wave);
+    const float CopterDamageHealth=(140.f+Wave*22.f)*3.f;
     for(auto& O:Orcs)if(O.Alive&&O.Kind>0) {
-        const bool bBurning=!Finished && IsTank(O.Kind) && O.Health>0 && O.Health*10.f<MaxTankHealth*3.f;
+        const bool bScorched=IsTank(O.Kind) && O.Health>0 && O.Health*10.f<MaxTankHealth*3.f;
+        const bool bBurning=!Finished && bScorched;
         const double PreviousTravel=O.LastVehicleRenderTransform.IsSet() ? O.LastRenderedTravelDistance : O.TravelDistance;
         if(O.Kind==1) {
             const FTransform& Tank=Tanks.Current.Add_GetRef(TankTransform(O));
@@ -406,7 +463,8 @@ void ASiegeGameMode::RefreshCombatMeshes() {
             O.LastVehicleRenderTransform=Tank;
             const double Scale=Tank.GetScale3D().X;
             // The bottom of the source belt spans 63.27 model units per U wrap.
-            TrackScroll.Add(float(-FMath::Fmod(O.TravelDistance/(63.27*Scale),1.)));
+            TankCustomData.Add(float(-FMath::Fmod(O.TravelDistance/(63.27*Scale),1.)));
+            TankCustomData.Add(bScorched ? 1.f-.19f*O.Health/(MaxTankHealth*.3f) : 0.f);
             FQuat Roll[2], PreviousRoll[2];
             for (int32 Type=0; Type<2; ++Type) {
                 const double Radius=WheelRadii[Type]*Scale;
@@ -439,6 +497,8 @@ void ASiegeGameMode::RefreshCombatMeshes() {
                 AddBurnAt(Tank,TankBodies->GetStaticMesh(),HunterBurnPoints,O.Id,O.Velocity,O.NextBurnSmokeTime,1.f);
             }
         } else if (O.Kind==2) {
+            CopterCustomData.Add(0.f);
+            CopterCustomData.Add(O.Health*10.f<CopterDamageHealth?1.f:0.f);
             const FTransform& Copter=Air.Current.Emplace_GetRef(FQuat::Identity,EnemyLocation(O),FVector(CopterScale));
             const FTransform& Previous=Air.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Copter));
             O.LastVehicleRenderTransform=Copter;
@@ -481,10 +541,10 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     }
     if (bWreckOpacityChanged) HunterWrecks->MarkRenderInstancesDirty();
     // Keep motion history with the unit when the CPU array compacts after a death.
-    Tanks.Upload(TankBodies,TrackScroll);
+    Tanks.Upload(TankBodies,TankCustomData);
     RoadWheels.Upload(HunterRoadWheels);
     Sprockets.Upload(HunterSprockets);
-    Air.Upload(Copters);
+    Air.Upload(Copters,CopterCustomData);
     UpperRotors.Upload(CopterUpperRotors);
     LowerRotors.Upload(CopterLowerRotors);
     if (TankLensGlows->GetInstanceCount()!=LensGlows.Num()) {

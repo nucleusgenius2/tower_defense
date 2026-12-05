@@ -36,12 +36,9 @@ void ASiegeGameMode::ReviewWeaponLighting() {
     static const TCHAR* Names[]={TEXT("ArtilleryLightOn"),TEXT("ArtilleryLightOff"),TEXT("ArtillerySide"),TEXT("SmokeAfterImpact"),TEXT("GiantLightOn"),TEXT("GiantLightOff"),TEXT("RedBranches"),TEXT("TracksPhase0"),TEXT("TracksPhase1"),TEXT("TankGrounding"),TEXT("FortressLightOn"),TEXT("FortressLightOff"),TEXT("SmokeOnly"),TEXT("SmokeDisabled"),TEXT("ElectricTower"),TEXT("NewTracerTower"),TEXT("OriginalGuardianTower"),TEXT("BulletComparison"),
         TEXT("HellcoreFlight"),TEXT("ArtilleryGroundWave"),TEXT("ArtilleryPressureBlue"),TEXT("ArtilleryPressureBlueLightsOff"),
         TEXT("ArtilleryMuzzle60"),TEXT("ArtilleryMuzzle60Off"),TEXT("ArtilleryMuzzleSmoke"),
-        TEXT("VeteranArtilleryMuzzleSmoke"),TEXT("ArtilleryImpactCloud"),
-        TEXT("LaserTankFlash"),TEXT("LaserTankSmoke")};
+        TEXT("VeteranArtilleryMuzzleSmoke"),TEXT("ArtilleryImpactCloud")};
     constexpr int32 StillCount=UE_ARRAY_COUNT(Names);
-    constexpr int32 LaserSmokeStill=StillCount-1;
-    constexpr int32 LaserFlashStill=LaserSmokeStill-1;
-    constexpr int32 ArtilleryCloudStill=LaserFlashStill-1;
+    constexpr int32 ArtilleryCloudStill=StillCount-1;
     constexpr int32 VeteranMuzzleSmokeStill=ArtilleryCloudStill-1;
     constexpr int32 MuzzleSmokeStill=VeteranMuzzleSmokeStill-1;
     constexpr int32 MuzzleFlashOffStill=MuzzleSmokeStill-1;
@@ -76,26 +73,34 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         // Exercise real tower shots over successive game frames. Unlike the
         // still comparisons below, particles advance through the engine's
         // ordinary world manager and are never warmed or frozen for a shot.
-        static int32 Group=0,Sample=0;static float Time=0,InitialParticleAge=0;static double Previous=0;
-        static bool Started=false,FlightPassed=true;static TArray<TSharedPtr<FJsonValue>> Frames;
-        constexpr int32 TowerKinds[]={1,6,7,6},EffectKinds[]={1,13,14,13};
-        constexpr float Times[][3]={{.07f,.18f,.30f},{.08f,.40f,.70f},{.02f,.06f,.10f},{.08f,.40f,.70f}};
-        const TCHAR* Prefix[]={TEXT("ArtilleryFlight"),TEXT("ElectricFlight"),TEXT("TracerFlight"),TEXT("VeteranElectricFlight")};
-        const bool bElectric=TowerKinds[Group]==6;
+        static int32 Group=0,Sample=0;static float Time=0,InitialParticleAge=0,PreviousImpactFrame=-1.f;static double Previous=0;
+        static bool Started=false,FlightPassed=true,ImpactMotionPassed=true;
+        static TArray<TSharedPtr<FJsonValue>> Frames,ImpactMotionFrames;
+        constexpr int32 TowerKinds[]={1,TeslaTower,TracerTower,TeslaTower,FortressTower,FortressTower,SiegeLaserTower};
+        constexpr int32 EffectKinds[]={1,13,14,13,FSiegeEffect::BlueLaserBeam,FSiegeEffect::VioletLaserBeam,FSiegeEffect::RedLaserImpact};
+        constexpr float Times[][3]={{.07f,.18f,.30f},{.08f,.40f,.85f},{.02f,.06f,.10f},{.08f,.40f,.85f},
+            {0.f,.27f,.46f},{0.f,.27f,.46f},{0.f,.15f,.23f}};
+        const TCHAR* Prefix[]={TEXT("ArtilleryFlight"),TEXT("ElectricFlight"),TEXT("TracerFlight"),TEXT("VeteranElectricFlight"),
+            TEXT("LaserImpactMotion"),TEXT("VioletLaserImpactMotion"),TEXT("RedLaserImpactMotion")};
+        const bool bElectric=TowerKinds[Group]==TeslaTower;
         const bool bVeteran=Group==3;
+        const bool bLaserImpact=Group>=4;
         const auto* ElectricTemplate=bVeteran?M5VeteranLightning.Get():M5Lightning.Get();
         if(!Started) {
             if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(10.f,ECVF_SetByCode);
             Reset();Gold=100000;DesignPhoto=true;Build(4,TowerKinds[Group]);SpawnHorde(1);
             if(bVeteran)Pads[4].Experience=VeteranKills;
-            const FVector Pad=Pads[4].Position,Target=Pad+FVector(430,220,80),Eye=Target+FVector(950,-1300,1150);
+            if(Group==5){Pads[4].Experience=VeteranKills;CreateTower(4);}
+            const FVector Pad=Pads[4].Position;
+            Orcs[0].Kind=bLaserImpact?1:0;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+450);Orcs[0].Health=10000;
+            const FVector Target=bLaserImpact?EnemyLocation(Orcs[0]):Pad+FVector(430,220,80);
+            const FVector Eye=Target+(bLaserImpact?FVector(-390,-650,455):FVector(950,-1300,1150));
             Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
-            Orcs[0].Kind=0;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+450);Orcs[0].Health=10000;
-            Pads[4].Cooldown=0;UpdateCrowd();UpdateTowers(.001f);UpdateWeaponFX(0);NoticeTime=0;
+            Pads[4].Cooldown=0;UpdateCrowd();FireVerificationTowers(.001f);UpdateWeaponFX(0);NoticeTime=0;
             InitialParticleAge=0;for(int32 I:NativeParticlesUsed){auto* C=NativeParticles[I].Get();if(bElectric&&C->Template!=ElectricTemplate)continue;if(C->EmitterInstances.Num()&&C->EmitterInstances[0])InitialParticleAge=C->EmitterInstances[0]->SecondsSinceCreation;}
-            Time=0;Sample=0;Previous=Now;Started=true;return;
+            Time=0;Sample=0;Previous=Now;PreviousImpactFrame=-1.f;Started=true;return;
         }
-        const float Dt=FMath::Clamp(GetWorld()->GetDeltaSeconds(),.001f,.05f);Previous=Now;Time+=Dt;
+        const float Dt=bLaserImpact&&Sample==0?0.f:FMath::Clamp(GetWorld()->GetDeltaSeconds(),.001f,.05f);Previous=Now;Time+=Dt;
         UpdateWeaponFX(Dt);
         if(Sample<3&&Time>=Times[Group][Sample]) {
             const auto* E=Effects.FindByPredicate([&](const FSiegeEffect& FX){return FX.Kind==EffectKinds[Group];});
@@ -106,8 +111,36 @@ void ASiegeGameMode::ReviewWeaponLighting() {
             if(HasShell)At=Shell.GetLocation();
             if(E&&Group==2)At=FMath::Lerp(E->A,E->B,1-E->Life/E->MaxLife);
             if(E&&bElectric)At=(E->A+E->B)*.5;
-            const bool Visible=E&&(Group==0?HasShell:bElectric?ElectricBeamMatches(*E)&&ParticleAge<=Time+.06f:NativeTracers->GetInstanceCount()>0);
-            FlightPassed&=Visible;
+            float ImpactFrame=-1.f;
+            bool Visible=E&&(Group==0?HasShell:bElectric?ElectricBeamMatches(*E)&&ParticleAge<=Time+.06f:NativeTracers->GetInstanceCount()>0);
+            if(bElectric) {
+                const auto& Impact=LaserImpactFX->PerInstanceSMCustomData;
+                Visible&=LaserImpactFX->GetInstanceCount()==1&&Impact.IsValidIndex(2)&&
+                    Impact[0]==(bVeteran?16.f:14.f)&&Impact[1]==1.f;
+            }
+            if(bLaserImpact) {
+                FTransform Impact;
+                const auto& Data=LaserImpactFX->PerInstanceSMCustomData;
+                ImpactFrame=Data.IsValidIndex(2)?Data[2]:-1.f;
+                const bool HasImpact=LaserImpactFX->GetInstanceCount()==1&&LaserImpactFX->GetInstanceTransform(0,Impact,true);
+                const bool HasCenterLight=HasImpact&&CombatLights.ContainsByPredicate([&](const UPointLightComponent* L) {
+                    return L->IsVisible()&&L->LightingChannels.bChannel2&&!L->LightingChannels.bChannel0&&
+                        L->Intensity>0.f&&L->GetComponentLocation().Equals(Impact.GetLocation(),.01);
+                });
+                constexpr float ImpactStyles[]={14.f,13.f,15.f};
+                const FVector Contact=E?(E->IsEnergyImpact()?E->A:E->B):FVector::ZeroVector;
+                const bool StartedAtContact=Sample==0?ImpactFrame==0.f&&Data.IsValidIndex(1)&&Data[1]==1.f:
+                    FMath::Abs(ImpactFrame-PreviousImpactFrame)>1.f;
+                Visible=E&&HasCenterLight&&
+                    FMath::PointDistToSegment(Impact.GetLocation(),Camera->GetComponentLocation(),Contact)<.01&&
+                    ImpactFrame>=0.f&&ImpactFrame<FSiegeEffect::LaserImpactFrameCount&&
+                    Data[0]==ImpactStyles[Group-4]&&Data[1]>0.f&&StartedAtContact;
+                if(E)At=Contact;
+                PreviousImpactFrame=ImpactFrame;
+                ImpactMotionPassed&=Visible;
+            } else {
+                FlightPassed&=Visible;
+            }
             FVector2D Screen;GetWorld()->GetFirstPlayerController()->ProjectWorldLocationToScreen(At,Screen);
             const FString Name=FString(Prefix[Group])+FString::FromInt(Sample+1);
             auto Frame=MakeShared<FJsonObject>();Frame->SetStringField(TEXT("name"),Name);Frame->SetBoolField(TEXT("passed"),Visible);
@@ -121,8 +154,19 @@ void ASiegeGameMode::ReviewWeaponLighting() {
                 }
             }
             if(E&&bElectric)Frame->SetNumberField(TEXT("beam_age"),1-E->Life/E->MaxLife);
+            if(bLaserImpact) {
+                Frame->SetNumberField(TEXT("impact_atlas_frame"),1.f+ImpactFrame);
+                if(E) {
+                    FVector2D BeamStart;
+                    const FVector Origin=E->IsEnergyImpact()?E->B:E->A;
+                    GetWorld()->GetFirstPlayerController()->ProjectWorldLocationToScreen(Origin,BeamStart);
+                    Frame->SetNumberField(TEXT("beam_start_x"),BeamStart.X);
+                    Frame->SetNumberField(TEXT("beam_start_y"),BeamStart.Y);
+                }
+            }
             Frame->SetNumberField(TEXT("world_frame_seconds"),GetWorld()->GetDeltaSeconds());
-            Frame->SetNumberField(TEXT("world_x"),At.X);Frame->SetNumberField(TEXT("world_y"),At.Y);Frame->SetNumberField(TEXT("world_z"),At.Z);Frames.Add(MakeShared<FJsonValueObject>(Frame));
+            Frame->SetNumberField(TEXT("world_x"),At.X);Frame->SetNumberField(TEXT("world_y"),At.Y);Frame->SetNumberField(TEXT("world_z"),At.Z);
+            (bLaserImpact?ImpactMotionFrames:Frames).Add(MakeShared<FJsonValueObject>(Frame));
             UE_LOG(LogTemp,Display,TEXT("FLIGHT CHECK %s: %s (%d particles, %s)"),*Name,Visible?TEXT("PASS"):TEXT("FAIL"),Particles,*At.ToString());
             FScreenshotRequest::RequestScreenshot(Dir/(Name+TEXT(".png")),true,false);++Sample;return;
         }
@@ -130,22 +174,25 @@ void ASiegeGameMode::ReviewWeaponLighting() {
             Started=false;if(++Group==UE_ARRAY_COUNT(TowerKinds)) {
                 auto R=MakeShared<FJsonObject>();R->SetBoolField(TEXT("passed"),FlightPassed);R->SetArrayField(TEXT("checks"),Frames);
                 FString JSON;auto W=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(R,W);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("NativeFlightChecks.json")));
-                FPlatformMisc::RequestExitWithStatus(false,Passed&&FlightPassed?0:1);
+                auto Motion=MakeShared<FJsonObject>();Motion->SetBoolField(TEXT("passed"),ImpactMotionPassed);Motion->SetArrayField(TEXT("checks"),ImpactMotionFrames);
+                FString MotionJson;auto MotionWriter=TJsonWriterFactory<>::Create(&MotionJson);FJsonSerializer::Serialize(Motion,MotionWriter);
+                FFileHelper::SaveStringToFile(MotionJson,*(Dir/TEXT("LaserImpactMotionChecks.json")));
+                FPlatformMisc::RequestExitWithStatus(false,Passed&&FlightPassed&&ImpactMotionPassed?0:1);
             }
         }
         return;
     }
-    auto VisibleLights=[&](){int32 N=0;for(auto L:CombatLights)N+=L->IsVisible();return N;};
+    auto VisibleLights=[&](){int32 N=0;for(auto L:CombatLights)N+=L->IsVisible()&&L->LightingChannels.bChannel0;return N;};
     auto VisibleVolumes=[&](){int32 N=0;for(auto V:CombatVolumes)N+=V->IsVisible();return N;};
     if(Shot==-1) {
         check(FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),Dir)&&FPaths::ConvertRelativePathToFull(Dir).StartsWith(TEXT("F:/")));
         IFileManager::Get().MakeDirectory(*Dir,true);TArray<TSharedPtr<FJsonValue>> Checks;
         auto Check=[&](const TCHAR* Name,bool OK){auto C=MakeShared<FJsonObject>();C->SetStringField(TEXT("name"),Name);C->SetBoolField(TEXT("passed"),OK);Checks.Add(MakeShared<FJsonValueObject>(C));Passed&=OK;UE_LOG(LogTemp,Display,TEXT("LIGHT CHECK %s: %s"),Name,OK?TEXT("PASS"):TEXT("FAIL"));};
-        Reset();Gold=100000;Build(4,5);SpawnHorde(5);const FVector P=Pads[4].Position;
+        Reset();Gold=100000;Build(4,SiegeLaserTower);SpawnHorde(5);const FVector P=Pads[4].Position;
         const FVector2f Primary(P.X+650,P.Y+300);
         for(int32 I=0;I<5;++I){Orcs[I].Position=Primary+FVector2f(I==0?0:I==1?-70:I==2?-110:I==3?-50:-450,I*12);Orcs[I].Health=10000;Orcs[I].Kind=I==3?2:0;}
         // A lethal primary must not prevent the secondary branches or damage.
-        Orcs[0].Health=30;UpdateTowers(.1f);
+        Orcs[0].Health=30;FireVerificationTowers(.1f);
         int32 Branches=0;for(const auto& E:Effects)if(E.Kind==4&&FVector::DistSquared(E.A,EnemyLocation(Orcs[0]))<1)++Branches;
         Check(TEXT("red laser kills primary and damages both nearby ground targets exactly once"),!Orcs[0].Alive&&Orcs[1].Health==9900&&Orcs[2].Health==9900);
         Check(TEXT("red laser excludes airborne and out of radius targets"),Orcs[3].Health==10000&&Orcs[4].Health==10000);
@@ -153,6 +200,86 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         const int32 SecondaryId=Orcs[1].Id;Orcs[1].Position.X+=20;UpdateWeaponFX(0);bool Followed=false;
         for(const auto& E:Effects)if(E.Kind==4&&E.TargetId==SecondaryId)Followed=FVector::DistSquared(E.B,EnemyLocation(Orcs[1]))<1;
         Check(TEXT("branch endpoints follow stable victim IDs"),Followed);
+        Check(TEXT("red laser branches share one muzzle flash"),LaserMuzzleFX->GetInstanceCount()==1);
+        const auto& RedImpacts=LaserImpactFX->PerInstanceSMCustomData;
+        const auto* BranchImpact=Effects.FindByPredicate([&](const FSiegeEffect& E){return E.Kind==FSiegeEffect::RedLaserImpact&&E.TargetId==SecondaryId;});
+        Check(TEXT("red ball lightning appears immediately on primary and branch victims"),LaserImpactFX->GetInstanceCount()==3&&
+            RedImpacts.IsValidIndex(8)&&RedImpacts[0]==15.f&&RedImpacts[3]==15.f&&RedImpacts[6]==15.f&&
+            RedImpacts[1]>0.f&&RedImpacts[4]>0.f&&RedImpacts[7]>0.f&&RedImpacts[2]==0.f&&RedImpacts[5]==0.f&&RedImpacts[8]==0.f&&
+            BranchImpact&&BranchImpact->A.Equals(EnemyLocation(Orcs[1]),.01));
+        UpdateWeaponFX(.15f);
+        const float FirstRedFrame=RedImpacts.IsValidIndex(2)?RedImpacts[2]:-1.f;
+        UpdateWeaponFX(.065f);
+        int32 LitCenters=0;
+        for(int32 I=0;I<LaserImpactFX->GetInstanceCount();++I) {
+            FTransform Flash;
+            if(LaserImpactFX->GetInstanceTransform(I,Flash,true)&&CombatLights.ContainsByPredicate([&](const UPointLightComponent* L) {
+                return L->IsVisible()&&L->LightingChannels.bChannel2&&!L->LightingChannels.bChannel0&&
+                    !L->LightingChannels.bChannel1&&L->Intensity>0.f&&L->GetComponentLocation().Equals(Flash.GetLocation(),.01);
+            }))++LitCenters;
+        }
+        Check(TEXT("red impacts remain visible after the beam with no ground lights"),
+            LaserImpactFX->GetInstanceCount()==3&&VisibleLights()==0&&
+            FirstRedFrame>=0.f&&RedImpacts.IsValidIndex(2)&&RedImpacts[2]>FirstRedFrame&&
+            RedImpacts[2]<FSiegeEffect::LaserImpactFrameCount&&RedImpacts[1]>0.f&&RedImpacts[1]<1.f);
+        Check(TEXT("the red impact lights are centered on all three flashes and restricted to enemy meshes"),LitCenters==3&&TankBodies->LightingChannels.bChannel2);
+        UpdateWeaponFX(.35f);
+        Check(TEXT("red ball lightning clears after its fade"),LaserImpactFX->GetInstanceCount()==0);
+        for(int32 BeamKind:{FSiegeEffect::BlueLaserBeam,FSiegeEffect::VioletLaserBeam,4}) {
+            const bool bSiegeLaser=BeamKind==4;
+            const int32 Kind=bSiegeLaser?SiegeLaserTower:FortressTower;
+            Reset();Gold=100000;Build(4,Kind);SpawnHorde(1);
+            auto& Pad=Pads[4];
+            if(BeamKind==FSiegeEffect::VioletLaserBeam){Pad.Experience=VeteranKills;CreateTower(4);}
+            auto& Enemy=Orcs[0];
+            Enemy.Kind=0;Enemy.Health=10000;
+            Enemy.Position=FVector2f(Pad.Position.X+730,Pad.Position.Y+285);
+            Pad.Cooldown=0;
+            FireVerificationTowers(.016f);UpdateWeaponFX(0);
+            const auto& Data=LaserMuzzleFX->PerInstanceSMCustomData;
+            auto FindBeam=[&]() {
+                return Effects.FindByPredicate([&](const FSiegeEffect& E){return E.Kind==BeamKind&&E.SourceTowerId==Pad.TowerId;});
+            };
+            const auto* FirstBeam=FindBeam();
+            const auto& ImpactData=LaserImpactFX->PerInstanceSMCustomData;
+            FTransform Impact;
+            const FVector Eye=Camera->GetComponentLocation();
+            const bool HasImpact=FirstBeam&&LaserImpactFX->GetInstanceCount()==1&&LaserImpactFX->GetInstanceTransform(0,Impact,true);
+            const double ProjectedScale=HasImpact?Impact.GetScale3D().X*FVector::Dist(Eye,FirstBeam->B)/
+                FMath::Max(1.,FVector::Dist(Eye,Impact.GetLocation())):0.;
+            Check(*FString::Printf(TEXT("laser effect %d shows the half-size impact on its first contact frame"),BeamKind),
+                HasImpact&&ImpactData.IsValidIndex(2)&&ImpactData[0]==BeamKind+11.f&&ImpactData[1]==1.f&&ImpactData[2]==0.f&&
+                FMath::PointDistToSegment(Impact.GetLocation(),Eye,FirstBeam->B)<.01&&FMath::IsNearlyEqual(ProjectedScale,1.10,.001));
+            UpdateWeaponFX(.08f);
+            const auto* Beam=FindBeam();
+            FTransform Flash;
+            const bool AtMuzzle=Beam&&LaserMuzzleFX->GetInstanceCount()==1&&Data.IsValidIndex(2)&&Data[0]==BeamKind+8.f&&
+                LaserMuzzleFX->GetInstanceTransform(0,Flash,true)&&
+                Flash.TransformPosition(FVector(100.*(23.5-4.5)/183.-50.,0,0)).Equals(TowerMuzzle(Pad,0),.01)&&
+                Flash.GetUnitAxis(EAxis::X).Equals((Beam->B-Beam->A).GetSafeNormal(),.001);
+            Check(*FString::Printf(TEXT("laser effect %d colors and aligns the atlas at its muzzle"),BeamKind),AtMuzzle);
+            if(!bSiegeLaser) {
+                Check(*FString::Printf(TEXT("laser effect %d holds a visible impact at its beam contact"),BeamKind),Beam&&LaserImpactFX->GetInstanceCount()==1&&
+                    ImpactData.IsValidIndex(2)&&ImpactData[0]==BeamKind+11.f&&ImpactData[1]==1.f&&
+                    ImpactData[2]>0.f&&ImpactData[2]<FSiegeEffect::LaserImpactFrameCount&&
+                    LaserImpactFX->GetInstanceTransform(0,Impact,true)&&
+                    FMath::PointDistToSegment(Impact.GetLocation(),Camera->GetComponentLocation(),Beam->B)<.01);
+            }
+            if(bSiegeLaser) {
+                UpdateWeaponFX(.08f);
+                const bool Fades=Data.IsValidIndex(2)&&Data[1]>0.f&&Data[1]<1.f&&Data[2]>45.f;
+                UpdateWeaponFX(.02f);
+                Check(TEXT("red muzzle flash advances across the atlas and fades with the short shot"),Fades&&LaserMuzzleFX->GetInstanceCount()==0);
+            } else {
+                const float Frame=Data.IsValidIndex(2)?Data[2]:-1.f;
+                UpdateWeaponFX(.14f);
+                const bool Advances=Data.IsValidIndex(2)&&Data[2]>Frame;
+                UpdateWeaponFX(7*.42f-.14f);
+                const bool Loops=Data.IsValidIndex(2)&&LaserMuzzleFX->GetInstanceCount()==1&&FMath::IsNearlyEqual(Data[2],Frame,.005f);
+                UpdateWeaponFX(LaserDuration);
+                Check(*FString::Printf(TEXT("laser effect %d loops the atlas until the beam expires"),BeamKind),Advances&&Loops&&LaserMuzzleFX->GetInstanceCount()==0);
+            }
+        }
         Reset();const FVector A=WorldAt(2100,0,170),B=WorldAt(3000,350,40);
         Effects.Add({A,B,.4f,.8f,1,0,0,300});Effects.Add({A,B,1.8f,2.2f,12,0,0,.8f});UpdateWeaponFX(0);
         Check(TEXT("artillery draws the crossed shell layers and a separate luminous center"),ShellLayersVisible()&&WeaponFX->GetInstanceCount()==9&&ProjectileCores->GetInstanceCount()==0&&NativeParticlesUsed.IsEmpty());
@@ -239,40 +366,58 @@ void ASiegeGameMode::ReviewWeaponLighting() {
             Speed=1;
         }
         Orcs[0].Position.Y+=75;UpdateWeaponFX(.1f);
-        Check(TEXT("the electric beam follows the moving tank"),ElectricBeamMatches(Effects[0])&&Effects[0].B.Equals(EnemyLocation(Orcs[0])));
+        Check(TEXT("the electric beam follows the moving tank"),ElectricBeamMatches(Effects[0])&&Effects[0].B.Equals(LaserContact(Orcs[0],Effects[0].A)));
         UpdateWeaponFX(1);
-        Check(TEXT("expired electric beam releases its main component impact and surface lights"),Effects.IsEmpty()&&WeaponFX->GetInstanceCount()==0&&VisibleLights()==0&&
+        Check(TEXT("expired electric beam leaves only its fading impact"),Effects.Num()==1&&Effects[0].IsElectricImpact()&&
+            LaserImpactFX->GetInstanceCount()==1&&WeaponFX->GetInstanceCount()==0&&VisibleLights()==0&&
             !NativeParticles.ContainsByPredicate([&](auto C){return C->Template==M5Lightning&&C->IsVisible();}));
-        for(int32 Kind:{0,7}) {
-            Reset();Gold=100000;Build(4,Kind);SpawnHorde(1);
+        UpdateWeaponFX(FSiegeEffect::LaserImpactLifetime);
+        Check(TEXT("the electric impact releases its atlas and center light at the end of its fade"),
+            Effects.IsEmpty()&&LaserImpactFX->GetInstanceCount()==0&&
+            !CombatLights.ContainsByPredicate([](const UPointLightComponent* L){return L->IsVisible();}));
+        {
+            Reset();Gold=100000;Build(4,0);SpawnHorde(1);
             const FVector Pad=Pads[4].Position;
             Orcs[0].Kind=0;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+450);Orcs[0].Health=10000;
-            UpdateTowers(.1f);UpdateWeaponFX(0);
-            const FVector Muzzle=Effects.IsEmpty()?FVector::ZeroVector:Effects[0].A;
-            auto FlashLumens=[&]() {
-                for(auto L:CombatLights)if(L->IsVisible()&&L->SourceRadius==5&&L->GetComponentLocation().Equals(Muzzle))
-                    return L->AttenuationRadius<200?L->Intensity:0.f;
-                return 0.f;
-            };
-            const float Peak=FlashLumens();
-            const int32 FlashIndex=Kind==0?4:0;
+            FireVerificationTowers(0);UpdateWeaponFX(0);
             const auto& Data=WeaponFX->PerInstanceSMCustomData;
-            const int32 FlashStyle=FlashIndex*WeaponFX->NumCustomDataFloats;
-            const bool StartsSoft=WeaponFX->GetInstanceCount()==FlashIndex+1&&Data.IsValidIndex(FlashStyle)&&Data[FlashStyle]==17&&Peak>0&&Peak<=150;
-            const bool BulletStartsDim=Kind!=0||(Data.Num()>=2&&Data[1]==1);
-            UpdateWeaponFX(.0375f);
-            const float HalfLifeLumens=FlashLumens();
-            const bool Fades=HalfLifeLumens>0&&HalfLifeLumens<=Peak*.26f;
-            const bool BulletClears=Kind!=0||(Data.Num()>=2&&Data[1]==0);
-            UpdateWeaponFX(.04f);
-            Check(*FString::Printf(TEXT("type %d muzzle flash stays local and fades while the bullet flies"),Kind),
-                StartsSoft&&BulletStartsDim&&Fades&&BulletClears&&FlashLumens()==0&&WeaponFX->GetInstanceCount()==FlashIndex);
-            if(Kind==0) {
-                Check(TEXT("Guardian bullet and glow remain visible without lighting the ground in flight"),WeaponFX->GetInstanceCount()==4&&BulletClears&&VisibleLights()==0);
+            const auto& MuzzleData=MuzzleFX->PerInstanceSMCustomData;
+            const bool StartsSoft=WeaponFX->GetInstanceCount()==4&&Data.IsValidIndex(1)&&Data[1]==1&&
+                MuzzleFX->GetInstanceCount()==5&&MuzzleData.IsValidIndex(3)&&MuzzleData[3]==0.f&&VisibleLights()==1;
+            UpdateWeaponFX(.13f);
+            Check(TEXT("Guardian muzzle flash fades while its bullet and glow continue without lighting the ground"),
+                StartsSoft&&WeaponFX->GetInstanceCount()==4&&Data.IsValidIndex(1)&&Data[1]==0&&
+                MuzzleFX->GetInstanceCount()<=1&&VisibleLights()==0);
+            UpdateWeaponFX(.5f);
+            Check(TEXT("Guardian bullet impact keeps the hit effect and damage without lighting the ground"),
+                WeaponFX->GetInstanceCount()==1&&Data.IsValidIndex(0)&&Data[0]==7&&Orcs[0].Health<10000&&VisibleLights()==0);
+        }
+        {
+            Reset();Gold=100000;Build(4,TracerTower);SpawnHorde(1);
+            auto& Pad=Pads[4];
+            Orcs[0].Kind=0;Orcs[0].Position=FVector2f(Pad.Position.X+850,Pad.Position.Y+450);Orcs[0].Health=10000;
+            const auto& MuzzleData=MuzzleFX->PerInstanceSMCustomData;
+            bool Aligned=true,NoGroundFlashes=true;
+            for(int32 Index=0;Index<TowerModels[TracerTower].Muzzles.Num();++Index) {
+                Pad.Cooldown=0;
+                const float PreviousHealth=Orcs[0].Health;
+                FireVerificationTowers(0);
+                UpdateWeaponFX(.04f);
+                FTransform Flash;
+                Aligned&=MuzzleFX->GetInstanceCount()==1&&MuzzleData.IsValidIndex(2)&&MuzzleData[0]==9.f&&
+                    FMath::IsNearlyEqual(MuzzleData[2],29.f,.01f)&&MuzzleFX->GetInstanceTransform(0,Flash,true)&&
+                    Flash.TransformPosition(FVector(-50.+100.*.08/1.20,0,0)).Equals(TowerMuzzle(Pad,Index),.01)&&
+                    Flash.GetUnitAxis(EAxis::X).Equals(Pad.Barrel->GetForwardVector(),.001)&&
+                    FMath::IsNearlyEqual(Flash.GetScale3D().X,.42,.001);
+                NoGroundFlashes&=NativeTracers->GetInstanceCount()==1&&WeaponFX->GetInstanceCount()==0&&VisibleLights()==0;
+                UpdateWeaponFX(.10f);
+                NoGroundFlashes&=MuzzleFX->GetInstanceCount()==0&&NativeTracers->GetInstanceCount()==1&&VisibleLights()==0;
                 UpdateWeaponFX(.5f);
-                Check(TEXT("Guardian bullet impact keeps the hit effect and damage without lighting the ground"),
-                    WeaponFX->GetInstanceCount()==1&&Data.IsValidIndex(0)&&Data[0]==7&&Orcs[0].Health<10000&&VisibleLights()==0);
+                NoGroundFlashes&=Effects.IsEmpty()&&NativeTracers->GetInstanceCount()==0&&
+                    WeaponFX->GetInstanceCount()==0&&VisibleLights()==0&&Orcs[0].Health<PreviousHealth;
             }
+            Check(TEXT("Tracer plays a quarter-size artillery flash at each barrel outlet"),Aligned);
+            Check(TEXT("Tracer flights and hits produce no terrain lights or impact flashes and still deal damage"),NoGroundFlashes);
         }
         for(int32 Kind:{2,3}) {
             bool StableGroundLight=true;
@@ -283,16 +428,14 @@ void ASiegeGameMode::ReviewWeaponLighting() {
                 Effects.Add({A,Target,.2f,.3f,Kind});
                 UpdateWeaponFX(0);
                 float BeamLumens=0;
-                int32 EndpointLights=0;
                 for(auto Light:CombatLights)if(Light->IsVisible()) {
                     const FVector At=Light->GetComponentLocation();
                     StableGroundLight&=FMath::IsNearlyEqual(At.Z-Height(At.X,At.Y),115.,.01)&&
-                        Light->Intensity>100&&Light->Intensity<260;
-                    if(Light->SourceLength>0)BeamLumens+=Light->Intensity;
-                    else EndpointLights+=At.Equals(WorldAt(Target.X,Target.Y,115),.01)?1:0;
+                        Light->Intensity>100&&Light->Intensity<260&&Light->SourceLength>0;
+                    BeamLumens+=Light->Intensity;
                 }
                 const float Density=BeamLumens/TargetDistance;
-                StableGroundLight&=VisibleLights()==7&&EndpointLights==1&&Density>0&&
+                StableGroundLight&=VisibleLights()==6&&Density>0&&
                     (PreviousDensity==0||FMath::IsNearlyEqual(Density,PreviousDensity,.001f));
                 PreviousDensity=Density;
             }
@@ -321,7 +464,7 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Orcs[0].Kind=0;Orcs[0].Health=10000;
         Orcs[0].Position=FVector2f(Pads[4].Position.X+830,Pads[4].Position.Y+400);
         Pads[4].Cooldown=0;
-        UpdateTowers(.016f);UpdateWeaponFX(.11f);
+        FireVerificationTowers(.016f);UpdateWeaponFX(.11f);
         Check(TEXT("artillery shell flies without a wake during the opening flash"),
             Effects.ContainsByPredicate([](const FSiegeEffect& Effect){return Effect.Kind==1;})&&
             Effects.ContainsByPredicate([](const FSiegeEffect& Effect){return Effect.Kind==FSiegeEffect::ArtilleryWake;})&&
@@ -352,7 +495,7 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Orcs[0].Position=FVector2f(Pads[4].Position.X+830,Pads[4].Position.Y+400);
         Pads[4].Experience=VeteranKills;
         Pads[4].Cooldown=0;
-        UpdateTowers(.016f);UpdateWeaponFX(.08f);
+        FireVerificationTowers(.016f);UpdateWeaponFX(.08f);
         Check(TEXT("Hellcore shell flies without a wake during the opening flash"),
             HellcoreProjectiles->GetInstanceCount()==1&&WeaponFX->GetInstanceCount()==1&&
             CombatSmoke->GetInstanceCount()==0&&VisibleVolumes()==0);
@@ -363,16 +506,17 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Check(TEXT("veteran artillery emits the same original muzzle smoke"),SameSmoke);
         UpdateWeaponFX(FSiegeEffect::ArtilleryMuzzleSmokeDuration);
         Check(TEXT("the original artillery muzzle plume expires"),MuzzleFX->GetInstanceCount()==0);
-        for(int32 Kind:{0,1,3,7}) {
+        for(int32 Kind:{0,1,3,TracerTower}) {
             Reset();Gold=100000;Build(4,Kind);
             auto& Pad=Pads[4];
             Pad.Level=MaxTowerLevel;
             CreateTower(4);
             const auto& Model=TowerModels[Kind];
             const FVector Target=Pad.Position+FVector(780,250,Kind==3?440:-35);
+            TurnTower(Pad,Target,1.f);
             bool Aligned=true;
             for(int32 Index=0;Index<Model.Muzzles.Num();++Index) {
-                const FVector Muzzle=AimTower(Pad,Index,Target);
+                const FVector Muzzle=AimTowerBarrel(Pad,Index,Target);
                 const FVector Direction=TowerShotDirection(Kind,Muzzle,Target).GetSafeNormal();
                 const FVector Mount=Pad.Head->GetComponentTransform().TransformPosition(Model.BarrelPivot);
                 Aligned&=FVector::DotProduct(Direction,Pad.Barrel->GetForwardVector())>.99995&&
@@ -412,22 +556,13 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         if(Shot==12||Shot==13)Effects.RemoveAll([](const FSiegeEffect& E){return E.Kind!=12;});
     } else if(Shot==4||Shot==5||Shot==10||Shot==11) {
         const int32 Kind=Shot>=10?3:2;Effects.Add({P+FVector(-200,-120,160),WorldAt(3200,350,40),.2f,.3f,Kind});
+        FadeEnergyImpact(Effects.Last(),.13f,0.f);
     } else if(Shot==6) {
-        Build(4,5);SpawnHorde(5);const FVector Pad=Pads[4].Position;
+        Build(4,SiegeLaserTower);SpawnHorde(5);const FVector Pad=Pads[4].Position;
         for(int32 I=0;I<5;++I){Orcs[I].Kind=0;Orcs[I].Health=10000;Orcs[I].Position=FVector2f(Pad.X+650-I*45,Pad.Y+300+(I%2?100:-100));}
-        UpdateTowers(.1f);const FVector Target=Pad+FVector(360,190,70);Eye=Target+FVector(750,-1100,1050);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
-    } else if(Shot>=LaserFlashStill) {
-        Build(4,4);SpawnHorde(1);
-        const FVector Pad=Pads[4].Position;
-        auto& Tank=Orcs[0];
-        Tank.Kind=1;Tank.Health=1000;
-        Tank.Position=FVector2f(Pad.X+730,Pad.Y+285);
-        const FVector Target=EnemyLocation(Tank);
-        Eye=Target+FVector(-410,-670,460);
-        Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
         Pads[4].Cooldown=0.f;
-        UpdateTowers(.02f);
-        UpdateWeaponFX(LaserPulseInterval+(Shot==LaserFlashStill?.058f:.238f));
+        FireVerificationTowers(.02f);UpdateWeaponFX(.105f);
+        const FVector Target=Pad+FVector(360,190,70);Eye=Target+FVector(750,-1100,1050);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
     } else if(Shot==ArtilleryCloudStill) {
         const FVector Impact=WorldAt(2850,270,15);
         const FVector Target=Impact+FVector(0,0,155);
@@ -441,7 +576,7 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Orcs[0].Kind=0;Orcs[0].Health=10000;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+430);
         if(Shot==VeteranMuzzleSmokeStill)Pads[4].Experience=VeteranKills;
         Pads[4].Cooldown=0;
-        UpdateTowers(.02f);
+        FireVerificationTowers(.02f);
         const bool SmokeOnly=Shot>=MuzzleSmokeStill;
         const FVector Target=SmokeOnly?Pad+FVector(190,75,145):TowerMuzzle(Pads[4],0)+Pads[4].Barrel->GetForwardVector()*55;
         Eye=Target+(SmokeOnly?FVector(760,-1160,910):FVector(260,-650,455));
@@ -455,10 +590,12 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         SetPaused(false);
         SpawnArtilleryExplosion(Impact,Shot>=20,.33f);
     } else if(Shot>=14) {
-        const int32 Kind=Shot==14?6:Shot==15?7:0;Build(4,Kind);Selected=4;SpawnHorde(1);const FVector Pad=Pads[4].Position;
+        const int32 Kind=Shot==14?TeslaTower:Shot==15?TracerTower:0;Build(4,Kind);Selected=4;SpawnHorde(1);const FVector Pad=Pads[4].Position;
         Orcs[0].Kind=0;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+450);Orcs[0].Health=10000;
-        UpdateTowers(.1f);for(auto& E:Effects)if(E.Kind==14||E.Kind==0)E.Life=E.MaxLife*.45f;
-        if(Shot==17){Build(5,7);Pads[4].Cooldown=0;Pads[5].Cooldown=0;UpdateTowers(.01f);for(auto& E:Effects)if(E.Kind==14||E.Kind==0)E.Life=E.MaxLife*.45f;}
+        FireVerificationTowers(.1f);for(auto& E:Effects)if(E.Kind==14||E.Kind==0)E.Life=E.MaxLife*.45f;
+        if(Shot==15)for(auto& E:Effects)if(E.Kind==FSiegeEffect::TracerMuzzle)
+            E.Life=E.MaxLife-FSiegeEffect::TracerMuzzleDuration*(FSiegeEffect::ArtilleryMuzzlePeakTime/FSiegeEffect::ArtilleryMuzzleDuration);
+        if(Shot==17){Build(5,TracerTower);Pads[4].Cooldown=0;Pads[5].Cooldown=0;FireVerificationTowers(.01f);for(auto& E:Effects)if(E.Kind==14||E.Kind==0)E.Life=E.MaxLife*.45f;}
         const FVector Target=Pad+FVector(430,220,80);Eye=Target+FVector(950,-1300,1150);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
     } else {
         StartBonusTankWave();Paused=true;for(auto& O:Orcs)O.Position.X+=2350-MapEntranceX;

@@ -9,7 +9,7 @@ constexpr float TrackLifetime = 18.f;
 constexpr float DustLifetime = 1.65f;
 constexpr double NearDistance = 6800.;
 constexpr double FarDistance = 11500.;
-constexpr float HunterRear = 62.f;
+constexpr float HunterRear = 24.8f*ASiegeGameMode::TankScale;
 
 // The midpoint and rearward offset of EngineL and EngineR on the imported mesh.
 const FVector CopterOutlet(-18.43f, 0.f, 11.8f);
@@ -98,8 +98,8 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     }
 
     float X = Unit.LastTrailX.Get(Left);
-    const float Outer = 41.f;
-    const float Inner = 21.f;
+    const float Outer = TankTrackOuter;
+    const float Inner = 21.f*VehicleScaleMultiplier;
     const float Across[] = {-Outer, -Inner, Inner, Outer};
     const float RoadOffset = FollowsRoad ? Previous.Y - RoadCenter(Previous.X) : Previous.Y;
     const auto SampleHull = [FollowsRoad, RoadOffset](float TrackX) {

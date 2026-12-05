@@ -43,6 +43,7 @@
 #endif
 
 namespace {
+constexpr int32 CorpseMaterialKind = 3;
 constexpr int32 HunterArmorMaterialKind = 27;
 constexpr int32 HunterLensGlowMaterialKind = 28;
 constexpr int32 HunterWreckMaterialKind = 30;
@@ -398,6 +399,14 @@ void BuildVehicleTrailMaterial(UMaterial* Material, int32 Kind) {
     }
 }
 
+UMaterialExpressionTextureObjectParameter* UnitDamageParameter(UMaterial* Material)
+{
+    auto* Map = Expr<UMaterialExpressionTextureObjectParameter>(Material);
+    Map->ParameterName = TEXT("DamageMap");
+    Map->Texture = LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+    return Map;
+}
+
 void ConfigureHunterSurface(UMaterial* Material, UMaterialExpressionCustom* Surface)
 {
     const auto AddInput = [&](const TCHAR* Name, UMaterialExpression* Expression) {
@@ -405,25 +414,28 @@ void ConfigureHunterSurface(UMaterial* Material, UMaterialExpressionCustom* Surf
         Input.InputName = Name;
         Input.Input.Connect(0, Expression);
     };
-    if (!Surface->Inputs.ContainsByPredicate([](const FCustomInput& Input) { return Input.InputName == TEXT("LocalPosition"); })) {
-        for (const auto& Local : {TPair<FName, UMaterialExpression*>(TEXT("LocalPosition"), Expr<UMaterialExpressionPreSkinnedPosition>(Material)),
-                                 {TEXT("LocalNormal"), Expr<UMaterialExpressionPreSkinnedNormal>(Material)}}) {
-            auto* Interpolator = Expr<UMaterialExpressionVertexInterpolator>(Material);
-            Interpolator->Input.Connect(0, Local.Value);
-            AddInput(*Local.Key.ToString(), Interpolator);
-        }
-    }
-    if (!Surface->Inputs.ContainsByPredicate([](const FCustomInput& Input) { return Input.InputName == TEXT("TrackScroll"); })) {
-        auto* InstanceScroll = Expr<UMaterialExpressionPerInstanceCustomData>(Material);
-        InstanceScroll->DataIndex = 0;
+    const auto Interpolate = [&](UMaterialExpression* Value) {
         auto* Interpolator = Expr<UMaterialExpressionVertexInterpolator>(Material);
-        Interpolator->Input.Connect(0, InstanceScroll);
-        AddInput(TEXT("TrackScroll"), Interpolator);
-        auto* HunterDetails = Expr<UMaterialExpressionScalarParameter>(Material);
-        HunterDetails->ParameterName = TEXT("HunterDetails");
-        HunterDetails->DefaultValue = 1.f;
-        AddInput(TEXT("HunterDetails"), HunterDetails);
+        Interpolator->Input.Connect(0, Value);
+        return Interpolator;
+    };
+    AddInput(TEXT("LocalPosition"), Interpolate(Expr<UMaterialExpressionPreSkinnedPosition>(Material)));
+    AddInput(TEXT("LocalNormal"), Interpolate(Expr<UMaterialExpressionPreSkinnedNormal>(Material)));
+    auto* InstanceScroll = Expr<UMaterialExpressionPerInstanceCustomData>(Material);
+    AddInput(TEXT("TrackScroll"), Interpolate(InstanceScroll));
+    auto* HunterDetails = Expr<UMaterialExpressionScalarParameter>(Material);
+    HunterDetails->ParameterName = TEXT("HunterDetails");
+    HunterDetails->DefaultValue = 1.f;
+    AddInput(TEXT("HunterDetails"), HunterDetails);
+    auto* InstanceSoot = Expr<UMaterialExpressionPerInstanceCustomData>(Material);
+    InstanceSoot->DataIndex = 1;
+    AddInput(TEXT("Soot"), Interpolate(InstanceSoot));
+    for (const TCHAR* Name : {TEXT("BurnPoint1"), TEXT("BurnPoint2"), TEXT("BurnPoint3")}) {
+        auto* Point = Expr<UMaterialExpressionVectorParameter>(Material);
+        Point->ParameterName = Name;
+        AddInput(Name, Point);
     }
+    AddInput(TEXT("DamageMap"), UnitDamageParameter(Material));
     Surface->Code = TEXT(
         "float2 uv = UV;\n"
         "if (UV.y <= .075) uv.x += TrackScroll * HunterDetails;\n"
@@ -432,7 +444,14 @@ void ConfigureHunterSurface(UMaterial* Material, UMaterialExpressionCustom* Surf
         "TangentNormal = normalize(Texture2DSampleBias(NormalMap, NormalMapSampler, uv, -.30).xyz * 2 - 1);\n"
         "LampEmission = albedo.rgb * legacy.r * 9;\n"
         "if (HunterDetails > 0) LampEmission += VSHunterGreenLampSpill(LocalPosition, LocalNormal, legacy.r);\n"
-        "return VSHunterArmor(albedo, legacy, TangentNormal, Team.rgb, Wetness, HunterDetails, Metalness, Roughness);");
+        "float3 armor = VSHunterArmor(albedo, legacy, TangentNormal, Team.rgb, Wetness, HunterDetails, Metalness, Roughness);\n"
+        "float2 damageUV = float2(LocalPosition.x + .23 * LocalPosition.y, LocalPosition.z + .88 * LocalPosition.y) / 46 + float2(.17,.31);\n"
+        "float2 damageDX = ddx(damageUV), damageDY = ddy(damageUV);\n"
+        "[branch] if (Soot > 0) {\n"
+        "    float3 damage = Texture2DSampleGrad(DamageMap, DamageMapSampler, damageUV, damageDX, damageDY).rgb;\n"
+        "    armor = VSApplyVehicleDamage(armor, albedo.rgb, LocalPosition, damage, BurnPoint1.rgb, BurnPoint2.rgb, BurnPoint3.rgb, Soot, Wetness, Metalness, Roughness, LampEmission);\n"
+        "}\n"
+        "return armor;");
 }
 
 void BuildHunterArmorMaterial(UMaterial* Material)
@@ -483,12 +502,60 @@ void BuildHunterArmorMaterial(UMaterial* Material)
     Data->EmissiveColor.Connect(4, Surface);
 }
 
+UMaterialExpressionMaterialFunctionCall* BuildInstanceFade(UMaterial* Material) {
+    auto* Opacity=Expr<UMaterialExpressionPerInstanceCustomData>(Material);
+    Opacity->ConstDefaultValue=1.f;
+    auto* InterpolatedOpacity=Expr<UMaterialExpressionVertexInterpolator>(Material);
+    InterpolatedOpacity->Input.Connect(0,Opacity);
+    auto* Dither=Expr<UMaterialExpressionMaterialFunctionCall>(Material);
+    auto* Function=LoadObject<UMaterialFunctionInterface>(nullptr,TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA"));
+    check(Function);
+    Dither->SetMaterialFunction(Function);
+    Dither->FunctionInputs[0].Input.Connect(0,InterpolatedOpacity);
+    return Dither;
+}
+
+void AddCorpseFade(UMaterial* Material,UMaterialExpression* AtlasAlpha) {
+    auto* Mask=Expr<UMaterialExpressionMultiply>(Material);
+    Mask->A.Connect(0,AtlasAlpha);
+    Mask->B.Connect(0,BuildInstanceFade(Material));
+    Material->GetEditorOnlyData()->OpacityMask.Connect(0,Mask);
+}
+
+void ConfigureInfantryDamage(UMaterial* Material, int32 DamageIndex) {
+    auto& Emissive=Material->GetEditorOnlyData()->EmissiveColor;
+    auto* Overlay=Expr<UMaterialExpressionCustom>(Material);
+    Overlay->OutputType=CMOT_Float3;
+    auto* Damage=Expr<UMaterialExpressionPerInstanceCustomData>(Material);
+    Damage->DataIndex=DamageIndex;
+    auto* State=Expr<UMaterialExpressionVertexInterpolator>(Material);
+    State->Input.Connect(0,Damage);
+    const auto AddInput=[&](const TCHAR* Name, UMaterialExpression* Expression) {
+        auto& Input=Overlay->Inputs.AddDefaulted_GetRef();
+        Input.InputName=Name;
+        Input.Input.Connect(0,Expression);
+    };
+    AddInput(TEXT("Color"),Emissive.Expression);
+    AddInput(TEXT("Scorch"),State);
+    AddInput(TEXT("DamageMap"),UnitDamageParameter(Material));
+    AddInput(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(Material));
+    Overlay->Code=TEXT("float2 uv = UV * float2(.85, 1.1) + float2(.42, .15);\n")
+        TEXT("float2 dx = ddx(uv), dy = ddy(uv);\n")
+        TEXT("[branch] if (Scorch > 0) {\n")
+        TEXT("    float3 wear = Texture2DSampleGrad(DamageMap, DamageMapSampler, uv, dx, dy).rgb;\n")
+        TEXT("    float textureDetail = lerp(.30, .75, smoothstep(.02, .35, dot(Color, float3(.2126,.7152,.0722))));\n")
+        TEXT("    return lerp(Color, wear * textureDetail, Scorch * .84);\n")
+        TEXT("}\nreturn Color;");
+    Emissive.Connect(0,Overlay);
+}
+
 UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     FString PackageName=TEXT("/Game/Materials/")+Name;
     auto* Existing=LoadObject<UMaterial>(nullptr,*(PackageName+TEXT(".")+Name));
-    if(Existing && Kind != HunterArmorMaterialKind)return Existing;
-    UPackage* Package=Existing ? Existing->GetPackage() : CreatePackage(*PackageName);
-    auto* M=Existing ? Existing : NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
+    const bool bInfantry=Kind==1||Kind==CorpseMaterialKind;
+    if(Existing)return Existing;
+    UPackage* Package=CreatePackage(*PackageName);
+    auto* M=NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
     auto SaveMaterial=[&](){
         M->PostEditChange();
         FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
@@ -553,15 +620,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     }
     if (Kind == HunterArmorMaterialKind)
     {
-        if (Existing) {
-            auto* Surface = Cast<UMaterialExpressionCustom>(M->GetEditorOnlyData()->BaseColor.Expression);
-            if (!Surface || !Surface->IncludeFilePaths.Contains(TEXT("/VerdantSiege/HunterArmor.ush")) ||
-                Surface->Code.Contains(TEXT("uv.x += TrackScroll"))) return M;
-            M->PreEditChange(nullptr);
-            ConfigureHunterSurface(M, Surface);
-        } else {
-            BuildHunterArmorMaterial(M);
-        }
+        BuildHunterArmorMaterial(M);
         return SaveMaterial();
     }
     if (Kind == HunterLensGlowMaterialKind) {
@@ -958,7 +1017,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         // Filmic highlights desaturated the old 12x cream emission to white.
         // Keep a yellow core through the final tone mapper, with an amber rim.
         C->Code=TEXT("float hot=pow(saturate(abs(dot(normalize(N),normalize(View)))),.55);return float4(lerp(float3(1,.38,.008)*1.3,float3(1,.76,.018)*3.2,hot)*Energy,1);");
-    } else if(Kind==1 || Kind==3) {
+    } else if(Kind==1 || Kind==CorpseMaterialKind) {
         Tex(TEXT("Atlas"));Add(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));Add(TEXT("T"),Expr<UMaterialExpressionTime>(M));
         if(Kind==1) {
             const TCHAR* Inputs[]={TEXT("Phase"),TEXT("Direction")};
@@ -982,20 +1041,18 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     auto* RGB=Expr<UMaterialExpressionComponentMask>(M);RGB->Input.Expression=C;RGB->R=RGB->G=RGB->B=true;RGB->A=false;
     if(Kind==0||Kind==4||Kind==8||Kind==9||Kind==10||Kind==12||Kind==13||Kind==14||bTechFrontModel){M->GetEditorOnlyData()->BaseColor.Expression=RGB;if(Kind!=0&&Kind!=8&&Kind!=9&&Kind!=14&&!bTechFrontModel){auto* Rough=Expr<UMaterialExpressionConstant>(M);Rough->R=.93f;M->GetEditorOnlyData()->Roughness.Expression=Rough;}if(Kind==4||Kind==10||Kind==13)M->GetEditorOnlyData()->SubsurfaceColor.Expression=RGB;}
     else M->GetEditorOnlyData()->EmissiveColor.Expression=RGB;
+    if(bInfantry) ConfigureInfantryDamage(M,Kind==CorpseMaterialKind?1:2);
     if(Kind==5||Kind==7||Kind==11||Kind==16||Kind==20||Kind==HellcoreWaveMaterialKind||Kind==MuzzleMaterialKind){auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->Opacity.Expression=A;}
     else if (Kind==HunterWreckMaterialKind) {
-        auto* Opacity=Expr<UMaterialExpressionPerInstanceCustomData>(M);
-        Opacity->ConstDefaultValue=1.f;
-        auto* InterpolatedOpacity=Expr<UMaterialExpressionVertexInterpolator>(M);
-        InterpolatedOpacity->Input.Connect(0,Opacity);
-        auto* Dither=Expr<UMaterialExpressionMaterialFunctionCall>(M);
-        auto* Function=LoadObject<UMaterialFunctionInterface>(nullptr,TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA"));
-        check(Function);
-        Dither->SetMaterialFunction(Function);
-        Dither->FunctionInputs[0].Input.Connect(0,InterpolatedOpacity);
-        M->GetEditorOnlyData()->OpacityMask.Connect(0,Dither);
+        M->GetEditorOnlyData()->OpacityMask.Connect(0,BuildInstanceFade(M));
+    } else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {
+        auto* Alpha=Expr<UMaterialExpressionComponentMask>(M);
+        Alpha->Input.Expression=C;
+        Alpha->R=Alpha->G=Alpha->B=false;
+        Alpha->A=true;
+        if(Kind==CorpseMaterialKind)AddCorpseFade(M,Alpha);
+        else M->GetEditorOnlyData()->OpacityMask.Connect(0,Alpha);
     }
-    else if(Kind!=2&&Kind!=0&&Kind!=4&&Kind!=8&&Kind!=9&&Kind!=10&&Kind!=12&&Kind!=14) {auto* A=Expr<UMaterialExpressionComponentMask>(M);A->Input.Expression=C;A->R=A->G=A->B=false;A->A=true;M->GetEditorOnlyData()->OpacityMask.Expression=A;}
     if (Kind == 0 || Kind == 8)
         AddSurfaceWetness(M, Kind == 0);
     return SaveMaterial();
@@ -1018,11 +1075,11 @@ void ASiegeGameMode::CreateTowerMaterials(UMaterialInterface* GrayParent, UMater
     const FLinearColor DisplayColor=ReadRGB(*Source,TEXT("armor_display_linear_rgb"));
     const float Display=Luminance(DisplayColor);
     const auto& Models=Source->GetObjectField(TEXT("models"));
-    TeslaModelScale=Models->GetObjectField(TowerModelId(6))->GetNumberField(TEXT("relative_model_scale"));
+    TeslaModelScale=Models->GetObjectField(TowerModelId(TeslaTower))->GetNumberField(TEXT("relative_model_scale"));
     TMap<FString, TPair<UTexture2D*,UTexture2D*>> Textures;
     const FLinearColor Accent[TowerTypes]={
-        {.95f,.65f,.19f}, {1.f,.10f,.025f}, {.62f,.16f,1.f}, {.30f,1.f,.45f},
-        {.10f,.54f,1.f}, {1.f,.055f,.025f}, {.12f,.66f,1.f}, {1.f,.34f,.065f}, {1.f,.58f,.045f}
+        {.95f,.65f,.19f}, {1.f,.10f,.025f}, {.10f,.54f,1.f}, {.30f,1.f,.45f},
+        {1.f,.055f,.025f}, {.12f,.66f,1.f}, {1.f,.34f,.065f}, {1.f,.58f,.045f}
     };
     for(int32 Kind=0; Kind<TowerTypes; ++Kind) {
         const FString Id=TowerModelId(Kind);
@@ -1053,9 +1110,15 @@ void ASiegeGameMode::CreateTowerMaterials(UMaterialInterface* GrayParent, UMater
             Resources.Add(Material);
             return Material;
         };
+        if(Kind==FortressTower) {
+            auto* BlueAccent=Make(Accent[Kind],0);
+            VeteranFortressMaterial=Make(FLinearColor(.62f,.16f,1.f),0);
+            for(auto*& Material:TowerMaterials[Kind])Material=BlueAccent;
+            continue;
+        }
         for(int32 Level=0; Level<MaxTowerLevel; ++Level) {
             TowerMaterials[Kind][Level]=Make(Accent[Kind],Level);
-            if(Kind==6) VeteranTowerMaterials[Level]=Make(FLinearColor(1.f,.19f,.012f),Level);
+            if(Kind==TeslaTower) VeteranTowerMaterials[Level]=Make(FLinearColor(1.f,.19f,.012f),Level);
         }
     }
 }
@@ -1068,7 +1131,7 @@ void ASiegeGameMode::CreateMaterials() {
         return LoadObject<UMaterial>(nullptr,*(FString(TEXT("/Game/Materials/"))+Name+TEXT(".")+Name));
 #endif
     };
-    auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_InfantryRun_Directions"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse"),3);
+    auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_InfantryRun_Directions_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse_R2"),CorpseMaterialKind);
     RainMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherRain"),21),this);
     PuddleMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherPuddleWater"),22),this);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
@@ -1110,21 +1173,22 @@ void ASiegeGameMode::CreateMaterials() {
         }
     }
     auto* InfantryAtlas=LoadArt(TEXT("Units/InfantryRunDirections.png"),false,true,TF_Bilinear);
+    auto* DamageMap=LoadArt(TEXT("Units/UnitDamage.png"),true,true,TF_Trilinear);
+    Resources.Add(DamageMap);
     auto* InfantryMaterial=UMaterialInstanceDynamic::Create(Sprite,this);
     InfantryMaterial->SetTextureParameterValue(TEXT("Atlas"),InfantryAtlas);
+    InfantryMaterial->SetTextureParameterValue(TEXT("DamageMap"),DamageMap);
     Crowd->SetMaterial(0,InfantryMaterial);
     Resources.Add(InfantryAtlas);
     Resources.Add(InfantryMaterial);
     auto* CorpseM=UMaterialInstanceDynamic::Create(Dead,this);Resources.Add(CorpseM);auto* CorpseT=LoadArt(TEXT("Units/InfantryDown.png"),false,true,TF_Bilinear);Resources.Add(CorpseT);CorpseM->SetTextureParameterValue(TEXT("Atlas"),CorpseT);
+    CorpseM->SetTextureParameterValue(TEXT("DamageMap"),DamageMap);
     Corpses->SetMaterial(0,CorpseM);
     auto* FX=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontWeapons_R2"),5),this);Resources.Add(FX);
     for(auto Pair:{TPair<FName,FString>(TEXT("Guardian"),TEXT("GuardianTrail")),{TEXT("Giant"),TEXT("GiantBeam")},{TEXT("Fortress"),TEXT("FortressBeam")},{TEXT("Commander"),TEXT("CommanderBeam")},{TEXT("Glow"),TEXT("Glow")}}){auto* T=LoadArt(TEXT("TechFront/")+Pair.Value+TEXT(".png"),false,false,TF_Bilinear);Resources.Add(T);FX->SetTextureParameterValue(Pair.Key,T);}
-    // The serialized shared material has an unused texture parameter from the old Hellcore effect.
-    auto* FortressImpact=LoadArt(TEXT("TechFront/FortressImpact.png"),false,false,TF_Bilinear);
-    Resources.Add(FortressImpact);
-    FX->SetTextureParameterValue(TEXT("Hellcore"),FortressImpact);
     WeaponFX->SetMaterial(0,FX);
-    auto* Muzzle=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontMuzzle_R5"),MuzzleMaterialKind),this);
+    auto* MuzzleMaterial=Get(TEXT("M_TechFrontMuzzle_R5"),MuzzleMaterialKind);
+    auto* Muzzle=UMaterialInstanceDynamic::Create(MuzzleMaterial,this);
     Resources.Add(Muzzle);
     for(const auto& Pair:{TPair<FName,FString>(TEXT("Flash"),TEXT("MuzzleSide")),{TEXT("Smoke"),TEXT("MuzzleSmokeAxial")}}) {
         auto* Texture=LoadArt(TEXT("TechFront/")+Pair.Value+TEXT(".png"),false,false,TF_Bilinear);
@@ -1135,6 +1199,16 @@ void ASiegeGameMode::CreateMaterials() {
     Resources.Add(ArtilleryFlash);
     Muzzle->SetTextureParameterValue(TEXT("Artillery"),ArtilleryFlash);
     MuzzleFX->SetMaterial(0,Muzzle);
+    auto BindLaserAtlas=[&](UInstancedStaticMeshComponent* Layer,const TCHAR* Path) {
+        auto* Material=UMaterialInstanceDynamic::Create(MuzzleMaterial,this);
+        auto* Atlas=LoadArt(Path,false,false,TF_Bilinear);
+        Resources.Add(Material);
+        Resources.Add(Atlas);
+        Material->SetTextureParameterValue(TEXT("Artillery"),Atlas);
+        Layer->SetMaterial(0,Material);
+    };
+    BindLaserAtlas(LaserMuzzleFX,TEXT("Effects/LaserMuzzle60.png"));
+    BindLaserAtlas(LaserImpactFX,TEXT("Effects/LaserImpact30.png"));
     auto* HellcoreWave = UMaterialInstanceDynamic::Create(Get(TEXT("M_HellcoreShockwave_R2"),HellcoreWaveMaterialKind), this);
     auto* HellcoreRing = LoadArt(TEXT("TechFront/HellcoreShockwave.png"), false, false, TF_Trilinear);
     Resources.Add(HellcoreWave);Resources.Add(HellcoreRing);
@@ -1147,13 +1221,14 @@ void ASiegeGameMode::CreateMaterials() {
     auto* TankBurnSmokeMat=UMaterialInstanceDynamic::Create(TankBurn,this);
     TankBurnSmokeMat->SetScalarParameterValue(TEXT("SmokeLayer"),1.f);
     TankDamageFire->SetMaterial(0,TankBurn);
+    InfantryBurnFire->SetMaterial(0,TankBurn);
     TankDamageSmoke->SetMaterial(0,TankBurnSmokeMat);
     FlamethrowerSmoke->SetMaterial(0,TankBurnSmokeMat);
     for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get()}) {
         Layer->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
     }
     auto* Wake=UMaterialInstanceDynamic::Create(Get(TEXT("M_EDFMissileWake_R3"),20),this);Resources.Add(Wake);
-    auto* WakeTexture=LoadArt(TEXT("TechFront/RocketExhaustNoise.png"),true,false,TF_Trilinear);Resources.Add(WakeTexture);
+    auto* WakeTexture=LoadArt(TEXT("Effects/AntiAirWakeDensity.png"),true,false,TF_Trilinear);Resources.Add(WakeTexture);
     Wake->SetTextureParameterValue(TEXT("Smoke"),WakeTexture);MissileWakeMesh->SetMaterial(0,Wake);
     auto* TrailNoise = LoadArt(TEXT("TechFront/VehicleTrailSmoke.png"), true, false, TF_Trilinear);
     auto* Flame = UMaterialInstanceDynamic::Create(Get(TEXT("M_Flamethrower"), FlamethrowerMaterialKind), this);
@@ -1173,7 +1248,7 @@ void ASiegeGameMode::CreateMaterials() {
     SetTrailMaterial(TankTrackMesh, Get(TEXT("M_TankTrackMarks"), 25), Tread);
     PrimeVehicleTrailMaterials();
     WeaponFX->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
-    auto* HunterArmor=Get(TEXT("M_HunterArmor"),HunterArmorMaterialKind);
+    auto* HunterArmor=Get(TEXT("M_HunterArmor_R2"),HunterArmorMaterialKind);
     TankLensGlows->SetMaterial(0,Get(TEXT("M_HunterLensGlow"),HunterLensGlowMaterialKind));
     auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
     auto* WreckMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_HunterWreck"),HunterWreckMaterialKind),this);
@@ -1201,6 +1276,8 @@ void ASiegeGameMode::CreateMaterials() {
         auto* Mat=UMaterialInstanceDynamic::Create(IsMissile?Model:HunterArmor,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
         if(IsMissile)
             Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.055f,.13f,.40f));
+        else
+            Mat->SetTextureParameterValue(TEXT("DamageMap"),DamageMap);
         if(FCString::Strcmp(Name,TEXT("Copter"))==0)
             Mat->SetScalarParameterValue(TEXT("HunterDetails"),0.f);
         for(const TCHAR* Channel:{TEXT("Color"),TEXT("Surface"),TEXT("Normal")}) {
@@ -1211,8 +1288,8 @@ void ASiegeGameMode::CreateMaterials() {
     }
     CreateTowerMaterials(Get(TEXT("M_TurretPack"),TowerMaterialKind),Get(TEXT("M_TurretPackBlue"),BlueTowerMaterialKind));
     static constexpr const TCHAR* PortraitNames[]={
-        TEXT("AntiInfantry"), TEXT("Artillery"), TEXT("GiantLaser"), TEXT("AirDefense"),
-        TEXT("FortressLaser"), TEXT("SiegeLaser"), TEXT("Tesla"), TEXT("Tracer"), TEXT("Flamethrower")
+        TEXT("AntiInfantry"), TEXT("Artillery"), TEXT("FortressLaser"), TEXT("AirDefense"),
+        TEXT("SiegeLaser"), TEXT("Tesla"), TEXT("Tracer"), TEXT("Flamethrower")
     };
     static_assert(UE_ARRAY_COUNT(PortraitNames)==TowerTypes);
     BuildPortraits.Reset(TowerTypes);

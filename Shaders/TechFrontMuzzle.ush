@@ -3,9 +3,14 @@ float2 TechFrontSmokeUV(float2 UV,float Frame) {
     return (Tile+(UV*63+.5)/64)/8;
 }
 
-float2 ArtilleryMuzzleUV(float2 UV,float Frame) {
+float2 MuzzleAtlasUV(float2 UV,float Frame) {
     float2 Tile=float2(fmod(Frame,10),floor(Frame/10));
     return (Tile*192+4.5+saturate(UV)*183)/float2(1920,1152);
+}
+
+float2 LaserImpactAtlasUV(float2 UV,float Frame) {
+    float2 Tile=float2(fmod(Frame,6),floor(Frame/6));
+    return (Tile*192+4.5+saturate(UV)*183)/float2(1152,960);
 }
 
 float4 ShadeTechFrontMuzzle(Texture2D Flash,SamplerState FlashSampler,Texture2D Smoke,SamplerState SmokeSampler,
@@ -13,9 +18,32 @@ float4 ShadeTechFrontMuzzle(Texture2D Flash,SamplerState FlashSampler,Texture2D 
                             float2 UV,float Style,float Age,float Frame) {
     if(Style>8.5) {
         float First=floor(Frame);
-        float4 A=Artillery.SampleLevel(ArtillerySampler,ArtilleryMuzzleUV(UV,First),0);
-        float4 B=Artillery.SampleLevel(ArtillerySampler,ArtilleryMuzzleUV(UV,min(First+1,59)),0);
+        const bool Laser=Style>9.5;
+        const bool Impact=Style>12.5;
+        if(Impact) {
+            float Next=fmod(First+1,30);
+            float A=Artillery.SampleLevel(ArtillerySampler,LaserImpactAtlasUV(UV,First),0).r;
+            float B=Artillery.SampleLevel(ArtillerySampler,LaserImpactAtlasUV(UV,Next),0).r;
+            float Mask=lerp(A,B,frac(Frame));
+            float3 Tint=Style<13.5?float3(.75,.25,1):Style<14.5?float3(.3,.7,1):Style<15.5?float3(1,.2,.2):float3(1,.23,.02);
+            float Core=smoothstep(.43,.92,Mask);
+            float DistanceToCenter=length(UV-.5);
+            float HotCenter=1-smoothstep(.018,.085,DistanceToCenter);
+            float CenterGlow=1-smoothstep(.02,.19,DistanceToCenter);
+            float3 FlashColor=lerp(Tint,float3(1,1,1),.25*Core)*pow(Mask,1.55)*(.95+1.55*Core);
+            float3 CenterLight=lerp(Tint,float3(1,1,1),.80)*(3.25*HotCenter)+Tint*(.86*CenterGlow);
+            return float4((FlashColor+CenterLight)*Age,0);
+        }
+        float Next=Laser?fmod(First+1,60):min(First+1,59);
+        float4 A=Artillery.SampleLevel(ArtillerySampler,MuzzleAtlasUV(UV,First),0);
+        float4 B=Artillery.SampleLevel(ArtillerySampler,MuzzleAtlasUV(UV,Next),0);
         float4 F=lerp(A,B,frac(Frame));
+        if(Laser) {
+            float3 Tint=Style<10.5?float3(.75,.25,1):Style<11.5?float3(.3,.7,1):float3(1,.2,.2);
+            float Core=smoothstep(.48,.98,F.r);
+            float3 Color=lerp(Tint,float3(1,1,1),.65*Core);
+            return float4(Color*F.r*(1.4+3.1*Core)*Age,0);
+        }
         float Alpha=F.a*(1-smoothstep(.92,1,Age));
         float Heat=1-smoothstep(.59,.84,Age);
         float AfterPeak=1-.35*smoothstep(29./59.,.74,Age);

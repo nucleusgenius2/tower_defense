@@ -37,6 +37,30 @@ float3 VSHunterArmor(float4 Color, float2 Surface, float3 Normal, float3 Team, f
     return lerp(paintedArmor, steel, metalCoverage);
 }
 
+float3 VSApplyVehicleDamage(float3 Armor, float3 Albedo, float3 Position, float3 DamagePaint,
+    float3 Fire1, float3 Fire2, float3 Fire3, float Strength, float Wetness,
+    inout float Metalness, inout float Roughness, inout float3 Emission)
+{
+    // Center each stain just above its emitter and keep it off the running gear.
+    float aboveTracks = smoothstep(10.5, 12.0, Position.z);
+    Position.z -= 2.5;
+    const float3 inverseRadii = float3(1. / 15., 1. / 8.25, 1. / 10.);
+    float3 a = (Position - Fire1) * inverseRadii;
+    float3 b = (Position - Fire2) * inverseRadii;
+    float3 c = (Position - Fire3) * inverseRadii;
+    float distanceSquared = min(dot(a, a), min(dot(b, b), dot(c, c)));
+
+    // Ash breaks up the fade within each stain's fixed outer boundary.
+    const float3 luma = float3(.2126, .7152, .0722);
+    float ash = smoothstep(.05, .28, dot(DamagePaint, luma));
+    float coverage = (1. - smoothstep(lerp(.35, .60, ash), 1., distanceSquared)) * lerp(.88, 1., Strength) * aboveTracks;
+    float panelDetail = lerp(.74, 1., smoothstep(.015, .19, dot(Albedo, luma)));
+    Metalness *= 1. - coverage * .94;
+    Roughness = lerp(Roughness, lerp(.92, .79, Wetness), coverage);
+    Emission *= 1. - coverage * .90;
+    return lerp(Armor, DamagePaint * panelDetail, coverage);
+}
+
 float VSHunterLampBounce(float3 Position, float3 Normal, float3 Source, float Radius)
 {
     float3 toLamp = Source - Position;

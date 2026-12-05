@@ -35,9 +35,11 @@ struct FConvoySlot {
     int32 Kind;
 };
 
-constexpr float ConvoySpacing=450.f;
+constexpr float ConvoySpacing=480.f;
+constexpr float TankInfantryClearanceX=36.f*ASiegeGameMode::TankScale+37.5f;
+constexpr float TankInfantryClearanceY=16.f*ASiegeGameMode::TankScale+32.f;
 constexpr FConvoySlot ConvoySlots[]={
-    {0,-174,1},{-18,174,1},
+    {0,-200,1},{-18,200,1},
     {10,-76,0},{-25,78,0},{21,-23,0},{-18,25,0},{-58,-17,0},{-88,24,0},
     {-132,-89,0},{-150,93,0},{-187,-153,0},{-219,-106,0},{-181,145,0},{-236,160,0},
     {-244,-19,0},{-277,69,0},{-285,-131,0},{-320,109,0},
@@ -53,16 +55,22 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game);
 ASiegeGameMode::ASiegeGameMode() {
     PrimaryActorTick.bCanEverTick=true;HUDClass=ASiegeHUD::StaticClass();DefaultPawnClass=nullptr;
     Crowd=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Horde"));
-    Crowd->SetCollisionEnabled(ECollisionEnabled::NoCollision);Crowd->SetCastShadow(false);Crowd->NumCustomDataFloats=2;
+    Crowd->SetCollisionEnabled(ECollisionEnabled::NoCollision);Crowd->SetCastShadow(false);Crowd->NumCustomDataFloats=3;
+    Crowd->SetLightingChannels(true,false,true);
     Crowd->SetRemoveSwap();
     Corpses=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Corpses"));
-    Corpses->SetCollisionEnabled(ECollisionEnabled::NoCollision);Corpses->SetCastShadow(false);Corpses->NumCustomDataFloats=1;
+    Corpses->SetCollisionEnabled(ECollisionEnabled::NoCollision);Corpses->SetCastShadow(false);Corpses->NumCustomDataFloats=2;
+    Corpses->SetRemoveSwap();
     WeaponFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SourceWeaponEffects"));WeaponFX->SetCollisionEnabled(ECollisionEnabled::NoCollision);WeaponFX->SetCastShadow(false);WeaponFX->NumCustomDataFloats=2;
     MuzzleFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TechFrontMuzzleEffects"));
-    MuzzleFX->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    MuzzleFX->SetCanEverAffectNavigation(false);
-    MuzzleFX->SetCastShadow(false);
-    MuzzleFX->NumCustomDataFloats=3;
+    LaserMuzzleFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LaserMuzzleEffects"));
+    LaserImpactFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LaserImpactEffects"));
+    for (auto* Layer : {MuzzleFX.Get(), LaserMuzzleFX.Get(), LaserImpactFX.Get()}) {
+        Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Layer->SetCanEverAffectNavigation(false);
+        Layer->SetCastShadow(false);
+        Layer->NumCustomDataFloats=3;
+    }
     ProjectileCores=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SolidProjectileCores"));ProjectileCores->SetCollisionEnabled(ECollisionEnabled::NoCollision);ProjectileCores->SetCastShadow(false);ProjectileCores->NumCustomDataFloats=1;
     NativeTracers=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NewTracerProjectiles"));NativeTracers->SetCollisionEnabled(ECollisionEnabled::NoCollision);NativeTracers->SetCastShadow(false);
     HellcoreProjectiles=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HellcoreProjectiles"));
@@ -72,9 +80,10 @@ ASiegeGameMode::ASiegeGameMode() {
     CombatSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CombatSmoke"));CombatSmoke->NumCustomDataFloats=2;
     TankDamageFire=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TankDamageFire"));
     TankDamageSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TankDamageSmoke"));
+    InfantryBurnFire=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InfantryBurnFire"));
     FlamethrowerFire=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FlamethrowerFire"));
     FlamethrowerSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FlamethrowerSmoke"));
-    for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get(), FlamethrowerFire.Get(), FlamethrowerSmoke.Get()}) {
+    for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get(), FlamethrowerFire.Get(), FlamethrowerSmoke.Get(), InfantryBurnFire.Get()}) {
         Layer->NumCustomDataFloats=2;
         Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Layer->SetCanEverAffectNavigation(false);
@@ -93,20 +102,24 @@ ASiegeGameMode::ASiegeGameMode() {
     }
     TankTrackMesh->SetTranslucentSortPriority(-1);
     TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
+    TankBodies->SetLightingChannels(true,false,true);
     TankBodies->SetMobility(EComponentMobility::Movable);
     TankBodies->SetHasPerInstancePrevTransforms(true);
-    TankBodies->NumCustomDataFloats=1;
+    TankBodies->NumCustomDataFloats=2;
     HunterRoadWheels=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterRoadWheels"));
     HunterSprockets=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterSprockets"));
     TankLensGlows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterLensGlows"));
     TankLensGlows->SetCastShadow(false);
     HunterWrecks=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterWrecks"));
+    HunterWrecks->SetLightingChannels(true,false,true);
     HunterWrecks->NumCustomDataFloats=1;
     Copters=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("AirborneCopters"));
+    Copters->NumCustomDataFloats=2;
     CopterUpperRotors=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CopterUpperRotors"));
     CopterLowerRotors=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CopterLowerRotors"));
     for (auto* Part : {HunterRoadWheels.Get(), HunterSprockets.Get(), Copters.Get(),
                         CopterUpperRotors.Get(), CopterLowerRotors.Get()}) {
+        Part->SetLightingChannels(true,false,true);
         Part->SetMobility(EComponentMobility::Movable);
         Part->SetHasPerInstancePrevTransforms(true);
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -137,7 +150,9 @@ void ASiegeGameMode::BeginPlay() {
     SetActorHiddenInGame(false);
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);CombatSmoke->SetStaticMesh(Plane);
     MuzzleFX->SetStaticMesh(Plane);
-    for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get(), FlamethrowerFire.Get(), FlamethrowerSmoke.Get()}) {
+    LaserMuzzleFX->SetStaticMesh(Plane);
+    LaserImpactFX->SetStaticMesh(Plane);
+    for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get(), FlamethrowerFire.Get(), FlamethrowerSmoke.Get(), InfantryBurnFire.Get()}) {
         Layer->SetStaticMesh(Plane);
     }
     TankLensGlows->SetStaticMesh(Plane);
@@ -500,7 +515,9 @@ void ASiegeGameMode::Upgrade(int32 Pad) {
     if(P.Kind<0||P.Level>=MaxTowerLevel)return;const int32 Cost=UpgradeCost(P.Level);
     if(!CanAfford(Cost)){Notice=TEXT("Недостаточно долларов для улучшения.");NoticeTime=2;return;}
     if(!UsesTestRules())Gold-=Cost;
-    ++P.Level;CreateTower(Pad);Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
+    ++P.Level;
+    if(P.Kind!=FortressTower)CreateTower(Pad);
+    Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
 }
 void ASiegeGameMode::Reset() {
     CancelPlacement();
@@ -508,7 +525,8 @@ void ASiegeGameMode::Reset() {
     ClearCombatExplosions();
     for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
     NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
-    Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseCursor=0;Effects.Reset();Numbers.Reset();
+    Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseExpirations.Reset();Effects.Reset();Numbers.Reset();
+    CorpseBurnExpirations.Reset();InfantryBurnFire->ClearInstances();
     for (auto* Part : {HunterRoadWheels.Get(), HunterSprockets.Get(), CopterUpperRotors.Get(), CopterLowerRotors.Get()})
         Part->ClearInstances();
     TankLensGlows->ClearInstances();
@@ -561,6 +579,7 @@ void ASiegeGameMode::AddCombatNumber(FVector Position,int32 Damage,int32 Reward,
 
 void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId) {
     if(!Orcs.IsValidIndex(I))return;auto& O=Orcs[I];if(!O.Alive||!CanTarget(Kind,O.Kind))return;
+    if(O.Kind==0&&Kind==FlamethrowerTower&&Amount>0.f) O.BurnUntil=GameTime+InfantryBurnSeconds;
     int32 Actual=FMath::Min(FMath::CeilToInt(O.Health),FMath::RoundToInt(Amount));O.Health-=Amount;
     const bool bKilled=O.Health<=0;
     const int32 Reward=bKilled?KillRewardByKind[O.Kind]:0;
@@ -572,14 +591,20 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
             P.Experience=FMath::Min(P.Experience+1,VeteranKills);
             if(!WasVeteran&&P.Experience%KillsPerBar==0)P.RankAnimationStart=GetWorld()->GetRealTimeSeconds();
             if(!WasVeteran&&IsVeteran(P)) {
-                if(P.Kind==6)for(auto* Part:P.Parts)Part->SetMaterial(0,TowerMaterial(P));
+                if(P.Kind==TeslaTower)for(auto* Part:P.Parts)Part->SetMaterial(0,TowerMaterial(P));
+                if(P.Kind==FortressTower)P.Barrel->SetMaterialByName(TEXT("FortressAccent"),VeteranFortressMaterial);
                 Notice=FString::Printf(TEXT("%s — ВЕТЕРАН: урон +30%%"),TowerSpec(P.Kind).Name);NoticeTime=3;
             }
             break;
         }
         if(O.Kind==0) {
             FTransform T(FRotator(0,O.Phase*71,0),WorldAt(O.Position.X,O.Position.Y,15),FVector(InfantrySpriteScale));
-            if(Corpses->GetInstanceCount()<600)Corpses->AddInstance(T);else{Corpses->UpdateInstanceTransform(CorpseCursor,T,false,true,true);CorpseCursor=(CorpseCursor+1)%600;}
+            const int32 Instance=Corpses->AddInstance(T);
+            Corpses->SetCustomDataValue(Instance,0,1.f);
+            const bool bScorched=O.BurnUntil>GameTime;
+            Corpses->SetCustomDataValue(Instance,1,bScorched?1.f:0.f);
+            CorpseExpirations.Add(GameTime+CorpseLifetimeSeconds);
+            CorpseBurnExpirations.Add(bScorched?GameTime+CorpseBurnSeconds:0.f);
             PlayCombatSound(InfantryDeathSound,T.GetLocation(),.3f);
         } else if(IsTank(O.Kind)) {
             AddTankWreck(O);
@@ -597,6 +622,10 @@ void ASiegeGameMode::Simulate(float Dt) {
     if(LastCopterColumn!=INDEX_NONE&&WaveRemaining>0)LastCopterRowX+=CopterSpeed*Dt;
     const bool MixedFormation=IsMixedFormation();
     const bool InfantryFormation=!Stress&&Wave>0;
+    TArray<int32,TInlineAllocator<32>> GroundTanks;
+    if(!Stress)for(int32 I=0;I<Orcs.Num();++I) {
+        if(Orcs[I].Alive&&IsTank(Orcs[I].Kind))GroundTanks.Add(I);
+    }
     TArray<int32> Leaders;
     if(!MixedFormation) {
         TArray<int32> TankQueues[3];Leaders.Init(-1,Orcs.Num());
@@ -682,6 +711,29 @@ void ASiegeGameMode::Simulate(float Dt) {
         if(Displacement.SizeSquared()>FMath::Square(Dt*2.f))O.InfantryHeading=Displacement;
         NextPositions[I]=P;
     });
+    if(!GroundTanks.IsEmpty())for(int32 I=0;I<Orcs.Num();++I) {
+        auto& Infantry=Orcs[I];
+        if(!Infantry.Alive||Infantry.Kind!=0)continue;
+        auto& Position=NextPositions[I];
+        const float OriginalY=Position.Y;
+        for(int32 Index:GroundTanks) {
+            const FVector2f Tank=NextPositions[Index];
+            const float DistanceX=FMath::Abs(Position.X-Tank.X);
+            if(DistanceX>=TankInfantryClearanceX+(MixedFormation?0.f:85.f))continue;
+            // The road bends under both columns. Allow for its curvature within the hull length.
+            const float CenterY=MixedFormation?Tank.Y+RoadCenter(Position.X)-RoadCenter(Tank.X):Tank.Y;
+            const float Clearance=MixedFormation?TankInfantryClearanceY+10.f:
+                TankInfantryClearanceY*(1.f-FMath::SmoothStep(TankInfantryClearanceX,TankInfantryClearanceX+85.f,DistanceX));
+            if(FMath::Abs(Position.Y-CenterY)<Clearance) {
+                const float Side=Infantry.Position.Y<CenterY?-1.f:1.f;
+                Position.Y=CenterY+Side*Clearance;
+            }
+        }
+        if(Dt>0.f&&Position.Y!=OriginalY) {
+            Infantry.InfantryHeading=Position-Infantry.Position;
+            Infantry.Velocity=Infantry.InfantryHeading/Dt;
+        }
+    }
     for(int32 I=Orcs.Num()-1;I>=0;--I) {
         auto& O=Orcs[I];if(!O.Alive)continue;
         if(O.Kind>0) {
@@ -699,7 +751,34 @@ void ASiegeGameMode::Simulate(float Dt) {
     SimMilliseconds=(FPlatformTime::Seconds()-Start)*1000;
 }
 
+void ASiegeGameMode::UpdateInfantryCorpses() {
+    TArray<int32> Expired;
+    bool bOpacityChanged=false;
+    for(int32 Index=CorpseExpirations.Num()-1;Index>=0;--Index) {
+        const float Remaining=CorpseExpirations[Index]-GameTime;
+        if(Remaining<=0.f) {
+            Expired.Add(Index);
+            continue;
+        }
+        const float Opacity=FMath::SmoothStep(0.f,CorpseFadeSeconds,Remaining);
+        if(Corpses->PerInstanceSMCustomData[2*Index]!=Opacity) {
+            Corpses->SetCustomDataValue(Index,0,Opacity);
+            bOpacityChanged=true;
+        }
+    }
+    if(!Expired.IsEmpty()) {
+        // Mirror the component's descending swap removals to keep the timers aligned.
+        Corpses->RemoveInstances(Expired,true);
+        for(int32 Index:Expired) {
+            CorpseExpirations.RemoveAtSwap(Index,1,EAllowShrinking::No);
+            CorpseBurnExpirations.RemoveAtSwap(Index,1,EAllowShrinking::No);
+        }
+    }
+    if(bOpacityChanged)Corpses->MarkRenderInstancesDirty();
+}
+
 void ASiegeGameMode::UpdateCrowd() {
+    UpdateInfantryCorpses();
     // Compact dead slots between frames; GPU instances retain one index per body.
     for(int32 I=Orcs.Num()-1;I>=0;--I)if(!Orcs[I].Alive) {
         int32 Last=Orcs.Num()-1;Crowd->RemoveInstance(I);Orcs.RemoveAtSwap(I,1,EAllowShrinking::No);
@@ -715,6 +794,7 @@ void ASiegeGameMode::UpdateCrowd() {
     const FVector2f CameraPosition(FVector2D(Camera->GetComponentLocation()));
     const FVector2f CameraForward(FVector2D(Camera->GetForwardVector()));
     const FVector Scale(InfantrySpriteScale);
+    const float InfantryDamageHealth=(60.f+Wave*7.f)*3.f;
     Transforms.SetNumUninitialized(Orcs.Num());
     for(int32 I=0;I<Orcs.Num();++I) {
         auto& O=Orcs[I];
@@ -732,11 +812,15 @@ void ASiegeGameMode::UpdateCrowd() {
                 Crowd->SetCustomDataValue(I,1,Row,false);
                 O.InfantrySpriteRow=Row;
             }
+            const float Damage=O.BurnUntil>GameTime||O.Health*10.f<InfantryDamageHealth?1.f:0.f;
+            if(Crowd->PerInstanceSMCustomData[I*Crowd->NumCustomDataFloats+2]!=Damage)
+                Crowd->SetCustomDataValue(I,2,Damage,false);
         }
         const FVector Foot=WorldAt(O.Position.X,O.Position.Y,4);
         Transforms[I]=FTransform(Billboard,Foot+CenterOffset,O.Kind==0?Scale:FVector(.00001));
     }
     if(Transforms.Num())Crowd->BatchUpdateInstancesTransforms(0,Transforms,false,true,true);
+    DrawInfantryBurns(Billboard);
     RefreshCombatMeshes();
 }
 
@@ -747,39 +831,30 @@ int32 ASiegeGameMode::FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly) co
     float Best=-1.f;
     for(int32 I=0;I<Orcs.Num();++I) {
         const auto& O=Orcs[I];
-        if(!O.Alive||(InfantryOnly&&O.Kind!=0)||!CanTarget(Pad.Kind,O.Kind))continue;
+        if(!O.Alive||!(O.Position.X>Best)||(InfantryOnly&&O.Kind!=0)||!CanTarget(Pad.Kind,O.Kind))continue;
         if(FVector2f::DistSquared(Position,O.Position)>RangeSquared)continue;
-        if(O.Position.X>Best){Best=O.Position.X;Target=I;}
+        Best=O.Position.X;Target=I;
     }
     return Target;
 }
 
-FVector ASiegeGameMode::TankLaserContact(const FSiegeOrc& Tank, FVector From, FVector& Normal) const {
-    const FVector Aim=EnemyLocation(Tank);
-    const FTransform Hull=TankTransform(Tank);
-    const FBox Bounds=TankBodies->GetStaticMesh()->GetBoundingBox();
-    FVector Contact,LocalNormal;
-    float HitTime;
-    if(FMath::LineExtentBoxIntersection(Bounds,Hull.InverseTransformPosition(From),
-        Hull.InverseTransformPosition(Aim),FVector::ZeroVector,Contact,LocalNormal,HitTime)&&HitTime>0.f) {
-        Normal=Hull.TransformVectorNoScale(LocalNormal);
-        return Hull.TransformPosition(Contact)+Normal*3.f;
-    }
-    Normal=(From-Aim).GetSafeNormal(SMALL_NUMBER,FVector::UpVector);
-    return Aim;
+void ASiegeGameMode::AddEnergyImpact(const FSiegeEffect& Beam,float Duration,float Age) {
+    if(Age>=Duration)return;
+    const int32 Kind=Beam.Kind==13?
+        (Beam.VeteranBeam?FSiegeEffect::VeteranElectricImpact:FSiegeEffect::ElectricImpact):
+        FSiegeEffect::VioletLaserImpact+Beam.Kind-2;
+    Effects.Add({Beam.B,Beam.A,Duration-Age,Duration,Kind,0,Beam.TargetId,Beam.Radius});
 }
 
-void ASiegeGameMode::AddTankLaserImpact(int32 BeamKind, FVector Contact, FVector Normal, float Age) {
-    constexpr float Duration=FSiegeEffect::LaserTankImpactLifetime;
-    if(Age<Duration) {
-        const int32 Kind=FSiegeEffect::VioletTankImpact+BeamKind-2;
-        Effects.Add({Contact,Contact+Normal,Duration-Age,Duration,Kind});
-    }
+void ASiegeGameMode::FadeEnergyImpact(const FSiegeEffect& Beam,float BeamAge,float FadeAge) {
+    if(BeamAge<=0.f)return;
+    constexpr float Duration=FSiegeEffect::LaserImpactLifetime;
+    // Start the fade with the beam's animation age and give it a fresh lifetime.
+    AddEnergyImpact(Beam,BeamAge+Duration,BeamAge+FadeAge);
 }
 
 void ASiegeGameMode::UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,float Dt) {
-    const int32 TowerKind=Effect.Kind==2?2:4;
-    auto* Pad=Pads.FindByPredicate([&](const FSiegePad& P){return P.TowerId==Effect.SourceTowerId&&P.Kind==TowerKind;});
+    auto* Pad=Pads.FindByPredicate([&](const FSiegePad& P){return P.TowerId==Effect.SourceTowerId&&P.Kind==FortressTower;});
     if(!Pad){Effect.Life=0;return;}
 
     const FVector2f Position(Pad->Position.X,Pad->Position.Y);
@@ -787,7 +862,6 @@ void ASiegeGameMode::UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,floa
     const float Remaining=FMath::Max(0.f,Effect.Life-Dt);
     const int32 PreviousPulses=FMath::CeilToInt(Effect.Life/LaserPulseInterval);
     const int32 Pulses=PreviousPulses-FMath::CeilToInt(Remaining/LaserPulseInterval);
-    FVector ContactNormal=FVector::UpVector;
     auto AimAtTarget=[&]() {
         if(!Orcs.IsValidIndex(Target)||!Orcs[Target].Alive)
             Target=Effect.RetargetInfantry?FindTowerTarget(*Pad,true):INDEX_NONE;
@@ -795,58 +869,60 @@ void ASiegeGameMode::UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,floa
         const auto& Enemy=Orcs[Target];
         Effect.TargetId=Enemy.Id;
         Effect.B=EnemyLocation(Enemy);
-        Effect.A=AimTower(*Pad,0,Effect.B);
-        if(IsTank(Enemy.Kind))Effect.B=TankLaserContact(Enemy,Effect.A,ContactNormal);
+        Pad->Aim=(Effect.B-Pad->Position).Rotation().Yaw;
+        Pad->Head->SetWorldRotation(FRotator(0,Pad->Aim,0));
+        Effect.A=AimTowerBarrel(*Pad,0,Effect.B);
+        Effect.B=LaserContact(Enemy,Effect.A);
         return true;
     };
 
     bool HasTarget=AimAtTarget();
     for(int32 Pulse=0;HasTarget&&Pulse<Pulses;++Pulse) {
-        const float PulseLife=(PreviousPulses-Pulse-1)*LaserPulseInterval;
-        const float Age=FMath::Max(0.f,Dt+PulseLife-Effect.Life);
-        if(IsTank(Orcs[Target].Kind)) {
-            AddTankLaserImpact(Effect.Kind,Effect.B,ContactNormal,Age);
-        } else if(TowerKind==4) {
-            constexpr float Duration=FSiegeEffect::FortressImpactLifetime;
-            if(Age<Duration)Effects.Add({Effect.B,Effect.B,Duration-Age,Duration,FSiegeEffect::FortressImpact});
-        }
-        Damage(Target,Effect.Damage/LaserPulseCount,TowerKind,Effect.SourceTowerId);
+        Damage(Target,Effect.Damage/LaserPulseCount,FortressTower,Effect.SourceTowerId);
         if(!Orcs[Target].Alive&&(Remaining>0||Pulse+1<Pulses))HasTarget=AimAtTarget();
     }
+    Effect.Kind=FortressBeamKind(*Pad);
     if(!HasTarget)Pad->Cooldown=FMath::Max(0.f,Pad->Cooldown-Remaining);
     Effect.Life=HasTarget?Remaining:0.f;
 }
 
 void ASiegeGameMode::UpdateTowers(float Dt) {
     for(auto& P:Pads) {
-        if(P.Kind<0)continue;P.Cooldown-=Dt;if(P.Cooldown>0)continue;
+        if(P.Kind<0)continue;
+        P.Cooldown=FMath::Max(0.f,P.Cooldown)-Dt;
+        const bool SustainedLaser=P.Kind==FortressTower;
+        if(SustainedLaser&&Effects.ContainsByPredicate([&P](const FSiegeEffect& Effect) {
+            return Effect.SourceTowerId==P.TowerId&&Effect.IsSustainedLaser();
+        }))continue; // An active beam keeps tracking its own target in UpdateSustainedLaser.
         const int32 Target=FindTowerTarget(P);
         if(Target<0) {
-            if(P.Kind==FlamethrowerTower) P.Cooldown=.08f;
+            if(P.Kind==FlamethrowerTower&&P.Cooldown<=0)P.Cooldown=.08f;
             continue;
         }
-        FVector Destination=EnemyLocation(Orcs[Target]);
+        const FVector Destination=EnemyLocation(Orcs[Target]);
+        if(!TurnTower(P,Destination,Dt)||P.Cooldown>0)continue;
         const int32 MuzzleIndex=P.NextMuzzle;
         P.NextMuzzle=(P.NextMuzzle+1)%TowerModels[P.Kind].Muzzles.Num();
         if(P.Kind==FlamethrowerTower) {
-            P.Aim=(Destination-P.Position).Rotation().Yaw;
-            P.Head->SetWorldRotation(FRotator(0,P.Aim,0));
             // Keep the damage cadence when several render frames elapse per pulse.
             P.Cooldown=FMath::Max(0.f,P.Cooldown+TowerReload(P.Kind,P.Level));
             FireFlamethrower(P,TowerMuzzle(P,MuzzleIndex));
             continue;
         }
-        const FVector Muzzle=AimTower(P,MuzzleIndex,Destination);
-        const bool SustainedLaser=IsSustainedLaserTower(P.Kind);
+        const FVector Muzzle=AimTowerBarrel(P,MuzzleIndex,Destination);
         P.Cooldown=TowerReload(P.Kind,P.Level)+(SustainedLaser?LaserDuration:0.f);
         PlayTowerShot(P,Muzzle);
         const float Amount=TowerDamage(P),Radius=TowerSpec(P.Kind).Splash;
-        const int32 FXKind=P.Kind==3?5:P.Kind==4?3:P.Kind==5?4:P.Kind==6?13:P.Kind==7?14:P.Kind;
-        const bool Projectile=P.Kind==0||P.Kind==1||P.Kind==3||P.Kind==7;
-        const bool VeteranBeam=P.Kind==6&&IsVeteran(P);
-        const float Life=Projectile?FMath::Max(.08f,float(FVector::Dist(Muzzle,Destination))/(P.Kind==0||P.Kind==7?5200.f:P.Kind==1?1800.f:2300.f)):SustainedLaser?LaserDuration:P.Kind==6?1.f:.17f;
-        if(P.Kind==6)Effects.RemoveAllSwap([&P](const FSiegeEffect& Effect){return Effect.Kind==13&&Effect.SourceTowerId==P.TowerId;});
-        Effects.Add({Muzzle,Destination,Life,Life,FXKind,Projectile||SustainedLaser?Amount:0,Orcs[Target].Id,Radius});
+        const int32 FXKind=SustainedLaser?FortressBeamKind(P):P.Kind==3?5:
+            P.Kind==SiegeLaserTower?4:P.Kind==TeslaTower?13:P.Kind==TracerTower?14:P.Kind;
+        const bool MachineGun=P.Kind==0||P.Kind==TracerTower;
+        const bool Projectile=MachineGun||P.Kind==1||P.Kind==3;
+        const bool VeteranBeam=P.Kind==TeslaTower&&IsVeteran(P);
+        const float Life=Projectile?FMath::Max(.08f,float(FVector::Dist(Muzzle,Destination))/(MachineGun?5200.f:P.Kind==1?1800.f:2300.f)):
+            SustainedLaser?LaserDuration:P.Kind==TeslaTower?1.f:FSiegeEffect::RedLaserBeamLifetime;
+        if(P.Kind==TeslaTower)Effects.RemoveAllSwap([&P](const FSiegeEffect& Effect){return Effect.Kind==13&&Effect.SourceTowerId==P.TowerId;});
+        const FVector Endpoint=(FXKind>=2&&FXKind<=4)||FXKind==13?LaserContact(Orcs[Target],Muzzle):Destination;
+        Effects.Add({Muzzle,Endpoint,Life,Life,FXKind,Projectile||SustainedLaser?Amount:0,Orcs[Target].Id,Radius});
         Effects.Last().SourceTowerId=P.TowerId;Effects.Last().VeteranBeam=VeteranBeam;
         Effects.Last().RetargetInfantry=SustainedLaser&&Orcs[Target].Kind==0;
         const bool bVeteranArtillery=P.Kind==1&&IsVeteran(P);
@@ -855,7 +931,7 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
             const float WakeLife=Life+(bVeteranArtillery?FSiegeEffect::HellcoreSmokeLifetime:FSiegeEffect::ArtillerySmokeLifetime);
             Effects.Add_GetRef({Muzzle,Destination,WakeLife,WakeLife,FSiegeEffect::ArtilleryWake,0,0,Life}).VeteranArtillery=bVeteranArtillery;
         }
-        if(P.Kind==6) SpawnElectricImpact(Destination, VeteranBeam);
+        if(P.Kind==TeslaTower) PlayCombatSound(ElectricImpactSound,Endpoint,.75f);
         else if(!Projectile) PlayCombatSound(LaserImpactSound,Destination,.75f);
         if(Projectile) {
             if(P.Kind==3) {
@@ -864,38 +940,30 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
                 constexpr float Duration=FSiegeEffect::ArtilleryMuzzleSmokeDuration;
                 const FVector Forward=P.Barrel->GetForwardVector();
                 Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::ArtilleryMuzzle});
+            } else if(P.Kind==TracerTower) {
+                constexpr float Duration=FSiegeEffect::TracerMuzzleDuration;
+                const FVector Forward=P.Barrel->GetForwardVector();
+                Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::TracerMuzzle});
             } else {
                 constexpr float Duration=.27f;
                 const FVector Forward=P.Barrel->GetForwardVector();
                 // UpdateWeaponFX ages shots in this same tick, after they are fired.
                 Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::MachineGunMuzzle});
             }
-        } else if(SustainedLaser) {
-            if(P.Kind==2&&!IsTank(Orcs[Target].Kind))Effects.Add({Destination,Destination,.25f,.25f,FXKind+6});
-        } else if(Radius>0) {
+        } else if(P.Kind==SiegeLaserTower) {
             const FVector2f Center=Orcs[Target].Position;
-            FVector Impact=Destination;
-            FVector Normal;
-            if(IsTank(Orcs[Target].Kind)) {
-                Impact=TankLaserContact(Orcs[Target],Muzzle,Normal);
-                Effects.Last().B=Impact;
-                AddTankLaserImpact(FXKind,Impact,Normal,-Dt);
-            }
+            AddEnergyImpact(Effects.Last(),.35f,-Dt);
             // Snapshot endpoints before damage can kill any of the victims.
             // Every secondary victim gets one visible branch and exactly one hit.
             for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive&&Orcs[I].Kind!=2&&FVector2f::DistSquared(Orcs[I].Position,Center)<=FMath::Square(Radius)) {
                 if(I!=Target) {
-                    FVector End=EnemyLocation(Orcs[I]);
-                    if(IsTank(Orcs[I].Kind)) {
-                        End=TankLaserContact(Orcs[I],Impact,Normal);
-                        AddTankLaserImpact(FXKind,End,Normal,-Dt);
-                    }
-                    Effects.Add({Impact,End,Life,Life,4,0,Orcs[I].Id,0});
+                    const FVector BranchContact=LaserContact(Orcs[I],Endpoint);
+                    Effects.Add({Endpoint,BranchContact,Life,Life,4,0,Orcs[I].Id,0});
+                    AddEnergyImpact(Effects.Last(),.30f,-Dt);
                 }
                 Damage(I,Amount,P.Kind,P.TowerId);
             }
-            Effects.Add({Destination,Destination,.35f,.35f,10,0,0,Radius});
-        } else Damage(Target,Amount,P.Kind,P.TowerId);
+        } else if(!SustainedLaser)Damage(Target,Amount,P.Kind,P.TowerId);
     }
 }
 
@@ -1027,13 +1095,12 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::F))SetSpeed();
     if(PC->WasInputKeyJustPressed(EKeys::One))BeginPlacement(0);
     if(PC->WasInputKeyJustPressed(EKeys::Two))BeginPlacement(1);
-    if(PC->WasInputKeyJustPressed(EKeys::Three))BeginPlacement(2);
+    if(PC->WasInputKeyJustPressed(EKeys::Three))BeginPlacement(FortressTower);
     if(PC->WasInputKeyJustPressed(EKeys::Four))BeginPlacement(3);
-    if(PC->WasInputKeyJustPressed(EKeys::Five))BeginPlacement(4);
-    if(PC->WasInputKeyJustPressed(EKeys::Six))BeginPlacement(5);
-    if(PC->WasInputKeyJustPressed(EKeys::Seven))BeginPlacement(6);
-    if(PC->WasInputKeyJustPressed(EKeys::Eight))BeginPlacement(7);
-    if(PC->WasInputKeyJustPressed(EKeys::Nine))BeginPlacement(FlamethrowerTower);
+    if(PC->WasInputKeyJustPressed(EKeys::Five))BeginPlacement(SiegeLaserTower);
+    if(PC->WasInputKeyJustPressed(EKeys::Six))BeginPlacement(TeslaTower);
+    if(PC->WasInputKeyJustPressed(EKeys::Seven))BeginPlacement(TracerTower);
+    if(PC->WasInputKeyJustPressed(EKeys::Eight))BeginPlacement(FlamethrowerTower);
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
     if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;}
@@ -1060,9 +1127,11 @@ void ASiegeGameMode::Tick(float Dt) {
     }
     else {
         const bool bCameraMoved=!CrowdViewRotation.Equals(Camera->GetComponentQuat())||!PreviousViewLocation.Equals(Camera->GetComponentLocation());
-        const bool bFinishBurn=Finished&&!Paused&&(!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty());
-        if(bFinishBurn)GameTime+=SimDt;
-        if(bCameraMoved||bFinishBurn)UpdateCrowd();
+        const bool bFinishCleanup=Finished&&!Paused&&
+            (!CorpseExpirations.IsEmpty()||!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty()||
+             Orcs.ContainsByPredicate([this](const FSiegeOrc& O) { return O.BurnUntil>GameTime; }));
+        if(bFinishCleanup)GameTime+=SimDt;
+        if(bCameraMoved||bFinishCleanup)UpdateCrowd();
         else if(bTankRenderTransformsMoved)RefreshCombatMeshes();
         if(bCameraMoved){DrawVehicleTrails();UpdateWeaponFX(0);}
     }

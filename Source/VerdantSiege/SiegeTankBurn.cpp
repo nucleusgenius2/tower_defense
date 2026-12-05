@@ -10,6 +10,20 @@ constexpr float NearDistance=7100.f;
 constexpr float FarDistance=12000.f;
 constexpr double FlameLeanSpeed=96.;
 constexpr double MaxFlameLean=.62;
+constexpr float MouthLength=228.f;
+constexpr float MouthWidth=118.f;
+constexpr float PuffSideSpread=155.f;
+constexpr float MinPuffTravel=.90f, MaxPuffTravel=1.08f;
+constexpr float MaxPuffScale=1.19f;
+constexpr float PuffLengthScale=1.05f, PuffWidthScale=.93f;
+
+float FlamePuffSize(float Age,float Scale) {
+    return (62.f+305.f*Age)*Scale;
+}
+
+float FlamePuffStretch(float Age) {
+    return 83.f*(1.f-FMath::SmoothStep(.10f,.43f,Age));
+}
 
 void UploadBurnSprites(UInstancedStaticMeshComponent* Layer,const TArray<FSiegeTankBurnSprite>& Sprites) {
     if (Sprites.IsEmpty()) {
@@ -117,6 +131,86 @@ void ASiegeGameMode::DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTank
     UploadBurnSprites(TankDamageSmoke,Smoke);
 }
 
+void ASiegeGameMode::DrawInfantryBurns(const FQuat& Billboard) {
+    TArray<FSiegeTankBurnSprite> Fire;
+    const FVector Eye=Camera->GetComponentLocation();
+    const FVector Up=Camera->GetUpVector();
+    const auto AddFire=[&](const FVector& Anchor,float Height,float Seed,float Remaining,double DepthOffset) {
+        const FVector FromEye=Anchor+Up*(Height*.4f)-Eye;
+        const float Distance=FromEye.Size();
+        const float Opacity=FMath::SmoothStep(0.f,.65f,Remaining)*(1.f-FMath::SmoothStep(NearDistance,FarDistance,Distance));
+        if(Opacity<=0.f) return;
+        // Bring the card in front of the unit along the view ray, preserving its screen position.
+        const double DepthScale=FMath::Clamp(1.-DepthOffset/FMath::Max(1.f,Distance),.01,1.);
+        const float Frame=FMath::Frac(GameTime*.78f+Seed)*64.f;
+        Fire.Add({FTransform(Billboard,Eye+FromEye*DepthScale,FVector(Height*.0076f,Height*.01f,1)*DepthScale),
+            FVector2f(Frame,Opacity)});
+    };
+    for(const auto& Enemy:Orcs) {
+        const float Remaining=Enemy.BurnUntil-GameTime;
+        if(Remaining<=0.f) continue;
+        const FVector Torso=WorldAt(Enemy.Position.X,Enemy.Position.Y,4)+Up*21.;
+        AddFire(Torso,72.f,FMath::Frac(Enemy.Id*.618034f),Remaining,14.);
+    }
+    for(int32 Index=0;Index<CorpseBurnExpirations.Num();++Index) {
+        const float Remaining=CorpseBurnExpirations[Index]-GameTime;
+        if(Remaining<=0.f) continue;
+        FTransform Body;
+        if(!Corpses->GetInstanceTransform(Index,Body)) continue;
+        const float Seed=FMath::Frac(FMath::Abs(Body.GetLocation().X*.061f+Body.GetLocation().Y*.037f));
+        AddFire(Body.TransformPosition(FVector(8,0,0)),56.f,Seed,Remaining,56.);
+        AddFire(Body.TransformPosition(FVector(-15,5,0)),36.f,FMath::Frac(Seed+.37f),Remaining,56.);
+    }
+    UploadBurnSprites(InfantryBurnFire,Fire);
+}
+
+FVector ASiegeGameMode::FlamethrowerEnd(const FSiegePad& Pad) const {
+    const FVector Direction=FRotator(0,Pad.Aim,0).Vector();
+    const FVector End=Pad.Position+Direction*TowerRange(Pad.Kind,Pad.Level);
+    return WorldAt(End.X,End.Y,65.f);
+}
+
+void ASiegeGameMode::FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle) {
+    constexpr float JetDuration=.96f;
+    const FVector JetEnd=FlamethrowerEnd(Pad);
+    const float DamagePerPulse=TowerDamage(Pad);
+    const int32 TowerId=Pad.TowerId;
+    auto* Jet=Effects.FindByPredicate([TowerId](const FSiegeEffect& Effect) {
+        return Effect.Kind==FSiegeEffect::Flamethrower&&Effect.SourceTowerId==TowerId;
+    });
+    auto& Stream=FlamethrowerStreams.FindOrAdd(TowerId);
+    if(!Jet||Jet->MaxLife-Jet->Life>FlameEmissionTime) Stream.NextPuffTime=GameTime;
+    if(!Jet) Jet=&Effects.AddDefaulted_GetRef();
+    *Jet={Muzzle,JetEnd,JetDuration,JetDuration,FSiegeEffect::Flamethrower};
+    Jet->SourceTowerId=TowerId;
+
+    const FVector2f Origin(Muzzle.X,Muzzle.Y);
+    const FVector2f Travel(JetEnd.X-Muzzle.X,JetEnd.Y-Muzzle.Y);
+    const float Length=Travel.Size();
+    const FVector2f Forward=Travel.GetSafeNormal();
+    const float FurthestCenter=Length*MaxPuffTravel;
+    const float EndRadius=FlamePuffSize(1.f,MaxPuffScale)*PuffLengthScale*.5f;
+    // Use the width of the fire cards and their lateral drift, with a round cap at the tip.
+    // A pulse hits each ground unit once, independent of the number of rendered cards.
+    for(int32 Index=0;Index<Orcs.Num();++Index) {
+        const auto& Enemy=Orcs[Index];
+        if(!Enemy.Alive||!CanTarget(Pad.Kind,Enemy.Kind)) continue;
+        const FVector2f Offset=Enemy.Position-Origin;
+        const float Along=FVector2f::DotProduct(Offset,Forward);
+        if(Along<0.f||Along>FurthestCenter+EndRadius) continue;
+        const float Progress=FMath::Clamp(Along/(Length*MinPuffTravel),0.f,1.f);
+        const float Spread=PuffSideSpread*FMath::Square(Progress);
+        const float CardRadius=(FlamePuffSize(Progress,MaxPuffScale)+FlamePuffStretch(Progress))*PuffLengthScale*.5f;
+        const float Radius=FMath::Lerp(MouthWidth*.1565f,CardRadius,FMath::SmoothStep(0.f,MouthLength*.6f,Along));
+        const float Across=FMath::Abs(FVector2f::CrossProduct(Forward,Offset));
+        const float PastTip=FMath::Max(0.f,Along-FurthestCenter);
+        const float PastSpread=FMath::Max(0.f,Across-Spread);
+        if(FMath::Square(PastTip)+FMath::Square(PastSpread)<=FMath::Square(Radius)) {
+            Damage(Index,DamagePerPulse,Pad.Kind,TowerId);
+        }
+    }
+}
+
 void ASiegeGameMode::DrawFlamethrowers() {
     if (!Camera) return;
     constexpr float PuffInterval = .025f;
@@ -136,7 +230,12 @@ void ASiegeGameMode::DrawFlamethrowers() {
     const FQuat Billboard = FRotationMatrix::MakeFromXY(Camera->GetRightVector(), -Camera->GetUpVector()).ToQuat();
     for (const auto& Jet : Effects) {
         if (Jet.Kind != FSiegeEffect::Flamethrower) continue;
-        const FVector Travel = Jet.B - Jet.A;
+        const auto* Pad = Pads.FindByPredicate([&Jet](const FSiegePad& P) {
+            return P.Kind == FlamethrowerTower && P.TowerId == Jet.SourceTowerId;
+        });
+        const FVector Muzzle = Pad ? TowerMuzzle(*Pad, 0) : Jet.A;
+        const FVector End = Pad ? FlamethrowerEnd(*Pad) : Jet.B;
+        const FVector Travel = End - Muzzle;
         if (Travel.IsNearlyZero()) continue;
 
         ActiveStreams.Add(Jet.SourceTowerId);
@@ -152,22 +251,20 @@ void ASiegeGameMode::DrawFlamethrowers() {
             const uint32 Key = HashCombineFast(GetTypeHash(Jet.SourceTowerId), GetTypeHash(Stream.PuffIndex++));
             FRandomStream Random(static_cast<int32>(Key));
             const float Seed = Random.FRand();
-            const FVector Spread = Side * Random.FRandRange(-155.f, 155.f) +
+            const FVector Spread = Side * Random.FRandRange(-PuffSideSpread, PuffSideSpread) +
                 FVector::UpVector * Random.FRandRange(-30.f, 115.f);
             // Each puff keeps the direction it was emitted in, including when the turret retargets.
-            Stream.Puffs.Add({Jet.A, Travel * Random.FRandRange(.90f, 1.08f), Spread, Stream.NextPuffTime, Seed});
+            Stream.Puffs.Add({Muzzle, Travel * Random.FRandRange(MinPuffTravel, MaxPuffTravel), Spread, Stream.NextPuffTime, Seed});
         }
 
-        const float ViewDistance = FVector::Dist(Eye, (Jet.A + Jet.B) * .5);
+        const float ViewDistance = FVector::Dist(Eye, (Muzzle + End) * .5);
         const float Coverage = 1.f - FMath::SmoothStep(9600.f, 13200.f, ViewDistance);
         if (Coverage <= 0.f) continue;
 
         const float MouthOpacity = Coverage * (1.f - FMath::SmoothStep(FlameEmissionTime - .025f, FlameEmissionTime, SincePulse));
         if (MouthOpacity > 0.f) {
-            constexpr double MouthLength = 228.;
-            constexpr double MouthWidth = 118.;
             const FVector Bore = Travel.GetSafeNormal2D();
-            const FVector Center = Jet.A + Bore * (MouthLength * .5);
+            const FVector Center = Muzzle + Bore * (MouthLength * .5);
             const FQuat Rotation = FRotationMatrix::MakeFromXZ(Bore, Eye - Center).ToQuat();
             const float Phase = FMath::Frac(GameTime * 6.3f + Jet.SourceTowerId * .618034f);
             Fire.Add({FTransform(Rotation, Center, FVector(MouthLength / 100, MouthWidth / 100, 1)),
@@ -181,7 +278,7 @@ void ASiegeGameMode::DrawFlamethrowers() {
             const float Age = FMath::Clamp(Elapsed / FireLifetime, 0.f, 1.f);
             const float Along = Age * (1.34f - .34f * Age);
             const float SmokeAge = FMath::Clamp((Elapsed - SmokeStart) / (PuffLifetime - SmokeStart), 0.f, 1.f);
-            const float Size = (62.f + 305.f * Age) * FMath::Lerp(.79f, 1.19f, Puff.Seed);
+            const float Size = FlamePuffSize(Age,FMath::Lerp(.79f, MaxPuffScale, Puff.Seed));
             FVector Center = Puff.Origin + Puff.Travel * Along + Puff.Spread * FMath::Square(Along);
             const float Bend = FMath::SmoothStep(.065f, .44f, Along);
             Center.Z = FMath::Lerp(Puff.Origin.Z, Center.Z + 220.f * Along * (1.f - Along), Bend);
@@ -193,10 +290,10 @@ void ASiegeGameMode::DrawFlamethrowers() {
                     const FVector Tangent = FMath::Lerp(Puff.Travel.GetSafeNormal2D(), Puff.Travel.GetSafeNormal(), Bend);
                     const FQuat AlongJet = FRotationMatrix::MakeFromZX(-ViewForward, Tangent).ToQuat();
                     const FQuat Rotation = AlongJet * FQuat(FVector::UpVector, (Puff.Seed - .5f) * (.62f + 5.1f * Age));
-                    const float Stretch = 83.f * (1.f - FMath::SmoothStep(.10f, .43f, Age));
+                    const float Stretch = FlamePuffStretch(Age);
                     const float SeedAndAge = FMath::FloorToFloat(Puff.Seed * 127.f) + FMath::Min(Age, .999f);
                     const float Blend = FMath::SmoothStep(.065f, .24f, Along);
-                    Fire.Add({FTransform(Rotation, Center, FVector((Size + Stretch) * .0105, Size * .0093, 1)),
+                    Fire.Add({FTransform(Rotation, Center, FVector((Size + Stretch) * PuffLengthScale / 100.f, Size * PuffWidthScale / 100.f, 1)),
                         FVector2f(SeedAndAge, Coverage * Blend)});
                 }
                 const float NearHeat = 1.f - FMath::SmoothStep(.12f, .37f, Age);

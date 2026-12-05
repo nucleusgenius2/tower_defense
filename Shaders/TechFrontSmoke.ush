@@ -4,11 +4,6 @@ float4 VSTechFrontSmoke(Texture2D Smoke, SamplerState SmokeSampler, float2 UV, f
     float4 Sprite = Texture2DSample(Smoke, SmokeSampler, UV);
     float Edge = smoothstep(0,.08,UV.x) * smoothstep(0,.08,1-UV.x)
         * smoothstep(0,.10,UV.y) * smoothstep(0,.10,1-UV.y);
-    if (Style > 2.5) {
-        float Density = pow(saturate(max(Sprite.r,Sprite.a*.25)),.85)*Edge;
-        float Envelope = smoothstep(0,.18,Age)*(1-smoothstep(.32,1,Age));
-        return float4(.10,.105,.12,Density*Envelope*.39);
-    }
     if (Style > 1.5) {
         const float4 Palette[6] = {
             float4(.190,.200,.210,.220), float4(.200,.210,.220,.240),

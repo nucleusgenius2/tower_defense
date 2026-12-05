@@ -483,7 +483,8 @@ void ASiegeGameMode::Verify() {
     if(Stage==6&&Now-Start>1) {
         if(FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))){
             DesignPhoto=true;Paused=true;PreviewTooltip=-1;
-            Orcs.Reset();Crowd->ClearInstances();Corpses->ClearInstances();Effects.Reset();WeaponFX->ClearInstances();Numbers.Reset();Alive=0;
+            Orcs.Reset();Crowd->ClearInstances();Corpses->ClearInstances();CorpseExpirations.Reset();Effects.Reset();WeaponFX->ClearInstances();Numbers.Reset();Alive=0;
+            CorpseBurnExpirations.Reset();InfantryBurnFire->ClearInstances();
             FVector Eye(2900,2230,2600),Target(2400,0,60);Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Target-Eye).Rotation());Stage=7;Start=Now;return;
         }
         PreviewTooltip=-1;NoticeTime=0;Paused=true;BeginPlacement(0);
