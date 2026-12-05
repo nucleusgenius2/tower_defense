@@ -54,7 +54,7 @@ UCLASS()
 class USiegeSaveGame : public USaveGame {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentVersion=9;
+    static constexpr int32 CurrentVersion=11;
     UPROPERTY() int32 Version=CurrentVersion;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
@@ -72,12 +72,14 @@ public:
     UPROPERTY() double SurfaceWetness=0.0;
     UPROPERTY() float Speed=1;
     UPROPERTY() float SpawnClock=0;
+    UPROPERTY() float WaveEntryX=0;
     UPROPERTY() float Intermission=0;
     UPROPERTY() bool Paused=false;
     UPROPERTY() bool Finished=false;
     UPROPERTY() bool Stress=false;
     UPROPERTY() bool BonusTankWave=false;
     UPROPERTY() bool LegacyWaveSpawns=false;
+    UPROPERTY() bool InfantryOnlyWave=false;
     UPROPERTY() FVector CameraFocus=FVector::ZeroVector;
     UPROPERTY() FRotator CameraOrbit=FRotator::ZeroRotator;
     UPROPERTY() double CameraZoom=7000;

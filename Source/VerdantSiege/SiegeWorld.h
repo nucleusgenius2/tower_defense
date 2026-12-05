@@ -89,11 +89,18 @@ struct FSiegeTowerShotSounds {
 };
 
 struct FSiegeEffect {
+    static constexpr int32 FortressImpact=9;
     static constexpr int32 ArtilleryWake=12;
     static constexpr int32 Flamethrower=15;
     static constexpr int32 ArtilleryWave=16;
     static constexpr int32 ArtilleryMuzzle=17;
     static constexpr int32 MachineGunMuzzle=18;
+    static constexpr int32 VioletTankImpact=20;
+    static constexpr int32 BlueTankImpact=21;
+    static constexpr int32 RedTankImpact=22;
+    static constexpr float FortressImpactLifetime=5.f/30.f;
+    static constexpr float LaserTankImpactLifetime=.43f;
+    static constexpr float LaserTankFlashLifetime=.15f;
     static constexpr float ArtilleryMuzzlePeakTime=.16f;
     static constexpr float ArtilleryMuzzleDuration=.52f;
     static constexpr float ArtilleryMuzzleSmokeDuration=1.65f;
@@ -218,7 +225,7 @@ public:
     float TimeUntilFirstWave() const;
     bool CanStartWave() const;
     void StartWave();
-    void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f);
+    void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f,float EntryX=MapEntranceX+65.f);
     void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
     static bool IsTank(int32 Kind){return Kind==1;}
@@ -231,6 +238,8 @@ public:
     static int32 TowerCost(int32 Kind){return Kind>=0&&Kind<TowerTypes?TowerSpec(Kind).Cost:MAX_int32;}
     static bool CanTarget(int32 TowerKind,int32 EnemyKind){return (TowerKind==3)==(EnemyKind==2);}
     FVector EnemyLocation(const FSiegeOrc& Enemy) const;
+    FVector TankLaserContact(const FSiegeOrc& Tank, FVector From, FVector& Normal) const;
+    void AddTankLaserImpact(int32 BeamKind, FVector Contact, FVector Normal, float Age);
     FTransform TankTransform(const FSiegeOrc& Tank) const;
     void RefreshCombatMeshes();
     void BeginPlacement(int32 Kind);
@@ -409,16 +418,23 @@ private:
     static constexpr float InfantrySpacing=48.f;
     static constexpr float InfantryMarchSpeed=106.f;
     static constexpr float InfantryRankInterval=InfantrySpacing/InfantryMarchSpeed;
-    static constexpr int32 FirstMixedWave=9,FirstAirWave=28;
+    static constexpr int32 FirstExpandedWave=9,FirstAirWave=28;
+    static constexpr float RoadSpawnX=-1800.f;
+    static constexpr float WaveSpawnLimitX=MapEntranceX-250.f;
     static float InfantryFileOffset(int32 Column);
     void AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward=false);
     void RegisterSpawnedEnemies(int32 First);
     bool IsMixedFormation() const;
     float WaveRankInterval() const;
+    TOptional<float> FindHiddenRoadEntry(float StartX,float FormationDepth) const;
+    float WaveEntryX=WaveSpawnLimitX;
     void SpawnWaveRank(int32 Count,float Advance);
+    void SpawnCopterRank(int32 Count,float X,float Health);
+    void SpawnTestCopters();
     void SpawnWaveUnits(float Dt);
     void UpdateWaveProgress(float Dt);
     bool LegacyWaveSpawns=false;
+    bool InfantryOnlyWave=false;
     int32 LastCopterColumn=INDEX_NONE;
     float LastCopterRowX=0.f;
     void PutCopterInFormation(FSiegeOrc& Copter,float FirstRowX);
@@ -432,9 +448,10 @@ private:
 #endif
     void SpawnTankExplosion(const FSiegeOrc& Tank);
     void SpawnCopterExplosion(FVector Position);
+    void SpawnCopterMissileImpact(FVector Position);
     void SpawnElectricImpact(FVector Position, bool bVeteran);
     void SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge = 0.f);
-    void SpawnArtilleryDust(FVector Position, float Age);
+    void SpawnArtilleryDust(FVector Position, float Age, bool bVeteran = false);
     void UpdateArtilleryDust(float Dt);
     void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
@@ -445,11 +462,14 @@ private:
     UFUNCTION() void OnCombatExplosionFinished(UNiagaraComponent* Component);
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> TankExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryExplosion;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryGroundWave;
     UPROPERTY() TObjectPtr<UNiagaraSystem> VeteranArtilleryExplosion;
     UPROPERTY() TSubclassOf<AActor> ArtilleryDustClass;
     UPROPERTY() TObjectPtr<UDirectionalLightComponent> ArtilleryDustLight;
     UPROPERTY() TMap<TObjectPtr<UHeterogeneousVolumeComponent>, float> ActiveArtilleryDust;
     UPROPERTY() TObjectPtr<UNiagaraSystem> CopterFireball;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> CopterFireballAlternate;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> CopterMissileFireball;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ElectricImpactBlue;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ElectricImpactOrange;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> TankDeathSounds;
@@ -467,6 +487,7 @@ private:
     int32 NextTankDeathSound = 0;
     UPROPERTY() TMap<TObjectPtr<UNiagaraComponent>, FTimerHandle> ActiveCombatExplosions;
     FRandomStream TankExplosionRandom;
+    FRandomStream CopterExplosionRandom;
     void CreateWeather();
     void CreatePuddles(const TArray<float>& Columns,const TArray<float>& Rows,const TArray<FVector>& Surface);
     void UpdateWeather(float DeltaSeconds);

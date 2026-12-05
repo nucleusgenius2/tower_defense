@@ -34,11 +34,14 @@ void ASiegeGameMode::ReviewWeaponLighting() {
     }
 #endif
     static const TCHAR* Names[]={TEXT("ArtilleryLightOn"),TEXT("ArtilleryLightOff"),TEXT("ArtillerySide"),TEXT("SmokeAfterImpact"),TEXT("GiantLightOn"),TEXT("GiantLightOff"),TEXT("RedBranches"),TEXT("TracksPhase0"),TEXT("TracksPhase1"),TEXT("TankGrounding"),TEXT("FortressLightOn"),TEXT("FortressLightOff"),TEXT("SmokeOnly"),TEXT("SmokeDisabled"),TEXT("ElectricTower"),TEXT("NewTracerTower"),TEXT("OriginalGuardianTower"),TEXT("BulletComparison"),
-        TEXT("HellcoreFlight"),TEXT("ArtilleryPressureAmber"),TEXT("ArtilleryPressureBlue"),TEXT("ArtilleryPressureBlueLightsOff"),
+        TEXT("HellcoreFlight"),TEXT("ArtilleryGroundWave"),TEXT("ArtilleryPressureBlue"),TEXT("ArtilleryPressureBlueLightsOff"),
         TEXT("ArtilleryMuzzle60"),TEXT("ArtilleryMuzzle60Off"),TEXT("ArtilleryMuzzleSmoke"),
-        TEXT("VeteranArtilleryMuzzleSmoke"),TEXT("ArtilleryImpactCloud")};
+        TEXT("VeteranArtilleryMuzzleSmoke"),TEXT("ArtilleryImpactCloud"),
+        TEXT("LaserTankFlash"),TEXT("LaserTankSmoke")};
     constexpr int32 StillCount=UE_ARRAY_COUNT(Names);
-    constexpr int32 ArtilleryCloudStill=StillCount-1;
+    constexpr int32 LaserSmokeStill=StillCount-1;
+    constexpr int32 LaserFlashStill=LaserSmokeStill-1;
+    constexpr int32 ArtilleryCloudStill=LaserFlashStill-1;
     constexpr int32 VeteranMuzzleSmokeStill=ArtilleryCloudStill-1;
     constexpr int32 MuzzleSmokeStill=VeteranMuzzleSmokeStill-1;
     constexpr int32 MuzzleFlashOffStill=MuzzleSmokeStill-1;
@@ -209,7 +212,11 @@ void ASiegeGameMode::ReviewWeaponLighting() {
             BeforeTurn.GetRotation().RotateVector(TracerAxis).Equals(FlightTangent,.001)&&
             HellcoreProjectiles->GetStaticMesh()==NativeTracers->GetStaticMesh()&&
             HellcoreMaterial&&HellcoreMaterial->Parent==NativeTracers->GetMaterial(0)&&
-            Emission.B>Emission.G&&Emission.G>Emission.R&&WeaponFX->GetInstanceCount()==0&&VisibleLights()==2);
+            Emission.B>Emission.G&&Emission.G>Emission.R&&VisibleLights()==2);
+        FTransform Halo;
+        Check(TEXT("Hellcore draws one wide halo along the flight tangent"),WeaponFX->GetInstanceCount()==1&&
+            WeaponFX->GetInstanceTransform(0,Halo,true)&&Halo.GetUnitAxis(EAxis::X).Equals(FlightTangent,.001)&&
+            Halo.GetScale3D().Y>.5);
         UpdateWeaponFX(1.9f);
         Check(TEXT("Hellcore gray smoke lingers beyond the EDF wake duration"),
             CombatSmoke->GetInstanceCount()>0&&HellcoreProjectiles->GetInstanceCount()==0&&
@@ -274,7 +281,6 @@ void ASiegeGameMode::ReviewWeaponLighting() {
                 Reset();
                 const FVector Target=WorldAt(A.X+TargetDistance,A.Y,TargetDistance>1200?300:40);
                 Effects.Add({A,Target,.2f,.3f,Kind});
-                Effects.Add({Target,Target,.25f,.25f,Kind+6});
                 UpdateWeaponFX(0);
                 float BeamLumens=0;
                 int32 EndpointLights=0;
@@ -348,7 +354,7 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Pads[4].Cooldown=0;
         UpdateTowers(.016f);UpdateWeaponFX(.08f);
         Check(TEXT("Hellcore shell flies without a wake during the opening flash"),
-            HellcoreProjectiles->GetInstanceCount()==1&&WeaponFX->GetInstanceCount()==0&&
+            HellcoreProjectiles->GetInstanceCount()==1&&WeaponFX->GetInstanceCount()==1&&
             CombatSmoke->GetInstanceCount()==0&&VisibleVolumes()==0);
         UpdateWeaponFX(.63f);
         bool SameSmoke=PlumeVisible&&NormalSmoke.Num()==FlashData.Num();
@@ -378,7 +384,7 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         auto R=MakeShared<FJsonObject>();R->SetBoolField(TEXT("passed"),Passed);R->SetArrayField(TEXT("checks"),Checks);FString JSON;auto W=TJsonWriterFactory<>::Create(&JSON);FJsonSerializer::Serialize(R,W);FFileHelper::SaveStringToFile(JSON,*(Dir/TEXT("WeaponLightingChecks.json")));
         Shot=FParse::Param(FCommandLine::Get(),TEXT("SiegeNativeOnly"))?14:0;
     }
-    const double CaptureDelay=Shot==ArtilleryCloudStill?.16:Shot>=19?.23:1.3;
+    const double CaptureDelay=Shot==19||Shot==ArtilleryCloudStill?.16:Shot>=20?.23:1.3;
     if(Now-Last<(Captured?1.3:CaptureDelay))return;
     if(Captured) {
         Captured=false;
@@ -410,6 +416,18 @@ void ASiegeGameMode::ReviewWeaponLighting() {
         Build(4,5);SpawnHorde(5);const FVector Pad=Pads[4].Position;
         for(int32 I=0;I<5;++I){Orcs[I].Kind=0;Orcs[I].Health=10000;Orcs[I].Position=FVector2f(Pad.X+650-I*45,Pad.Y+300+(I%2?100:-100));}
         UpdateTowers(.1f);const FVector Target=Pad+FVector(360,190,70);Eye=Target+FVector(750,-1100,1050);Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
+    } else if(Shot>=LaserFlashStill) {
+        Build(4,4);SpawnHorde(1);
+        const FVector Pad=Pads[4].Position;
+        auto& Tank=Orcs[0];
+        Tank.Kind=1;Tank.Health=1000;
+        Tank.Position=FVector2f(Pad.X+730,Pad.Y+285);
+        const FVector Target=EnemyLocation(Tank);
+        Eye=Target+FVector(-410,-670,460);
+        Camera->SetWorldLocationAndRotation(Eye,(Target-Eye).Rotation());
+        Pads[4].Cooldown=0.f;
+        UpdateTowers(.02f);
+        UpdateWeaponFX(LaserPulseInterval+(Shot==LaserFlashStill?.058f:.238f));
     } else if(Shot==ArtilleryCloudStill) {
         const FVector Impact=WorldAt(2850,270,15);
         const FVector Target=Impact+FVector(0,0,155);

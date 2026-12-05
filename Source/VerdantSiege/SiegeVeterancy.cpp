@@ -7,6 +7,7 @@
 #include "NiagaraComponent.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
+#include "ParticleEmitterInstances.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -101,7 +102,10 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
         LaserPulses&=Next&&FMath::IsNearlyEqual(Next->Health,1000.f-PulseDamage,.002f);
         UpdateWeaponFX(3.f);
         const auto* Tank=Orcs.FindByPredicate([&](const FSiegeOrc& O){return O.Id==TankId;});
-        LaserPulses&=Next&&FMath::IsNearlyEqual(Next->Health,1000.f-7*PulseDamage,.002f)&&Tank&&Tank->Health==1000.f&&Effects.IsEmpty();
+        LaserPulses&=Next&&FMath::IsNearlyEqual(Next->Health,1000.f-7*PulseDamage,.002f)&&Tank&&Tank->Health==1000.f&&
+            !Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.IsSustainedLaser();});
+        UpdateWeaponFX(FSiegeEffect::FortressImpactLifetime);
+        LaserPulses&=Effects.IsEmpty();
     }
     Check(TEXT("sustained lasers wait half a second before doing damage"),LaserDelay);
     Check(TEXT("sustained lasers retarget in-range infantry immediately and credit the original tower"),LaserRetarget);
@@ -130,6 +134,16 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
         Original&=NativeParticles.ContainsByPredicate([&](auto C){return C->Template==Template&&C->IsVisible();});
     }
     Check(TEXT("the veteran shot combines the original orange beam and muzzle with the Niagara impact"),Original);
+    Check(TEXT("only the first orange muzzle emitter spawns particles"),NativeParticles.ContainsByPredicate([&](auto C){
+        if(C->Template!=M5VeteranMuzzle||!C->IsVisible()||C->EmitterInstances.IsEmpty()) return false;
+        C->ForceAsyncWorkCompletion(UParticleSystemComponent::STALL);
+        const auto* First=C->EmitterInstances[0];
+        for(int32 Index=1;Index<C->EmitterInstances.Num();++Index) {
+            const auto* Emitter=C->EmitterInstances[Index];
+            if(Emitter&&(Emitter->ActiveParticles!=0||!Emitter->bHaltSpawningExternal)) return false;
+        }
+        return First&&First->ActiveParticles>0;
+    }));
     Pads[0].Cooldown=0;UpdateTowers(.11f);UpdateWeaponFX(0);
     const int32 MainBeams=NativeParticles.FilterByPredicate([&](auto C){return C->Template==M5VeteranLightning&&C->IsVisible();}).Num();
     Check(TEXT("a new shot replaces the same tower's previous main beam"),Effects.Num()==1&&MainBeams==1);

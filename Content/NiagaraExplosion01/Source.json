@@ -1,7 +1,7 @@
 {
   "archive": "NiagaraExplosion01.rar",
   "archive_sha256": "7817170F8698B6586C6BB48BA776F4F9D6BBD3358AB443A172C9EDCE9ABF39DE",
-  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Each Hunter variant uses its own Niagara system, material, and atlases. The alternate plays the 2048px fire and density masks from the 40 percent Tech Front variant. Artillery uses separate compact orange and blue Niagara fireballs. The copter has its own short fireball.",
+  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Each Hunter variant uses its own Niagara system, material, and atlases. The alternate plays the 2048px fire and density masks from the 40 percent Tech Front variant. Artillery uses separate compact orange and blue Niagara fireballs. Copter bursts retain the non-spark emitters of two archived air explosions at reduced size and accelerated playback.",
   "tech_front_reference": {
     "unit": "Units/EDF/land/Hunter.lua",
     "renderer": "LuaUI/Widgets/gfx_ng_edf_detailed_deaths.lua",
@@ -31,14 +31,25 @@
       "fireball_material": "M_ArtilleryFireball",
       "veteran_fireball_material": "M_ArtilleryVeteranFireball",
       "fireball_refraction_radius_cm": 105,
-      "pressure_wave_reference": "LuaUI/Shaders/ng_explosion_lights_gl4.frag.glsl",
-      "pressure_wave_radius": "TowerSpec(1).Splash",
+      "ground_wave": {
+        "system": "NS_ArtilleryGroundWave",
+        "source": "N_ExplosionGround_004/NE_Ref_Dish",
+        "material": "M_Ring_Inst_001",
+        "mesh": "SM_Cones03",
+        "adaptation": "The ring emitter runs on its own in local space. Its first burst starts at the shell impact, and ring particles last 0.28 to 0.34 seconds."
+      },
+      "veteran_wave_radius": "TowerSpec(1).Splash",
       "veteran_wave_texture": "Bitmaps/ng/ng_virex_artillery_shockwave.png",
       "veteran_wave_material": "/Game/Materials/M_HellcoreShockwave_R2",
       "impact_dust_manifest": "Content/DustExplosionsVDB/Source.json",
       "veteran_projectile_reference": "GameData/explosions/NG_Virex_projectile_2.lua/virex_hellcore_projectile_trail_smoke_wisps"
     },
-    "copter_death": "NS_CopterFireball at the copter position, scaled to the model, with a 0.64 s lifetime",
+    "copter_explosions": {
+      "death_60_percent": { "system": "NS_CopterAirBurstNoRefraction", "source": "N_ExplosionAir_008", "scale": 0.17, "playback_rate": 3 },
+      "death_40_percent": { "system": "NS_CopterAirBurstAlternateNoRefraction", "source": "N_ExplosionAir_004", "scale": 0.17, "playback_rate": 3 },
+      "missile_hit": { "system": "NS_CopterMissileBurstNoRefraction", "source": "N_ExplosionAir_008", "scale": 0.075, "playback_rate": 4 },
+      "adaptation": "Spark renderers are removed. Smoke retains its required source emitters. Ash and debris lifetimes are shortened and the runtime caps each burst. The refraction and chromatic distortion emitters are removed from these three systems."
+    },
     "preserved_full_effect": "N_ExplosionAir_004"
   },
   "electric_impact": {
@@ -48,6 +59,14 @@
     "emission_window_seconds": 0.24
   },
   "files": [
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Ground/NS_ArtilleryGroundWave.uasset",
+      "sha256": "00C8D36CF030477688CB323E9E05B694D898411A841C7EBE4B0DAC09651FF250",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Ring_Inst_001",
+        "/Game/NiagaraExplosion01/Mesh/SM_Cones03"
+      ]
+    },
     {
       "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ElectricImpactBlue.uasset",
       "sha256": "0718D15F0BA124BCE0652957375CAD33A9A731D45D1818984E6895E49AEC4E3C",
@@ -1544,19 +1563,73 @@
       ]
     },
     {
-      "file": "Content/NiagaraExplosion01/Hunter/NS_CopterFireball.uasset",
-      "sha256": "61F6A616E00E79EC1E2FACA8F321C8BC9ABCC9586C560CA4378E3618CAD776E9",
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_CopterAirBurstNoRefraction.uasset",
+      "sha256": "8FBE2FC8738D5488BE27686DABA741B34C7491EB0E62D50721BC0EF9C0CBBF75",
       "registry_dependencies": [
-        "/Game/NiagaraExplosion01/Hunter/M_FastOrangeFireball",
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_021",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_009",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_014",
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_010",
+        "/Game/NiagaraExplosion01/Mesh/SM_Chunks01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Planes03",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive",
         "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
       ]
     },
     {
-      "file": "Content/NiagaraExplosion01/Hunter/M_FastOrangeFireball.uasset",
-      "sha256": "13A6BEB001623D4A78E0BDB295CB973FC20420984B461AC0CECC0B78D69F89B3",
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_CopterAirBurstAlternateNoRefraction.uasset",
+      "sha256": "D93A51C44E28AA1AFC0D7FB24C8D820CF3B7308646EAE95402590CE27399B3DD",
       "registry_dependencies": [
-        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015",
-        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E"
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_017",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_021",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_014",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_020",
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_010",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_002",
+        "/Game/NiagaraExplosion01/Mesh/SM_Chunks01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Curves01",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_CopterMissileBurstNoRefraction.uasset",
+      "sha256": "794FCB27585B8C054FC7D233E0729F65F7ACA7D43180260574DC531F03447557",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Chunk_Inst_001",
+        "/Game/NiagaraExplosion01/Materials/M_Dust_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_021",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_009",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_014",
+        "/Game/NiagaraExplosion01/Materials/M_Smoke_Inst_010",
+        "/Game/NiagaraExplosion01/Mesh/SM_Chunks01",
+        "/Game/NiagaraExplosion01/Mesh/SM_Planes03",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_DP3ToEmissive",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_006.uasset",
+      "sha256": "7C38EF33A418F5EEA5E269FB6DE390E6EF4DA70267CBCEEE48E48AF11CC41FA3",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_011",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_011_E"
       ]
     },
     {

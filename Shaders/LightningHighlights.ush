@@ -6,7 +6,7 @@ float3 SoftenLightningHighlights(float3 Emission)
     float Brightness = 1.0 - 0.15 * smoothstep(0.75, 3.0, Peak);
     // The shared highlight function also runs for sprite and mesh flashes.
 #if defined(PARTICLE_BEAMTRAIL_FACTORY) && PARTICLE_BEAMTRAIL_FACTORY
-    Brightness *= 0.89;
+    Brightness *= 0.7921;
 #endif
     return Emission * Brightness;
 }

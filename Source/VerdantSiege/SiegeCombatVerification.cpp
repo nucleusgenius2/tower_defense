@@ -1,5 +1,6 @@
 #include "SiegeWorld.h"
 #include "ActiveSound.h"
+#include "Algo/AllOf.h"
 #include "Algo/Count.h"
 #include "AudioDevice.h"
 #include "AudioThread.h"
@@ -17,6 +18,7 @@
 #include "StaticMeshResources.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/Texture2D.h"
+#include "Camera/PlayerCameraManager.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraSpriteRendererProperties.h"
@@ -411,18 +413,50 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         int32 Tanks=0,Air=0,Infantry=0;
         for(const auto& O:Orcs){Tanks+=IsTank(O.Kind);Air+=O.Kind==2;Infantry+=O.Kind==0;}
         Progression&=WaveRemaining==0&&Orcs.Num()==Planned&&WavesLeft()==31-Number&&!CanStartWave();
-        if(Number<=8)Progression&=Infantry==Planned;
-        else if(Number<=27)Progression&=Infantry>0&&Tanks>0&&Air==0;
+        if(Number<FirstAirWave)Progression&=Infantry>0&&Tanks>0&&Air==0;
         else Progression&=Air==Planned&&Air>=6&&Air<=12;
         Alive=0;Orcs.Reset();Crowd->ClearInstances();
         UpdateWaveProgress(0.f);
         Progression&=WavesLeft()==30-Number&&Finished==(Number==30)&&Wave==FMath::Min(30,Number+1);
     }
     StartWave();
-    Check(TEXT("the tutorial starts all 30 waves automatically, with infantry first, mixed formations next and three small air waves at the end"),
+    Check(TEXT("the tutorial starts 27 mixed waves automatically from wave one, then three small air waves"),
         Progression&&Wave==30&&WaveRemaining==0&&Finished&&!CanStartWave());
 
-    Reset();Wave=8;StartWave();
+    const FTransform SpawnView=Camera->GetComponentTransform();
+    auto* Player=GetWorld()->GetFirstPlayerController();
+    int32 SpawnViewWidth=0,SpawnViewHeight=0;
+    Player->GetViewportSize(SpawnViewWidth,SpawnViewHeight);
+    const auto SpawnIsOffScreen=[&](const FSiegeOrc& Enemy) {
+        const FVector Center=EnemyLocation(Enemy);
+        for(double X:{-140.,140.})for(double Y:{-140.,140.})for(double Z:{-70.,110.}) {
+            FVector2D Pixel;
+            if(Player->ProjectWorldLocationToScreen(Center+FVector(X,Y,Z),Pixel)&&
+                Pixel.X>=0&&Pixel.X<SpawnViewWidth&&Pixel.Y>=0&&Pixel.Y<SpawnViewHeight)return false;
+        }
+        return Enemy.Position.X<MapEntranceX;
+    };
+    bool HiddenSpawns=true,NearViewShortensApproach=false,FarViewMovesEntry=false;
+    for(const FTransform& View:{SpawnView,FTransform(FRotator(-30.,180.,0.),
+        FVector(TerrainCenterX-900.,0.,0.)+FRotator(30.,0.,0.).Vector()*9200.)}) {
+        Camera->SetWorldTransform(View);
+        Player->PlayerCameraManager->UpdateCamera(0);
+        for(int32 WaveBefore:{0,FirstExpandedWave-1,FirstAirWave-1}) {
+            Reset();Wave=WaveBefore;StartWave();
+            SpawnWaveUnits(.15f);Simulate(.15f);
+            HiddenSpawns&=!Orcs.IsEmpty()&&Algo::AllOf(Orcs,SpawnIsOffScreen);
+            if(View.Equals(SpawnView))NearViewShortensApproach|=WaveEntryX>RoadSpawnX+200.f;
+            else FarViewMovesEntry|=WaveEntryX<RoadSpawnX;
+        }
+        Reset();SpawnTestCopters();
+        HiddenSpawns&=Orcs.Num()==2*CopterColumns&&Algo::AllOf(Orcs,SpawnIsOffScreen);
+    }
+    Camera->SetWorldTransform(SpawnView);
+    Player->PlayerCameraManager->UpdateCamera(0);
+    Check(TEXT("waves enter sooner in the opening view and still spawn off screen at the far camera limits"),
+        HiddenSpawns&&NearViewShortensApproach&&FarViewMovesEntry);
+
+    Reset();StartWave();
     const FTransform ConvoyCamera=Camera->GetComponentTransform();
     Camera->SetWorldLocation(FVector(800,400,900));
     SpawnWaveUnits(.025f);Simulate(.025f);UpdateCrowd();
@@ -432,7 +466,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     for(const auto& O:Orcs) {
         Starts.Add(O.Position);Ids.Add(O.Id);Tanks+=IsTank(O.Kind);
         const float Y=FMath::Abs(O.Position.Y-RoadCenter(O.Position.X));
-        GapInfantry+=O.Kind==0&&O.Position.X>MapEntranceX-15.f&&Y<60.f;
+        GapInfantry+=O.Kind==0&&O.Position.X>WaveEntryX-80.f&&Y<60.f;
         ScatteredInfantry+=O.Kind==0&&Y>60.f&&Y<135.f;
     }
     bool Convoy=Ids.Num()==Orcs.Num()&&Tanks==2&&GapInfantry>=3&&ScatteredInfantry>=4&&
@@ -483,6 +517,8 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Camera->SetWorldTransform(ConvoyCamera);
 
     Reset();StartWave();
+    InfantryOnlyWave=true;
+    SpawnClock=WaveRankInterval();
     const int32 WaveSize=WaveRemaining;
     const float FrameTimes[]={.025f,.075f,.125f};
     for(int32 Frame=0;Frame<150;++Frame) {
@@ -493,21 +529,22 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     }
     int32 InfantrySlot=0;
     bool InfantryGrid=Orcs.Num()==WaveSize&&WaveRemaining==0;
-    const float FrontRankX=MapEntranceX+65.f+InfantryMarchSpeed*11.25f;
+    const float FrontRankX=WaveEntryX+InfantryMarchSpeed*11.25f;
     for(const auto& O:Orcs) {
         InfantryGrid&=O.Kind==0&&FMath::IsNearlyEqual(O.Position.X,FrontRankX-(InfantrySlot/InfantryColumns)*InfantrySpacing,.05f)&&
             FMath::IsNearlyEqual(O.Position.Y-RoadCenter(O.Position.X),InfantryFileOffset(InfantrySlot%InfantryColumns),.01f)&&
-            Walkable(O.Position.X,O.Position.Y,18.f)&&O.InfantryHeading.X>0.f;
+            O.InfantryHeading.X>0.f;
         ++InfantrySlot;
     }
-    Check(TEXT("infantry ranks keep their spacing along the road across variable simulation steps"),InfantryGrid&&InfantrySlot>InfantryColumns);
+    Check(TEXT("infantry-only ranks from older saves keep their spacing along the road across variable simulation steps"),
+        InfantryGrid&&InfantrySlot>InfantryColumns);
     Reset();Wave=27;StartWave();
     for(int32 Frame=0;Frame<75;++Frame) {
         SpawnWaveUnits(.025f);Simulate(.025f);
     }
     bool AirGrid=true;
     int32 AirSlot=0;
-    const float GridFrontX=MapEntranceX+65.f+CopterSpeed*1.875f;
+    const float GridFrontX=WaveEntryX+CopterSpeed*1.875f;
     for(const auto& O:Orcs)if(O.Kind==2) {
         const FVector Expected(GridFrontX-(AirSlot/CopterColumns)*CopterSpacing,
             (AirSlot%CopterColumns-1)*CopterSpacing,CopterAltitude);
@@ -736,15 +773,19 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UpdateWeaponFX(.1f);
     const bool NoEarlyExplosion = ActiveCombatExplosions.IsEmpty() && ActiveArtilleryDust.IsEmpty();
     UpdateWeaponFX(.5f);
-    const UNiagaraComponent* ArtilleryImpact = ActiveCombatExplosions.Num() == 1 ?
-        ActiveCombatExplosions.CreateConstIterator().Key().Get() : nullptr;
+    const UNiagaraComponent* ArtilleryImpact = nullptr;
+    const UNiagaraComponent* GroundWave = nullptr;
+    for (const auto& Entry : ActiveCombatExplosions) {
+        if (Entry.Key->GetAsset() == ArtilleryExplosion) ArtilleryImpact = Entry.Key;
+        if (Entry.Key->GetAsset() == ArtilleryGroundWave) GroundWave = Entry.Key;
+    }
     const UHeterogeneousVolumeComponent* Dust = ActiveArtilleryDust.Num() == 1 ?
         ActiveArtilleryDust.CreateConstIterator().Key().Get() : nullptr;
     Check(TEXT("artillery spawns the animated DustExplosion01 volume at the shell impact"),
         Dust && Dust->IsRegistered() && Dust->GetOwner()->GetClass() == ArtilleryDustClass &&
         Dust->GetMaterial(0) && Dust->GetMaterial(0)->GetFName() == TEXT("MI_DustExplosion01") &&
         Dust->VolumeResolution == FIntVector(119, 91, 65) && Dust->EndFrame == 119.f &&
-        Dust->GetComponentScale().Equals(FVector(3.3), .01) &&
+        Dust->GetComponentScale().Equals(FVector(4.3), .01) &&
         FMath::IsNearlyEqual(Dust->Frame, 6.f, 1.f) && FVector::Dist2D(Dust->GetComponentLocation(), Impact) < 40.f);
     const auto* ArtilleryFireball = SpriteMaterial(ArtilleryExplosion, TEXT("NE_Fireball01001"));
     const auto* VeteranFireball = SpriteMaterial(VeteranArtilleryExplosion, TEXT("NE_Fireball01001"));
@@ -768,37 +809,39 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         ArtilleryImpact->GetCustomPrimitiveData().Data[0] == ImpactXY.X &&
         ArtilleryImpact->GetCustomPrimitiveData().Data[1] == ImpactXY.Y &&
         ArtilleryImpact->GetCustomPrimitiveData().Data[2] == 105.f && CorrectDamage);
-    const auto* WaveEffect = Effects.FindByPredicate([](const FSiegeEffect& E) { return E.Kind == FSiegeEffect::ArtilleryWave; });
-    const bool WaveUsesDamageRadius = WaveEffect && WaveEffect->A.Equals(Impact) &&
-        WaveEffect->Radius == TowerSpec(1).Splash && !WaveEffect->VeteranArtillery;
-    UpdateWeaponFX(.49f);
-    const auto* WaveMesh = ArtilleryWaveMesh->GetProcMeshSection(0);
-    double FurthestVertex = 0.;
-    if (WaveMesh) for (const auto& V : WaveMesh->ProcVertexBuffer) {
-        FurthestVertex = FMath::Max(FurthestVertex, FVector::Dist2D(V.Position, Impact));
-    }
-    const bool HasSurfaceLight = CombatLights.ContainsByPredicate([](const UPointLightComponent* Light) {
-        return Light->IsVisible() && Light->Intensity > 0.f && Light->GetLightColor().R > Light->GetLightColor().B;
-    });
     const auto IsInsideSplash = [](const UPointLightComponent* Light, const FVector& Center) {
         return FVector::Dist2D(Light->GetComponentLocation(), Center) + Light->AttenuationRadius
             <= TowerSpec(1).Splash + .1;
     };
-    Check(TEXT("an independent lit pressure wave reaches the artillery damage radius"),
-        WaveUsesDamageRadius && FMath::IsNearlyEqual(FurthestVertex, double(TowerSpec(1).Splash), .1) && HasSurfaceLight &&
-        !CombatLights.ContainsByPredicate([&](const UPointLightComponent* Light) {
-            return Light->IsVisible() && !IsInsideSplash(Light, Impact);
-        }));
+    const auto* WaveMesh = ArtilleryWaveMesh->GetProcMeshSection(0);
+    Check(TEXT("T1 artillery spawns the archive ground wave at the shell impact"),
+        GroundWave && ActiveCombatExplosions.Num() == 2 && HasOnlyEmitters(ArtilleryGroundWave, {TEXT("NE_Ref_Dish")}) &&
+        GroundWave->GetComponentLocation().Equals(WorldAt(Impact.X, Impact.Y, 6.f)) &&
+        (!WaveMesh || WaveMesh->ProcVertexBuffer.IsEmpty()));
     Reset();
     SpawnHorde(1);
     Orcs[0].Kind = 2;
     const FVector CopterAt = EnemyLocation(Orcs[0]);
+    const FRandomStream SavedCopterRandom = CopterExplosionRandom;
+    CopterExplosionRandom.Initialize(5); // The first roll selects the 60% variant.
     Damage(0, 100000, 3);
     const UNiagaraComponent* CopterBurst = ActiveCombatExplosions.Num() == 1 ?
         ActiveCombatExplosions.CreateConstIterator().Key().Get() : nullptr;
-    Check(TEXT("a destroyed copter spawns its quick burst at its airborne position"), CopterBurst &&
+    const auto IsSparkFreeAirBurst = [](const UNiagaraSystem* System) {
+        return System && System->GetNumEmitters() > 3 &&
+            !System->GetEmitterHandles().ContainsByPredicate([](const FNiagaraEmitterHandle& Handle) {
+                const auto* Emitter = Handle.GetEmitterData();
+                const bool bVisible = Handle.GetIsEnabled() && Emitter && !Emitter->GetRenderers().IsEmpty();
+                const FString Name = Handle.GetName().ToString();
+                return bVisible && (Name == TEXT("RAY1") || (Name.Contains(TEXT("Spark")) && Name != TEXT("NE_SparkTrails_Smoke")));
+            }) && System->GetEmitterHandles().ContainsByPredicate([](const FNiagaraEmitterHandle& Handle) {
+                return Handle.GetIsEnabled() && Handle.GetName() == TEXT("NE_Smoke002");
+            });
+    };
+    Check(TEXT("both copter death variants and the missile impact keep the air burst without sparks"), CopterBurst &&
         CopterBurst->GetAsset() == CopterFireball && CopterBurst->GetComponentLocation().Equals(CopterAt) &&
-        HasOnlyEmitters(CopterFireball, {TEXT("NE_Fireball01001")}));
+        CopterFireball != CopterFireballAlternate && IsSparkFreeAirBurst(CopterFireball) &&
+        IsSparkFreeAirBurst(CopterFireballAlternate) && IsSparkFreeAirBurst(CopterMissileFireball));
     SpawnCombatExplosion(TankExplosionSystems[0], Impact + FVector(0, 240, 0));
     SpawnCombatExplosion(TankExplosionSystems[1], Impact - FVector(0, 240, 0));
     SpawnArtilleryExplosion(Impact, false, .18f);
@@ -809,12 +852,12 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UsedExplosionSystems.Reset();
     for (const auto& Entry : ActiveCombatExplosions) UsedExplosionSystems.Add(Entry.Key->GetAsset());
     Check(TEXT("both Hunter variants, the copter and both artillery impacts run together"),
-        ActiveCombatExplosions.Num() == 5 && UsedExplosionSystems.Num() == 5 && ActiveArtilleryDust.Num() == 2 &&
+        ActiveCombatExplosions.Num() == 6 && UsedExplosionSystems.Num() == 6 && ActiveArtilleryDust.Num() == 2 &&
         UsedExplosionSystems.Contains(TankExplosionSystems[0]) && UsedExplosionSystems.Contains(TankExplosionSystems[1]) &&
         UsedExplosionSystems.Contains(ArtilleryExplosion) && UsedExplosionSystems.Contains(VeteranArtilleryExplosion) &&
-        UsedExplosionSystems.Contains(CopterFireball));
-    const auto* BlueMesh = ArtilleryWaveMesh->GetProcMeshSection(1);
-    auto* HellcoreMaterial = Cast<UMaterialInstanceDynamic>(ArtilleryWaveMesh->GetMaterial(1));
+        UsedExplosionSystems.Contains(ArtilleryGroundWave) && UsedExplosionSystems.Contains(CopterFireball));
+    const auto* BlueMesh = ArtilleryWaveMesh->GetProcMeshSection(0);
+    auto* HellcoreMaterial = Cast<UMaterialInstanceDynamic>(ArtilleryWaveMesh->GetMaterial(0));
     const auto* Ring = HellcoreMaterial ? Cast<UTexture2D>(HellcoreMaterial->K2_GetTextureParameterValue(TEXT("Ring"))) : nullptr;
     const bool SourceRing = Ring && Ring->GetSizeX()==1254 && Ring->GetSizeY()==1254 &&
         HellcoreMaterial->GetBlendMode()==BLEND_AlphaComposite && BlueMesh && !BlueMesh->ProcVertexBuffer.IsEmpty();
@@ -825,8 +868,8 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
             && Point.Z-Height(Point.X,Point.Y)<=10.f;
     }
     Check(TEXT("Hellcore renders the original blue ring flat over the terrain within the splash radius"),FlatInsideSplash);
-    Check(TEXT("a veteran shell adds a blue lit pressure wave while the ordinary wave is still active"),
-        Algo::CountIf(Effects, [](const FSiegeEffect& E) { return E.Kind == FSiegeEffect::ArtilleryWave; }) == 2 &&
+    Check(TEXT("a veteran shell adds a blue lit pressure wave while the Niagara ground wave is active"),
+        UsedExplosionSystems.Contains(ArtilleryGroundWave) &&
         Effects.ContainsByPredicate([](const FSiegeEffect& E) {
             return E.Kind == FSiegeEffect::ArtilleryWave && E.VeteranArtillery;
         }) && CombatLights.ContainsByPredicate([](const UPointLightComponent* Light) {
@@ -958,6 +1001,68 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     RefreshCombatMeshes();
     Check(TEXT("Hunter front lens glows are hidden from behind"),TankLensGlows->GetInstanceCount()==0);
     Camera->SetWorldTransform(SavedCamera);
+
+    Reset();Gold=100000;Build(0,4);SpawnHorde(2);
+    const FVector Fortress=Pads[0].Position;
+    for(int32 I=0;I<2;++I) {
+        Orcs[I].Kind=1;
+        Orcs[I].Health=1000.f;
+        Orcs[I].Position={float(Fortress.X)+650.f-I*100.f,float(Fortress.Y)+280.f};
+    }
+    auto FindFortressImpact=[&]() {
+        return Effects.FindByPredicate([](const FSiegeEffect& E){return E.Kind==FSiegeEffect::BlueTankImpact;});
+    };
+    auto HasImpactLayer=[&](int32 Style,float MaxAge) {
+        const auto& Data=WeaponFX->PerInstanceSMCustomData;
+        for(int32 I=0;I+1<Data.Num();I+=WeaponFX->NumCustomDataFloats)
+            if(Data[I]==Style&&Data[I+1]<MaxAge)return true;
+        return false;
+    };
+    UpdateTowers(.11f);
+    UpdateWeaponFX(LaserPulseInterval-.01f);
+    const bool bNoEarlyImpact=!FindFortressImpact()&&Orcs[0].Health==1000.f;
+    UpdateWeaponFX(.03f);
+    const auto* FirstImpact=FindFortressImpact();
+    const auto* FortressBeam=Effects.FindByPredicate([](const FSiegeEffect& E){return E.IsSustainedLaser();});
+    const FVector FirstContact=FirstImpact?FirstImpact->A:FVector::ZeroVector;
+    Check(TEXT("Fortress damage pulse draws a blue flash and sparks on the Hunter hull"),
+        bNoEarlyImpact&&FirstImpact&&FortressBeam&&FirstContact.Equals(FortressBeam->B)&&
+        !FirstContact.Equals(EnemyLocation(Orcs[0]),10.f)&&
+        HasImpactLayer(40,.5f)&&HasImpactLayer(43,1.f)&&
+        FMath::IsNearlyEqual(Orcs[0].Health,1000.f-TowerDamage(4,1)/LaserPulseCount)&&Orcs[1].Health==1000.f);
+    UpdateWeaponFX(.2f);
+    const bool bImpactFaded=!HasImpactLayer(40,.5f)&&CombatSmoke->GetInstanceCount()==2;
+    Orcs[0].Position.Y+=125.f;
+    Orcs[0].Health=1.f;
+    UpdateWeaponFX(.29f);
+    const auto* LethalImpact=FindFortressImpact();
+    Check(TEXT("Fortress flash gives way to smoke and a lethal pulse flashes at the new contact"),
+        bImpactFaded&&LethalImpact&&FVector::Dist(LethalImpact->A,FirstContact)>60.f&&!Orcs[0].Alive&&Orcs[1].Health==1000.f);
+
+    for(int32 Kind:{2,5}) {
+        Reset();Gold=100000;Build(0,Kind);SpawnHorde(2);
+        const FVector Pad=Pads[0].Position;
+        for(int32 I=0;I<2;++I) {
+            Orcs[I].Kind=1;
+            Orcs[I].Health=1000.f;
+            Orcs[I].Position={float(Pad.X)+650.f-I*105.f,float(Pad.Y)+280.f+I*80.f};
+        }
+        Pads[0].Cooldown=0.f;
+        UpdateTowers(.04f);
+        UpdateWeaponFX(Kind==2?LaserPulseInterval+.05f:.08f);
+        const int32 ImpactKind=Kind==2?FSiegeEffect::VioletTankImpact:FSiegeEffect::RedTankImpact;
+        int32 Contacts=0;
+        for(const auto& E:Effects)if(E.Kind==ImpactKind&&Effects.ContainsByPredicate([&](const FSiegeEffect& Beam) {
+            return Beam.Kind==(Kind==2?2:4)&&Beam.B.Equals(E.A,.01);
+        }))++Contacts;
+        Check(Kind==2?TEXT("Giant pulse draws violet impact layers at the tank contact"):
+            TEXT("EDF branches draw red impact layers at both tank contacts"),
+            Contacts==(Kind==2?1:2)&&HasImpactLayer(Kind==2?39:41,.5f)&&HasImpactLayer(Kind==2?42:44,1.f));
+        UpdateWeaponFX(.40f);
+        Check(TEXT("laser contact particles and wisps expire before the next pulse"),
+            !Effects.ContainsByPredicate([&](const FSiegeEffect& E){return E.Kind==ImpactKind;})&&CombatSmoke->GetInstanceCount()==0);
+    }
+
     Reset();Gold=100000;Build(0,3);SpawnHorde(2);
     for(int32 I=0;I<2;++I){Orcs[I].Kind=2;Orcs[I].Health=10000;Orcs[I].Position=FVector2f(Pads[0].Position.X+400+I*18,Pads[0].Position.Y);}
     UpdateTowers(.11f);const int32 Victim=1;Damage(Victim,20000,3);UpdateCrowd();
@@ -967,8 +1072,10 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Orcs[0].Kind=2;Orcs[0].Health=10000;
     Orcs[0].Position=FVector2f(Pads[0].Position.X+850,Pads[0].Position.Y+420);
     UpdateTowers(.11f);
+    const bool bNoPrematureBurst = ActiveCombatExplosions.IsEmpty();
     const auto* Shot=Effects.FindByPredicate([](const FSiegeEffect& E){return E.Kind==5;});
     const float Flight=Shot?Shot->MaxLife:0;
+    const FVector MissileOrigin=Shot?Shot->A:FVector::ZeroVector;
     UpdateWeaponFX(Flight*.54f);
     FTransform Rocket,Flame;
     const auto* Wake=MissileWakeMesh->GetProcMeshSection(0);
@@ -1003,6 +1110,24 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UpdateWeaponFX(1.7f);
     const auto* ExpiredWake=MissileWakeMesh->GetProcMeshSection(0);
     Check(TEXT("missile wake fully dissipates"),MissileWakes.IsEmpty()&&(!ExpiredWake||ExpiredWake->ProcIndexBuffer.IsEmpty()));
+    const UNiagaraComponent* MissileBurst = ActiveCombatExplosions.Num() == 1 ?
+        ActiveCombatExplosions.CreateConstIterator().Key().Get() : nullptr;
+    const FVector ImpactTarget = EnemyLocation(Orcs[0]);
+    const FVector MissileContact = ImpactTarget + (MissileOrigin - ImpactTarget).GetSafeNormal() * 44.f;
+    Check(TEXT("a missile hit on a surviving copter spawns one small short fireball"), bNoPrematureBurst &&
+        Orcs[0].Alive && Orcs[0].Health < 10000.f && MissileBurst && MissileBurst->GetAsset() == CopterMissileFireball &&
+        MissileBurst->GetComponentLocation().Equals(MissileContact) &&
+        MissileBurst->GetComponentScale().Equals(FVector(.075)) && Effects.IsEmpty());
+    ClearCombatExplosions();
+    Orcs[0].Health = 1.f;
+    CopterExplosionRandom.Initialize(0); // The first roll selects the 40% variant.
+    UpdateTowers(TowerReload(3,1));
+    UpdateWeaponFX(5.f);
+    const UNiagaraComponent* LethalBurst = ActiveCombatExplosions.Num() == 1 ?
+        ActiveCombatExplosions.CreateConstIterator().Key().Get() : nullptr;
+    Check(TEXT("a lethal missile spawns one copter death fireball"), !Orcs[0].Alive && LethalBurst &&
+        LethalBurst->GetAsset() == CopterFireballAlternate && LethalBurst->GetComponentScale().Equals(FVector(.17)) && Effects.IsEmpty());
+    CopterExplosionRandom = SavedCopterRandom;
     FString SaveDir;
     if(FParse::Value(FCommandLine::Get(),TEXT("SiegeSaveDir="),SaveDir)&&!IFileManager::Get().FileExists(*SaveSlotPath(3))) {
         Reset();Gold=100000;Wave=2;LegacyWaveSpawns=true;SpawnHorde(48);Build(0,5);Upgrade(0);Upgrade(0);Upgrade(0);
@@ -1254,6 +1379,8 @@ void ASiegeGameMode::ReviewCombat() {
                 const float Elapsed=Shot==11?Missile->MaxLife+.12f:Missile->MaxLife*.66f;
                 UpdateWeaponFX(Elapsed);
             }
+        } else if(Shot==4) {
+            UpdateWeaponFX(LaserPulseInterval+.045f);
         } else for(auto& E:Effects){E.Life=E.MaxLife*.43f;E.TargetId=0;}
         if(Shot==1)Effects.Add({EnemyLocation(Orcs[1]),EnemyLocation(Orcs[1]),.6f,.9f,11,0,0,300});
         FVector Target=P+(MissilePhoto?FVector(365,270,160):FVector(250,220,80));

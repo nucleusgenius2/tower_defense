@@ -3,6 +3,7 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/ParticleEmitter.h"
+#include "ParticleEmitterInstances.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -89,6 +90,11 @@ void ASiegeGameMode::RenderNativeWeapon(FSiegeEffect& E,FVector At,FQuat Rotatio
         C->ResetParticles(true);
         if(C->Template!=Template)C->SetTemplate(Template);
         C->ActivateSystem(true);
+        if (Muzzle && E.VeteranBeam) {
+            for (int32 EmitterIndex=1; EmitterIndex<C->EmitterInstances.Num(); ++EmitterIndex) {
+                if (auto* Emitter=C->EmitterInstances[EmitterIndex]) Emitter->SetHaltSpawningExternal(true);
+            }
+        }
     }
     if(!Muzzle) {
         const float RepeatScale=FMath::Max(1.f,float(FVector::Dist(E.A,E.B)/950.0));

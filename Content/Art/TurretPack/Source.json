@@ -87,8 +87,8 @@
         17,
         13
       ],
-      "relative_model_scale": 1.1400167584289036,
-      "scale_source": "Original D05 base extent divided by the median base extent of the other imported models."
+      "relative_model_scale": 1.254018434271794,
+      "scale_source": "Original D05 base extent divided by the median base extent of the other imported models, then increased by 10% in Verdant Siege."
     },
     "C02": {
       "triangles": {

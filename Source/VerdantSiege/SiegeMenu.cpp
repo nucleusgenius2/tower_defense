@@ -27,7 +27,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->GameTime)||Save->GameTime<0||
         !FMath::IsFinite(Save->WeatherCycleElapsed)||Save->WeatherCycleElapsed<0||Save->WeatherCycleElapsed>=ASiegeGameMode::WeatherCycleSeconds||
         (Save->Speed!=1&&Save->Speed!=2&&Save->Speed!=3)||
-        !FMath::IsFinite(Save->SpawnClock)||Save->SpawnClock<0||
+        !FMath::IsFinite(Save->SpawnClock)||Save->SpawnClock<0||!FMath::IsFinite(Save->WaveEntryX)||
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
@@ -55,7 +55,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         FMath::Abs(O.Position.X)>30000||FMath::Abs(O.Position.Y)>30000||
         !FMath::IsFinite(O.Health)||!FMath::IsFinite(O.Phase)||!FMath::IsFinite(O.Slow)||
         (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>LegacyTankKind||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
-    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::MachineGunMuzzle||
+    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::RedTankImpact||
         !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
         !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
     for(const auto& E:Save->Effects)if(E.VeteranArtillery&&E.Kind!=1&&E.Kind!=FSiegeEffect::ArtilleryWave&&E.Kind!=FSiegeEffect::ArtilleryWake)return false;
@@ -139,10 +139,12 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
     Save->LastCopterColumn=LastCopterColumn;Save->LastCopterRowX=LastCopterRowX;
     Save->GameTime=GameTime;Save->Speed=Speed;Save->SpawnClock=SpawnClock;Save->Intermission=Intermission;
+    Save->WaveEntryX=WaveEntryX;
     Save->WeatherCycleElapsed=WeatherCycleElapsed;
     Save->RainAmount=RainAmount;Save->SurfaceWetness=SurfaceWetness;
     Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->BonusTankWave=BonusTankWave;
     Save->LegacyWaveSpawns=LegacyWaveSpawns;
+    Save->InfantryOnlyWave=InfantryOnlyWave;
     Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
     for(const auto& P:Pads) {
         FSiegeSavedPad S;S.Kind=P.Kind;S.Level=P.Level;S.Cooldown=P.Cooldown;
@@ -185,9 +187,11 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     WaveRemaining=Save->WaveRemaining;TotalSpawned=Save->TotalSpawned;Leaks=Save->Leaks;
     LastCopterColumn=Save->LastCopterColumn;LastCopterRowX=Save->LastCopterRowX;
     GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
+    WaveEntryX=Save->Version>=10?FMath::Clamp(Save->WaveEntryX,TerrainCenterX-TerrainRadius+250.f,WaveSpawnLimitX):RoadSpawnX;
     WeatherCycleElapsed=Save->WeatherCycleElapsed;
     Stress=Save->Stress;
     LegacyWaveSpawns=Save->Version<7?Wave>0&&!Stress:Save->LegacyWaveSpawns;
+    InfantryOnlyWave=Save->Version>=11?Save->InfantryOnlyWave:Wave>0&&Wave<FirstExpandedWave&&!LegacyWaveSpawns;
     Lives=UsesTestRules()?MaxLives:Save->Lives;
     // A previous defeat can be resumed when base healing is enabled.
     Paused=Save->Paused;Finished=Save->Finished&&(!UsesTestRules()||Save->Lives>0);BonusTankWave=Save->BonusTankWave;
@@ -204,13 +208,14 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         P.Repairing=Save->Version>=9&&S.Repairing;
         CreateTower(I);
     }
+    // Current wave formations can move along the road outside the navigation grid.
+    const bool UsesRoadFormation=IsMixedFormation()||(Save->Version>=10&&Wave>0&&!Stress);
     for(const auto& S:Save->Orcs) {
         const bool bLegacyTank=S.Kind==LegacyTankKind;
         BonusTankWave|=bLegacyTank&&S.Alive;
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
         O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
-        // Mixed groups deliberately enter from beyond the navigation grid.
-        if(!IsMixedFormation()&&O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
+        if(!UsesRoadFormation&&O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
             const float LaneOffset=FMath::Clamp(O.Position.Y-RoadCenter(O.Position.X),-105.f,105.f);
             O.Position.X=MapEntranceX+65.f;
             O.Position.Y=RoadCenter(O.Position.X)+LaneOffset;

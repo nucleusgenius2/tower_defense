@@ -132,10 +132,10 @@ def main(source):
 
     for src, name in [('ng/trail_guardian2.tga', 'GuardianTrail'), ('glow3.tga', 'Glow'),
                       ('ng/ng_beam_4.png', 'GiantBeam'), ('ng/edf_dreadnought.png', 'FortressBeam'),
+                      ('ng/brightblueexplo.tga', 'FortressImpact'),
                       ('ng/ng_beam_1.png', 'CommanderBeam'),
                       ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps'),
-                      ('ng/ng_virex_artillery_shockwave.png', 'HellcoreShockwave'),
-                      ('ng/blastwave.png', 'ArtilleryBlastwave'), ('ng/explosionwave.png', 'ArtilleryEjecta')]:
+                      ('ng/ng_virex_artillery_shockwave.png', 'HellcoreShockwave')]:
         texture(source / 'Bitmaps' / src, name)
     texture(source / 'Bitmaps/GPL/Lups/perlin_noise.jpg', 'RocketExhaustNoise', data=True)
     texture(source / 'Bitmaps/ng/graysmoke.png', 'VehicleTrailSmoke', data=True)
@@ -283,6 +283,7 @@ def main(source):
         'GuardianProjectile': 'GameData/explosions/NG_EDF_guardian2_projectile.lua',
         'GiantWeapon': 'Weapons/Mentaris/GiantWeapon.lua',
         'FortressPlasmaBeamWeapon': 'Weapons/EDF/FortressPlasmaBeamWeapon.lua',
+        'FortressLaserEffects': 'GameData/explosions/NG_EDF_dreadnought_laser.lua',
         'EDF_CommanderWeapon': 'Weapons/EDF/EDF_CommanderWeapon.lua',
         'EDF_Battleship_Weapon': 'Weapons/EDF/EDF_Battleship_Weapon.lua',
         'BattleshipProjectileCEG': 'GameData/explosions/NG_effects_projectile.lua',

@@ -79,11 +79,13 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
         SaveSlot(4)&&LoadSlot(4)&&!Finished&&Lives==MaxLives&&Wave==3&&Orcs.Num()==11);
     TestMode=false;
     CameraFocus.X=-2400;
-    Orcs[0].Position=FVector2f(-2200,RoadCenter(-2200));
+    WaveEntryX=RoadSpawnX-400.f;
+    const float Entry=WaveEntryX;
+    const FVector2f RoadPosition(Entry,RoadCenter(Entry));
+    Orcs[0].Position=RoadPosition;
     const bool LoadedExtendedRoad=SaveSlot(4)&&LoadSlot(4);
-    Check(TEXT("saves from the extended map restore the camera and infantry inside the original limits"),
-        LoadedExtendedRoad&&CameraFocus.X==TerrainCenterX-900&&Orcs[0].Position.X>=MapEntranceX&&
-        Directions[Cell(Orcs[0].Position)].X>0);
+    Check(TEXT("loading preserves the wave entry and infantry outside the playable camera area"),
+        LoadedExtendedRoad&&CameraFocus.X==TerrainCenterX-900&&WaveEntryX==Entry&&Orcs[0].Position==RoadPosition);
     const TArray<uint8> Bad={0,1,2,3};
     const bool Wrote=FFileHelper::SaveArrayToFile(Bad,*Path);
     Check(TEXT("corrupt save is rejected without changing the current match"),

@@ -26,7 +26,7 @@ struct FTechFrontWeapons {
     float4 color(Texture2D Guardian,SamplerState GuardianSampler,
         Texture2D Giant,SamplerState GiantSampler,Texture2D Fortress,SamplerState FortressSampler,
         Texture2D Commander,SamplerState CommanderSampler,Texture2D Glow,SamplerState GlowSampler,
-        Texture2D Hellcore,SamplerState HellcoreSampler,
+        Texture2D FortressImpact,SamplerState FortressImpactSampler,
         float2 UV,float Kind,float Age,float Time) {
         float2 D=(UV-.5)*2;
         float Envelope=smoothstep(0,.045,UV.x)*smoothstep(0,.045,1-UV.x);
@@ -93,6 +93,51 @@ struct FTechFrontWeapons {
         if(Kind>33.5&&Kind<34.5) {
             float G=Texture2DSample(Glow,GlowSampler,UV).a;
             return float4(float3(1,.51,.12)*G*(1.55+.18*sin(Age*29)),1);
+        }
+        if(Kind>34.5&&Kind<35.5) {
+            float Along=1-UV.x;
+            float Axial=(Along-.34)/(Along<.34 ? .34 : .66);
+            float Radius=length(float2(Axial,D.y));
+            float Halo=1-smoothstep(0,1,Radius);
+            float InnerAxial=(Along-.28)/(Along<.28 ? .24 : .49);
+            float InnerRadius=length(float2(InnerAxial,D.y/.70));
+            float MiddleGlow=1-smoothstep(.14,1,InnerRadius);
+            float3 Emission=float3(.16,.45,1.6)*Halo+float3(.28,1.25,3.1)*MiddleGlow;
+            return float4(Emission*(1-Age),1);
+        }
+        if(Kind>=35.5&&Kind<38.5) {
+            float Remaining=1-Age;
+            if(Kind<36.5) {
+                float3 Burst=Texture2DSample(FortressImpact,FortressImpactSampler,UV).rgb;
+                float Edge=1-smoothstep(.72,1,length(D));
+                return float4(Burst*Burst*float3(1.8,3.0,5.0)*Remaining*Edge,1);
+            }
+            float GlowMask=Texture2DSample(Glow,GlowSampler,UV).r;
+            if(Kind<37.5)return float4(float3(.08,.25,.62)*GlowMask*Remaining*Remaining,1);
+            return float4(float3(.64,.88,1)*GlowMask*5*Remaining,1);
+        }
+        if(Kind>=38.5&&Kind<44.5) {
+            bool Spark=Kind>=41.5;
+            float Palette=Kind-(Spark?42:39);
+            float3 Tint=Palette<.5?float3(.62,.22,1):Palette<1.5?float3(.2,.65,1):float3(1,.13,.095);
+            float Remaining=saturate(1-Age);
+            if(Spark) {
+                float Width=lerp(.14,.60,UV.x);
+                float Across=D.y/max(.1,Width);
+                float Tail=pow(UV.x,1.2)*(1-smoothstep(.80,1,UV.x));
+                float3 Metal=lerp(Tint,float3(1,.39,.075),smoothstep(.1,.9,Age));
+                float Halo=exp2(-2*D.y*D.y)*Tail;
+                float Core=exp2(-2.5*Across*Across)*Tail;
+                return float4((Metal*Halo*1.6+lerp(Metal,float3(1,.86,.65),.65)*Core*5.4)*Remaining,1);
+            }
+            float2 Q=float2(.94*D.x+.342*D.y,.94*D.y-.342*D.x);
+            float Radius2=dot(D,D);
+            float Cross=exp2(-3.4*Q.x*Q.x-130*Q.y*Q.y)
+                +.6*exp2(-11*Q.y*Q.y-115*Q.x*Q.x);
+            float Bloom=exp2(-8.3*Radius2);
+            float Core=exp2(-75*Radius2);
+            float Edge=1-smoothstep(.65,1,Radius2);
+            return float4((Tint*(3.2*Bloom+4.4*Cross)+float3(1,.94,.86)*Core*12)*Remaining*Remaining*Edge,1);
         }
         return float4(0,0,0,0);
     }

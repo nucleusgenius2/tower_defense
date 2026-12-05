@@ -249,6 +249,38 @@
       ]
     },
     {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\brightblueexplo.tga",
+      "output": "Content/Art/TechFront/FortressImpact.png",
+      "sha256": "9b000f97fee30e515a4d824400fcb587ee2fe2d9993279d3aebe66f9361e5063",
+      "original_size": [
+        128,
+        128
+      ],
+      "size": [
+        128,
+        128
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          1,
+          255
+        ],
+        [
+          2,
+          255
+        ],
+        [
+          6,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
       "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\ng_beam_1.png",
       "output": "Content/Art/TechFront/CommanderBeam.png",
       "sha256": "88177c5d821fd022d9e351a880357b514dad3ac1bebae292c70c9e3fd0910f04",
@@ -341,70 +373,6 @@
         [
           0,
           254
-        ]
-      ]
-    },
-    {
-      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\blastwave.png",
-      "output": "Content/Art/TechFront/ArtilleryBlastwave.png",
-      "sha256": "f11e8c1918c7c3d027ba3fa521527276087719ac61a0a639e7a3904b1c23abc8",
-      "original_size": [
-        1024,
-        1024
-      ],
-      "size": [
-        1024,
-        1024
-      ],
-      "data": false,
-      "channel_extrema": [
-        [
-          0,
-          255
-        ],
-        [
-          0,
-          255
-        ],
-        [
-          0,
-          255
-        ],
-        [
-          255,
-          255
-        ]
-      ]
-    },
-    {
-      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\explosionwave.png",
-      "output": "Content/Art/TechFront/ArtilleryEjecta.png",
-      "sha256": "d38ecf9b166b3f3cf460e471da018f4332b684f895804f07c07767e0d77d13f5",
-      "original_size": [
-        1024,
-        1024
-      ],
-      "size": [
-        1024,
-        1024
-      ],
-      "data": false,
-      "channel_extrema": [
-        [
-          76,
-          254
-        ],
-        [
-          76,
-          254
-        ],
-        [
-          76,
-          254
-        ],
-        [
-          0,
-          255
         ]
       ]
     },
@@ -1286,6 +1254,10 @@
     "FortressPlasmaBeamWeapon": {
       "path": "Weapons/EDF/FortressPlasmaBeamWeapon.lua",
       "definition": "local weaponName = \"FortressPlasmaBeamWeapon\"\nlocal weaponDef = {\n    impulseBoost = 0,\n    impulseFactor = 0,\n    weaponType = \"BeamLaser\",\n    name = \"FortressPlasmaBeamWeapon\",\n    beamlaser = 1,\n\n    -- DPS matches old FortressPlasmaWeapon: 1650 / 1.1 = 3000 / 2.\n    damage = {\n        default = 3000,\n    },\n    reloadtime = 2,\n\n    --physics / aiming--\n    beamTime = 0.34,\n    weaponVelocity = 300,\n    lineOfSight = true,\n    minIntensity = 1,\n    range = 2200,\n    sweepfire = false,\n    targetMoveError = 0.1,\n    turret = true,\n    tolerance = 5000,\n    hardStop = true,\n\n    areaOfEffect = 0,\n    craterBoost = 0,\n    craterMult = 0,\n\n    --apperance--\n    thickness = 7,\n    coreThickness = 0.32,\n    largeBeamLaser = true,\n    tileLength = 256,\n    scrollSpeed = 1.5,\n    avoidFeature = false,\n    avoidGround = false, -- Skip the ground-line precheck for this zero-area beam.\n    avoidFriendly = false, -- не пытаться уворачиваться от союзников\n    collideFriendly = false, -- не сталкиваться с хитбоксами союзников\n    laserFlareSize = 2,\n    renderType = 0,\n    rgbColor = [[0.3 0.7 1.0]],\n    soundStart = [[NG_EDF_Dreadnought]],\n    soundStartVolume = 4,\n    soundHit = [[NG_LazerHitSound]],\n    soundHitVolume = 4,\n    explosionGenerator = [[custom:edf_dreadnought_impact]],\n    texture1 = [[edf_dreadnought]],\n\n    customParams = {\n        beam_light_radius = 360,\n        beam_light_intensity = 0.7,\n        beam_light_merge = 1,\n    },\n\n    -- теперь с поддержкой перехвата щитом\n    interceptedByShieldType = 1,\n    noSelfDamage = true,\n}\n\nreturn lowerkeys({[weaponName] = weaponDef})\n"
+    },
+    "FortressLaserEffects": {
+      "path": "GameData/explosions/NG_EDF_dreadnought_laser.lua",
+      "definition": "-- Original EDF laser effects: compact blue muzzle pulse and icy contact flash.\n-- BeamLaser emits an impact every simulation tick, so keep these flashes short.\nreturn {\n    edf_dreadnought_muzzle = {\n        usedefaultexplosions = false,\n        blue_pulse = {\n            class = [[CBitmapMuzzleFlame]], count = 1,\n            air = true, ground = true, water = true, underwater = true,\n            properties = {\n                dir = [[dir]], pos = [[0, 0, 0]],\n                fronttexture = [[flare]], sidetexture = [[muzzleside]],\n                colormap = [[0.32 0.72 1.0 0.06  0.12 0.42 1.0 0.035  0.04 0.16 0.48 0.012  0 0 0 0]],\n                length = 34, size = 8.5, sizegrowth = -0.35,\n                frontoffset = 0.15, ttl = 10,\n            },\n        },\n        aperture = {\n            class = [[CBitmapMuzzleFlame]], count = 1,\n            air = true, ground = true, water = true, underwater = true,\n            properties = {\n                dir = [[dir]], pos = [[0, 0, 0]],\n                fronttexture = [[flare]], sidetexture = [[null]],\n                colormap = [[0.8 0.96 1.0 0.09  0.25 0.64 1.0 0.04  0 0 0 0]],\n                length = 0, size = 5.5, sizegrowth = -0.45,\n                frontoffset = 0, ttl = 5,\n            },\n        },\n    },\n    edf_dreadnought_impact = {\n        usedefaultexplosions = false,\n        -- Reuse Virex flash artwork, with shorter EDF beam-contact timing.\n        contact_burst = {\n            class = [[CHeatCloudProjectile]], count = 1,\n            air = true, ground = true, water = true, underwater = true,\n            properties = {\n                heat = 9, maxheat = 12, heatfalloff = 2.25,\n                pos = [[0, 1.5, 0]], speed = [[0, 0.15, 0]],\n                size = 7, sizegrowth = 3.4,\n                rotParams = [[-40 r80, -20 r40, -180 r360]],\n                texture = [[brightblueexplo]], drawOrder = 2,\n            },\n        },\n        blue_corona = {\n            class = [[CSimpleParticleSystem]], count = 1,\n            air = true, ground = true, water = true, underwater = true,\n            properties = {\n                airdrag = 1, directional = false,\n                colormap = [[0.08 0.23 0.36 0.025  0.05 0.16 0.28 0.018  0.01 0.04 0.08 0.006  0 0 0 0]],\n                emitrot = 0, emitrotspread = 0, emitvector = [[0, 1, 0]],\n                gravity = [[0, 0, 0]], pos = [[0, 1.5, 0]],\n                numparticles = 1, particlelife = 5, particlelifespread = 0,\n                particlesize = 24, particlesizespread = 2,\n                particlespeed = 0, particlespeedspread = 0,\n                sizegrowth = 1.6, sizemod = 1,\n                texture = [[exploflare]], useairlos = true,\n                drawOrder = 0,\n            },\n        },\n        contact_core = {\n            class = [[CHeatCloudProjectile]], count = 1,\n            air = true, ground = true, water = true, underwater = true,\n            properties = {\n                heat = 8, maxheat = 12, heatfalloff = 2.7,\n                pos = [[0, 1.5, 0]], speed = [[0, 0, 0]],\n                size = 3, sizegrowth = 2.2,\n                rotParams = [[-30 r60, -20 r40, -180 r360]],\n                texture = [[exploflare]], drawOrder = 3,\n            },\n        },\n    },\n}\n"
     },
     "EDF_CommanderWeapon": {
       "path": "Weapons/EDF/EDF_CommanderWeapon.lua",

@@ -191,10 +191,11 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
     const bool Tall = Plant == Fescue || Plant == SeedGrass;
     const bool Meadow = Plant == DryGrass;
     const bool Turf = Plant == MeadowTurf;
-    const int32 Count[] = {48, 32, 20};
-    const int32 TurfCount[]={144,80,40};
-    // Keep each tuft's footprint as its blades become too narrow to sample.
-    const float TurfWidth[]={1.f,1.53f,2.85f};
+    constexpr int32 Count[]={42,28,16};
+    constexpr int32 TurfCount[]={108,68,36};
+    // Wider blades hold their coverage at tactical zoom as the mesh loses detail.
+    constexpr float BladeWidth[]={1.14f,1.25f,1.42f};
+    constexpr float TurfWidth[]={1.32f,1.92f,3.28f};
     const float SpreadRadius = Turf ? 43.f : Tall ? 39.f : Meadow ? 40.f : 33.f;
     for (int32 I = 0; I < (Turf?TurfCount[LOD]:Count[LOD]); ++I) {
         const float Angle = Random.FRandRange(0, 2 * PI);
@@ -205,7 +206,7 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
         const FVector3f Root(FMath::Cos(RootAngle)*Spread,FMath::Sin(RootAngle)*Spread,0);
         const float Z = Turf?Random.FRandRange(19.f,40.f):Random.FRandRange(23.f, 42.f) - Spread * .42f + (Tall ? 8.f : Meadow ? -3.f : 0.f);
         const float Width = Turf ? Random.FRandRange(.75f,1.25f)*TurfWidth[LOD] :
-            Random.FRandRange(1.2f,2.1f)*(LOD==2?1.12f:1.f);
+            Random.FRandRange(1.2f,2.1f)*BladeWidth[LOD];
         const float Lean=Random.FRandRange(.58f,.94f)*(Tall?.56f:1.f);
         const FVector3f Mid = Root + Along * (Z * Lean * .16f) + FVector3f(0, 0, Z * .55f);
         const FVector3f Crown = Root + Along * (Z * Lean * .49f) + FVector3f(0,0,Z*.89f);
@@ -214,7 +215,7 @@ void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int
         const FVector3f RootNormal=(FVector3f::UpVector*.65f+Along*.76f).GetSafeNormal();
         const FVector3f MidNormal=(FVector3f::UpVector*.84f+Along*.54f).GetSafeNormal();
         const FVector3f TipNormal=(FVector3f::UpVector*.96f+Along*.28f).GetSafeNormal();
-        const float Light = Random.FRandRange(.52f, 1.f);
+        const float Light = Random.FRandRange(.62f, .90f);
         const auto A = Geometry.Vertex(Root - Across * Width, RootNormal, 0, Light, 1);
         const auto B = Geometry.Vertex(Root + Across * Width, RootNormal, 0, Light, 1);
         const float HeightScale=Turf?40.f:30.f;
@@ -402,9 +403,15 @@ void TreeStem(FPlantGeometry& Geometry,FVector3f Root,FVector3f Tip,float Radius
     }
 }
 
+bool KeepFoliagePart(int32 Index,int32 SourceCount,int32 LODCount) {
+    return (Index+1)*LODCount/SourceCount!=Index*LODCount/SourceCount;
+}
+
 void YoungPineMesh(FMeshDescription& Description,int32 LOD) {
     FPlantGeometry Geometry(Description);FRandomStream Random(97431);
     constexpr float Height=290.f;
+    constexpr int32 Sprays[]={12,10,8}, Needles[]={18,14,10};
+    constexpr float NeedleHalfWidth[]={1.2f,1.65f,2.35f};
     TreeStem(Geometry,FVector3f(0,0,-5),FVector3f(4,-3,Height),7.f,.5f,Height,LOD);
     for(int32 Tier=0;Tier<7;++Tier) {
         const float Level=Tier/7.f;
@@ -415,21 +422,21 @@ void YoungPineMesh(FMeshDescription& Description,int32 LOD) {
             const FVector3f Along(FMath::Cos(Angle),FMath::Sin(Angle),0),Across(-Along.Y,Along.X,0);
             const FVector3f Root(0,0,Z),Tip=Root+Along*Reach+FVector3f(0,0,10-Tier);
             TreeStem(Geometry,Root,Tip,2.f-Level,.3f,Height,LOD);
-            const int32 Sprays=LOD==0?12:LOD==1?10:8;
-            for(int32 Spray=0;Spray<Sprays;++Spray) {
-                const float T=FMath::Lerp(.26f,1.f,Spray/float(Sprays-1));
+            for(int32 Spray=0;Spray<Sprays[0];++Spray) {
+                const float T=FMath::Lerp(.26f,1.f,Spray/float(Sprays[0]-1));
+                const bool KeepSpray=KeepFoliagePart(Spray,Sprays[0],Sprays[LOD]);
                 for(float Side:{-1.f,1.f}) {
                     const FVector3f Joint=FMath::Lerp(Root,Tip,T);
                     const FVector3f Fan=Joint+Across*(Side*(1-T*.7f)*21.f)+Along*10.f+FVector3f(0,0,4);
-                    const int32 Needles=LOD==0?18:LOD==1?14:10;
-                    for(int32 Needle=0;Needle<Needles;++Needle) {
-                        const float S=Needle/float(Needles-1);
+                    for(int32 Needle=0;Needle<Needles[0];++Needle) {
+                        const float S=Needle/float(Needles[0]-1);
                         const FVector3f Base=FMath::Lerp(Joint,Fan,S);
                         const FVector3f Direction=(Along*.65f+Across*(Side*Random.FRandRange(.45f,1.f))
                             +FVector3f(0,0,Random.FRandRange(.12f,.65f))).GetSafeNormal();
                         const FVector3f End=Base+Direction*Random.FRandRange(14.f,23.f);
-                        const auto A=Geometry.Vertex(Base-Along*1.2f,FVector3f::UpVector,Base.Z/Height,.66f,1);
-                        const auto B=Geometry.Vertex(Base+Along*1.2f,FVector3f::UpVector,Base.Z/Height,.83f,1);
+                        if(!KeepSpray||!KeepFoliagePart(Needle,Needles[0],Needles[LOD])) continue;
+                        const auto A=Geometry.Vertex(Base-Along*NeedleHalfWidth[LOD],FVector3f::UpVector,Base.Z/Height,.66f,1);
+                        const auto B=Geometry.Vertex(Base+Along*NeedleHalfWidth[LOD],FVector3f::UpVector,Base.Z/Height,.83f,1);
                         const auto C=Geometry.Vertex(End,FVector3f::UpVector,End.Z/Height,.94f,1);
                         Geometry.Triangle(A,B,C);
                     }
@@ -446,6 +453,8 @@ void MeadowTreeMesh(FMeshDescription& Description,int32 Variant,int32 LOD) {
     const bool Birch=Variant==1;
     const float Height=Birch?310.f:270.f;
     const float CrownRadius=Birch?66.f:105.f;
+    constexpr int32 Sprays[]={6,5,4}, Leaves[]={23,17,12};
+    constexpr float LeafWidth[]={1.f,1.10f,1.36f};
     const FVector3f Lean(Variant==2?14.f:-9.f,Variant==1?11.f:4.f,0);
     FVector3f Previous(0,0,-5);
     for(int32 I=1;I<=5;++I) {
@@ -465,23 +474,26 @@ void MeadowTreeMesh(FMeshDescription& Description,int32 Variant,int32 LOD) {
         const FVector3f Elbow=FMath::Lerp(Root,Tip,.52f)+FVector3f(0,0,-11);
         TreeStem(Geometry,Root,Elbow,3.8f-Level*1.9f,1.8f,Height,LOD);
         TreeStem(Geometry,Elbow,Tip,1.8f,.47f,Height,LOD);
-        const int32 Sprays=LOD==0?6:LOD==1?5:4;
-        const int32 Leaves=LOD==0?23:LOD==1?17:12;
-        for(int32 Spray=0;Spray<Sprays;++Spray) {
-            const float T=FMath::Lerp(.43f,1.08f,Spray/float(Sprays-1));
+        // Walk the same random sequence at every LOD to keep the branch and canopy layout.
+        for(int32 Spray=0;Spray<Sprays[0];++Spray) {
+            const bool KeepSpray=KeepFoliagePart(Spray,Sprays[0],Sprays[LOD]);
+            const float T=FMath::Lerp(.43f,1.08f,Spray/float(Sprays[0]-1));
             const float Side=Spray%2?-1.f:1.f;
             const FVector3f Joint=FMath::Lerp(Elbow,Tip,T);
             const FVector3f Shoot=Joint+Across*(Side*Random.FRandRange(14.f,34.f))+Along*14.f
                 +FVector3f(0,0,Birch?Random.FRandRange(-36.f,-15.f):Random.FRandRange(0.f,17.f));
-            if(LOD<2) TreeStem(Geometry,Joint,Shoot,.84f,.22f,Height,LOD);
-            for(int32 Leaf=0;Leaf<Leaves;++Leaf) {
+            if(KeepSpray&&LOD<2) TreeStem(Geometry,Joint,Shoot,.84f,.22f,Height,LOD);
+            for(int32 Leaf=0;Leaf<Leaves[0];++Leaf) {
                 const float Fan=Random.FRandRange(0,2*PI);
                 const FVector3f Direction(FMath::Cos(Fan),FMath::Sin(Fan),Random.FRandRange(-.5f,.6f));
                 const FVector3f Base=Shoot+Along*Random.FRandRange(-19.f,19.f)+Across*Random.FRandRange(-19.f,19.f)
                     +FVector3f(0,0,Random.FRandRange(-14.f,16.f));
-                ShrubLeaf(Geometry,Base,Base+Direction*Random.FRandRange(Birch?7.f:10.f,Birch?14.f:18.f),
-                    Random.FRandRange(Birch?3.f:4.f,Birch?5.5f:7.f)*(LOD==2?1.28f:1.f),
-                    Height,Random.FRandRange(.61f,1.f),Random.FRandRange(-.65f,.65f),LOD==0&&Leaf%4==0);
+                const float Roll=Random.FRandRange(-.65f,.65f);
+                const float Light=Random.FRandRange(.61f,1.f);
+                const float Width=Random.FRandRange(Birch?3.f:4.f,Birch?5.5f:7.f);
+                const float Length=Random.FRandRange(Birch?7.f:10.f,Birch?14.f:18.f);
+                if(!KeepSpray||!KeepFoliagePart(Leaf,Leaves[0],Leaves[LOD])) continue;
+                ShrubLeaf(Geometry,Base,Base+Direction*Length,Width*LeafWidth[LOD],Height,Light,Roll,LOD==0&&Leaf%4==0);
             }
         }
     }
