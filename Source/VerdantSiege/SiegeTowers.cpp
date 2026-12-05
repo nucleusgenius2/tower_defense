@@ -5,7 +5,7 @@
 const TCHAR* ASiegeGameMode::TowerModelId(int32 Kind) {
     static const TCHAR* Models[TowerTypes]={
         TEXT("B01"), TEXT("D01"), TEXT("A03"), TEXT("C03"),
-        TEXT("A03"), TEXT("A05"), TEXT("D05"), TEXT("C02"), TEXT("D05")
+        TEXT("A03"), TEXT("A05"), TEXT("D05"), TEXT("C02"), TEXT("D01")
     };
     return Models[Kind];
 }
@@ -25,6 +25,7 @@ void ASiegeGameMode::CreateTower(FSiegePad& Pad) {
     Pad.Barrel=nullptr;
     if(Pad.Kind<0) {
         Pad.NextMuzzle=0;
+        Pad.BarrelAim=FRotator::ZeroRotator;
         Pad.RankAnimationStart=-1.0;
         return;
     }
@@ -51,15 +52,58 @@ void ASiegeGameMode::CreateTower(FSiegePad& Pad) {
     const float Armor=1.f+.05f*(Pad.Level-1);
     Pad.Head->SetRelativeScale3D(FVector(Armor*Scale,Armor*Scale,Scale));
     Pad.Barrel=Add(Model.Barrel,Pad.Head,FRotator::ZeroRotator);
+    ApplyTowerBarrelAim(Pad);
 }
 
 FVector ASiegeGameMode::TowerMuzzle(const FSiegePad& Pad, int32 Index) const {
     return Pad.Barrel->GetComponentTransform().TransformPosition(FVector(TowerModels[Pad.Kind].Muzzles[Index]));
 }
 
+void ASiegeGameMode::ApplyTowerBarrelAim(const FSiegePad& Pad) const {
+    const FVector LocalPivot=TowerModels[Pad.Kind].BarrelPivot;
+    const FTransform& HeadToWorld=Pad.Head->GetComponentTransform();
+    const FQuat Rotation=FRotator(Pad.BarrelAim.Pitch,Pad.Aim+Pad.BarrelAim.Yaw,0).Quaternion();
+    const FVector Center=HeadToWorld.TransformPosition(LocalPivot);
+    const FVector Origin=Center-Rotation.RotateVector(LocalPivot*HeadToWorld.GetScale3D());
+    Pad.Barrel->SetWorldLocationAndRotation(Origin,Rotation);
+}
+
+FVector ASiegeGameMode::AimTower(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target) {
+    Pad.Aim=(Target-Pad.Position).Rotation().Yaw;
+    Pad.Head->SetWorldRotation(FRotator(0,Pad.Aim,0));
+    const auto& Model=TowerModels[Pad.Kind];
+    const FTransform& HeadToWorld=Pad.Head->GetComponentTransform();
+    const FVector Pivot=HeadToWorld.TransformPosition(Model.BarrelPivot);
+    const FVector Offset=(FVector(Model.Muzzles[MuzzleIndex])-Model.BarrelPivot)*HeadToWorld.GetScale3D();
+
+    // Solve the lateral and vertical offset of the firing barrel about its mount.
+    auto AimThroughMuzzle=[&](const FVector& AimPoint) {
+        const FVector Delta=AimPoint-Pivot;
+        const double Horizontal=Delta.Size2D();
+        const double Forward=FMath::Sqrt(FMath::Max(0.,Horizontal*Horizontal-Offset.Y*Offset.Y));
+        const double Axial=FMath::Sqrt(FMath::Max(0.,Forward*Forward+Delta.Z*Delta.Z-Offset.Z*Offset.Z));
+        const double Yaw=Horizontal>KINDA_SMALL_NUMBER
+            ? FMath::RadiansToDegrees(FMath::Atan2(Delta.Y,Delta.X)-FMath::Atan2(Offset.Y,Forward)) : Pad.Aim;
+        const double Pitch=FMath::RadiansToDegrees(FMath::Atan2(Delta.Z,Forward)-FMath::Atan2(Offset.Z,Axial));
+        return FRotator(FMath::Clamp(Pitch,-89.,89.),Yaw,0);
+    };
+
+    FRotator Rotation=AimThroughMuzzle(Target);
+    if(Pad.Kind==1||Pad.Kind==3) {
+        // Raising the barrel changes the muzzle height and therefore the launch tangent.
+        for(int32 Step=0;Step<4;++Step) {
+            const FVector Origin=Pivot+Rotation.RotateVector(Offset);
+            Rotation=AimThroughMuzzle(Origin+TowerShotDirection(Pad.Kind,Origin,Target));
+        }
+    }
+    Pad.BarrelAim=FRotator(Rotation.Pitch,FMath::FindDeltaAngleDegrees(double(Pad.Aim),Rotation.Yaw),0);
+    ApplyTowerBarrelAim(Pad);
+    return TowerMuzzle(Pad,MuzzleIndex);
+}
+
 void ASiegeGameMode::FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle) {
     constexpr float CosHalfAngle=.9781476f; // 12 degrees
-    constexpr float JetDuration=.48f;
+    constexpr float JetDuration=.96f;
     const FVector Direction=FRotator(0,Pad.Aim,0).Vector();
     const FVector2f Forward(Direction.X,Direction.Y);
     const FVector2f Origin(Pad.Position.X,Pad.Position.Y);
@@ -71,6 +115,8 @@ void ASiegeGameMode::FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle
     auto* Jet=Effects.FindByPredicate([TowerId](const FSiegeEffect& Effect){
         return Effect.Kind==FSiegeEffect::Flamethrower&&Effect.SourceTowerId==TowerId;
     });
+    auto& Stream=FlamethrowerStreams.FindOrAdd(TowerId);
+    if(!Jet||Jet->MaxLife-Jet->Life>FlameEmissionTime) Stream.NextPuffTime=GameTime;
     if(!Jet) Jet=&Effects.AddDefaulted_GetRef();
     *Jet={Muzzle,JetEnd,JetDuration,JetDuration,FSiegeEffect::Flamethrower};
     Jet->SourceTowerId=TowerId;

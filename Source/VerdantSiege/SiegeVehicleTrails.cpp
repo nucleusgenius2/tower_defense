@@ -14,6 +14,10 @@ constexpr float HunterRear = 62.f;
 // The midpoint and rearward offset of EngineL and EngineR on the imported mesh.
 const FVector CopterOutlet(-18.43f, 0.f, 11.8f);
 
+struct FTankTrailPose {
+    FVector2f Center, Forward, Right;
+};
+
 template<typename PointType>
 void AddSample(TRingBuffer<PointType>& History, const PointType& Point, int32 Budget) {
     if (History.Num() == Budget) History.PopFront();
@@ -66,13 +70,14 @@ void ASiegeGameMode::PrimeVehicleTrailMaterials() {
 void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPosition, float Dt) {
     const FVector2f Previous = Unit.Position;
     const float Advance = NextPosition.X - Previous.X;
-    if (NextPosition.Y != Previous.Y || Advance < 0.f) {
+    const bool Airborne = Unit.Kind == 2;
+    const bool FollowsRoad = !Airborne && IsMixedFormation();
+    if (Advance < 0.f || (!FollowsRoad && NextPosition.Y != Previous.Y)) {
         Unit.LastTrailX.Reset();
         return;
     }
     if (Advance <= 0.f || Dt <= 0.f) return;
 
-    const bool Airborne = Unit.Kind == 2;
     const float Rear = Airborne ? -CopterOutlet.X * CopterScale : HunterRear;
     const float Left = Previous.X - Rear;
     const float Right = NextPosition.X - Rear;
@@ -96,26 +101,41 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const float Outer = 41.f;
     const float Inner = 21.f;
     const float Across[] = {-Outer, -Inner, Inner, Outer};
+    const float RoadOffset = FollowsRoad ? Previous.Y - RoadCenter(Previous.X) : Previous.Y;
+    const auto SampleHull = [FollowsRoad, RoadOffset](float TrackX) {
+        const float HullX = TrackX + HunterRear;
+        if (!FollowsRoad) return FTankTrailPose{{HullX, RoadOffset}, {1.f, 0.f}, {0.f, 1.f}};
+
+        // Use the road at the sample's X so adjacent segments meet across simulation ticks.
+        const FVector2f Forward = FVector2f(2.f, RoadCenter(HullX + 1.f) - RoadCenter(HullX - 1.f)).GetSafeNormal();
+        return FTankTrailPose{{HullX, RoadCenter(HullX) + RoadOffset}, Forward, {-Forward.Y, Forward.X}};
+    };
     while (X + SampleSpacing <= Right) {
         const float NextX = X + SampleSpacing;
         const double Age = Dt * double((Right - NextX) / Advance);
         const double Birth = VehicleTrailTime - Age;
+        const FTankTrailPose Poses[] = {SampleHull(X), SampleHull(NextX)};
         FSiegeTankTrackSegment Track;
         Track.BirthTime = Birth;
-        for (int32 Row = 0; Row < 2; ++Row) {
-            const float RowX = Row == 0 ? X : NextX;
-            for (int32 Edge = 0; Edge < UE_ARRAY_COUNT(Across); ++Edge)
-                Track.Corners[Row * FSiegeTankTrackSegment::RowSize + Edge] = WorldAt(RowX, Previous.Y + Across[Edge], 1.25f);
+        for (int32 Row = 0; Row < UE_ARRAY_COUNT(Poses); ++Row) {
+            const auto& Pose = Poses[Row];
+            const FVector2f RearCenter = Pose.Center - Pose.Forward * HunterRear;
+            for (int32 Edge = 0; Edge < UE_ARRAY_COUNT(Across); ++Edge) {
+                const FVector2f Corner = RearCenter + Pose.Right * Across[Edge];
+                Track.Corners[Row * FSiegeTankTrackSegment::RowSize + Edge] = WorldAt(Corner.X, Corner.Y, 1.25f);
+            }
         }
         AddSample(TankTracks, Track, 3072);
 
         // Emit beside both treads halfway along the hull, using the original track samples for timing and variation.
         if (FMath::FloorToInt(NextX / SampleSpacing) % 2 == 0) {
             const float Strength = FMath::SmoothStep(4.f, 88.f, Advance / Dt) * FMath::Lerp(1.f, .14f, SurfaceWetness);
+            const auto& Pose = Poses[1];
             for (float Side : {-1.f, 1.f}) {
-                const float TrackY = Previous.Y + Side * (Inner + Outer) * .5f;
+                const float TrackY = Pose.Center.Y + Pose.Right.Y * Side * (Inner + Outer) * .5f;
                 const float Seed = FMath::Frac(FMath::Abs(NextX * .01587f + TrackY * .03471f));
-                const FVector DustOrigin = WorldAt(NextX + HunterRear, Previous.Y + Side * Outer, 10.f);
+                const FVector2f DustPosition = Pose.Center + Pose.Right * (Side * Outer);
+                const FVector DustOrigin = WorldAt(DustPosition.X, DustPosition.Y, 10.f);
                 AddSample(TankDust, {DustOrigin, Birth, Strength, Seed}, 512);
             }
         }

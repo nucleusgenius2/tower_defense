@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "Async/ParallelFor.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -178,8 +179,13 @@ void ASiegeGameMode::CreateTerrain() {
     const int32 ColumnCount=Columns.Num();
     TArray<FVector> Surface,SurfaceNormals;
     Surface.SetNumUninitialized(ColumnCount*Rows.Num());SurfaceNormals.SetNumZeroed(Surface.Num());
-    for(int32 Y=0;Y<Rows.Num();++Y) for(int32 X=0;X<ColumnCount;++X)
-        Surface[Y*ColumnCount+X]=FVector(Columns[X],Rows[Y],Height(Columns[X],Rows[Y]));
+    ParallelFor(Rows.Num(), [&](int32 Row) {
+        const float Y=Rows[Row];
+        for(int32 Column=0;Column<ColumnCount;++Column) {
+            const float X=Columns[Column];
+            Surface[Row*ColumnCount+Column]=FVector(X,Y,Height(X,Y));
+        }
+    });
     // Area-weighted normals come from the actual shared mesh faces. Computing
     // them once globally prevents tile boundaries or sampling scale changes
     // from creating a visible lighting seam on a continuous slope.

@@ -11,11 +11,12 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
-// Opt-in rendered regression: the same slow subpixel pan with FXAA and TAA,
-// near the entrance trees and at the furthest playable grass viewing distance.
+// Compare the same subpixel pan near the entrance trees and at the far grass view.
 // Wind is frozen only here so image differences measure camera aliasing.
 void ASiegeGameMode::VerifyVegetationMotion() {
     constexpr int32 Warmup=32,CaptureFrames=24,Views=2;
+    constexpr EAntiAliasingMethod Profiles[]={AAM_FXAA,AAM_TemporalAA,AAM_TSR};
+    constexpr int32 ProfileCount=UE_ARRAY_COUNT(Profiles);
     static int32 Pass=0,Frame=0;
     static FVector Origin,Right;
     static double Step=0;
@@ -26,7 +27,8 @@ void ASiegeGameMode::VerifyVegetationMotion() {
         UE_LOG(LogTemp,Error,TEXT("Vegetation motion review output must stay on F:"));
         FPlatformMisc::RequestExitWithStatus(false,1);return;
     }
-    const int32 View=Pass/2,Method=Pass%2==0?1:2;
+    const int32 View=Pass/ProfileCount;
+    const EAntiAliasingMethod Method=Profiles[Pass%ProfileCount];
     if(Frame==0) {
         if(Pass==0) {
             Paused=true;DesignPhoto=true;NoticeTime=0;
@@ -54,9 +56,9 @@ void ASiegeGameMode::VerifyVegetationMotion() {
     // Leave a frame for the final screenshot before changing method or exiting.
     if(++Frame>=Warmup+CaptureFrames+1) {
         Frame=0;
-        if(++Pass>=Views*2) {
-            IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(AAM_TSR,ECVF_SetByCode);
-            UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames, near trees and far grass, FXAA and TAA."),Views*2*CaptureFrames);
+        if(++Pass>=Views*ProfileCount) {
+            UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames, near trees and far grass."),
+                Views*ProfileCount*CaptureFrames);
             FPlatformMisc::RequestExitWithStatus(false,0);
         }
     }

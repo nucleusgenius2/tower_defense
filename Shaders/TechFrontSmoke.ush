@@ -1,0 +1,27 @@
+#pragma once
+
+float4 VSTechFrontSmoke(Texture2D Smoke, SamplerState SmokeSampler, float2 UV, float Style, float Age) {
+    float4 Sprite = Texture2DSample(Smoke, SmokeSampler, UV);
+    float Edge = smoothstep(0,.08,UV.x) * smoothstep(0,.08,1-UV.x)
+        * smoothstep(0,.10,UV.y) * smoothstep(0,.10,1-UV.y);
+    if (Style > 1.5) {
+        const float4 Palette[6] = {
+            float4(.190,.200,.210,.220), float4(.200,.210,.220,.240),
+            float4(.140,.150,.160,.200), float4(.050,.055,.060,.100),
+            float4(.015,.018,.020,.040), float4(0,0,0,0)
+        };
+        float Index = saturate(Age) * 5;
+        int Key = min(4, (int)Index);
+        float4 Color = lerp(Palette[Key], Palette[Key+1], Index - Key);
+        float Gray = dot(Color.rgb, float3(.2126,.7152,.0722));
+        return float4(Gray.xxx, Color.a * Sprite.a * Edge * 1.2);
+    }
+    if (Style > .5) {
+        float Density = pow(saturate(Sprite.r),.65) * Edge;
+        float Fade = smoothstep(0,.04,Age) * (1-smoothstep(.45,1,Age));
+        float Shade = lerp(.006,.025,Age);
+        return float4(Shade,Shade*1.03,Shade*1.08,saturate(Density*Fade*.42));
+    }
+    float Mask = pow(saturate(1-length((UV-.5)*2)),1.2);
+    return float4(.10,.105,.115,max(Sprite.r,Sprite.a*.15)*Mask*(1-Age)*.48);
+}

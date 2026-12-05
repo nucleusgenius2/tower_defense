@@ -238,6 +238,13 @@ UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* 
 
 void ASiegeGameMode::LoadTowerModels() {
     const FString Root=FPaths::ProjectContentDir()/TEXT("Art/TurretPack");
+    // Pitch axes from the FBX barrel controls, in the baked turret mesh coordinates.
+    const TMap<FString,FVector> BarrelPivots={
+        {TEXT("A03"),FVector(0,0,30.465)}, {TEXT("A05"),FVector(0,0,37.553)},
+        {TEXT("B01"),FVector(0,0,37.263)}, {TEXT("C02"),FVector(0,0,62.742)},
+        {TEXT("C03"),FVector(-3.735,0,67.738)}, {TEXT("D01"),FVector(.600,0,70.132)},
+        {TEXT("D05"),FVector(0,0,65.686)},
+    };
     TMap<FString, int32> Loaded;
     auto LoadPart=[&](const FString& ModelPath, const TCHAR* Part, UMaterialInterface* Material) {
         FMeshDescription Description;
@@ -256,15 +263,20 @@ void ASiegeGameMode::LoadTowerModels() {
     for(int32 Kind=0; Kind<TowerTypes; ++Kind) {
         const FString Id=TowerModelId(Kind);
         auto& Model=TowerModels[Kind];
-        if(const int32* Other=Loaded.Find(Id)) {
-            Model=TowerModels[*Other];
-            continue;
-        }
         const FString Path=Root/(Id+TEXT("_"));
         auto* Material=TowerMaterials[Kind][0];
+        if(const int32* Other=Loaded.Find(Id)) {
+            Model=TowerModels[*Other];
+            if(Kind==FlamethrowerTower) {
+                // Share D01's base, head, textures and center muzzle. Use its original barrel mesh.
+                Model.Barrel=LoadPart(Path,TEXT("FlameBarrel"),Material);
+            }
+            continue;
+        }
         Model.Base=LoadPart(Path,TEXT("Base"),Material);
         Model.Head=LoadPart(Path,TEXT("Head"),Material);
         Model.Barrel=LoadPart(Path,TEXT("Barrel"),Material);
+        Model.BarrelPivot=BarrelPivots.FindChecked(Id);
 
         TArray<uint8> Bytes;
         const bool bLoaded=FFileHelper::LoadFileToArray(Bytes,*(Path+TEXT("Muzzles.bin")));
@@ -350,15 +362,6 @@ void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Tank) {
     TankWrecks.Add({Transform,GameTime+TankWreckBurnSeconds,Tank.Id});
     const int32 Index=HunterWrecks->AddInstance(Transform);
     HunterWrecks->SetCustomDataValue(Index,0,1.f);
-}
-
-void ASiegeGameMode::SetHunterDetailEnabled(bool bEnabled) {
-    if (TankBodies->bRenderCustomDepth != bEnabled) {
-        TankBodies->SetRenderCustomDepth(bEnabled);
-        HunterRoadWheels->SetRenderCustomDepth(bEnabled);
-        HunterSprockets->SetRenderCustomDepth(bEnabled);
-        Camera->AddOrUpdateBlendable(HunterDetailMaterial.Get(), bEnabled ? 1.f : 0.f);
-    }
 }
 
 void ASiegeGameMode::RefreshCombatMeshes() {
@@ -484,7 +487,6 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     Air.Upload(Copters);
     UpperRotors.Upload(CopterUpperRotors);
     LowerRotors.Upload(CopterLowerRotors);
-    SetHunterDetailEnabled(bTankRenderTransformsMoved && !Paused && !MenuOpen && !Finished);
     if (TankLensGlows->GetInstanceCount()!=LensGlows.Num()) {
         TankLensGlows->ClearInstances();
         TankLensGlows->AddInstances(LensGlows,false,false,false);

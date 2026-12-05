@@ -1,6 +1,7 @@
 #include "SiegeWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 
 namespace {
 constexpr float SmokeLifetime=2.6f;
@@ -117,65 +118,150 @@ void ASiegeGameMode::DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTank
 }
 
 void ASiegeGameMode::DrawFlamethrowers() {
-    if(!Camera) return;
-    TArray<FSiegeTankBurnSprite> Fire,Smoke;
-    const FVector Eye=Camera->GetComponentLocation();
-    const FVector Facing=-Camera->GetForwardVector();
-    const FQuat Billboard=FRotationMatrix::MakeFromXY(Camera->GetRightVector(),-Camera->GetUpVector()).ToQuat();
-    for(const auto& Jet:Effects) {
-        if(Jet.Kind!=FSiegeEffect::Flamethrower) continue;
-        const FVector Stream=Jet.B-Jet.A;
-        const double Length=Stream.Size();
-        const float ViewDistance=FVector::Dist(Eye,(Jet.A+Jet.B)*.5);
-        const float Coverage=FMath::SmoothStep(0.f,.15f,Jet.Life)*(1.f-FMath::SmoothStep(10000.f,13500.f,ViewDistance));
-        if(Coverage<=0.f||Length<1.) continue;
+    if (!Camera) return;
+    constexpr float PuffInterval = .025f;
+    constexpr float FireLifetime = .46f;
+    constexpr float SmokeStart = .31f;
+    constexpr float PuffLifetime = .68f;
+    constexpr int32 MaxLitStreams = 6;
+    struct FLitStream {
+        FVector Near, Far, Direction;
+        float NearLumens, FarLumens, Distance;
+    };
+    TArray<FLitStream, TInlineAllocator<MaxLitStreams>> LitStreams;
+    TArray<FSiegeTankBurnSprite> Fire, Smoke;
+    TSet<int32> ActiveStreams;
+    const FVector Eye = Camera->GetComponentLocation();
+    const FVector ViewForward = Camera->GetForwardVector();
+    const FQuat Billboard = FRotationMatrix::MakeFromXY(Camera->GetRightVector(), -Camera->GetUpVector()).ToQuat();
+    for (const auto& Jet : Effects) {
+        if (Jet.Kind != FSiegeEffect::Flamethrower) continue;
+        const FVector Travel = Jet.B - Jet.A;
+        if (Travel.IsNearlyZero()) continue;
 
-        const FVector Forward=Stream/Length;
-        const FVector Side=FVector::CrossProduct(FVector::UpVector,Forward).GetSafeNormal();
-        const float Seed=FMath::Frac(Jet.SourceTowerId*.618034f);
-        // A shallow arc clears the edge of the terrace as the stream expands and cools.
-        const FVector Rise(0,0,FMath::Min(140.,Length*.12));
-        auto Centerline=[&](double Along) {
-            return Jet.A+Stream*Along+Rise*(4.*Along*(1.-Along));
-        };
-        auto AddFlame=[&](double Start,double End,const FVector& Drift,double Width,float Frame,float Opacity) {
-            const FVector Base=Centerline(Start)+Drift;
-            const FVector Span=Centerline(End)-Centerline(Start);
-            const FQuat Rotation=FRotationMatrix::MakeFromYZ(-Span.GetSafeNormal(),Facing).ToQuat();
-            // The bottom of the atlas flame sits 40 percent below the center of its card.
-            Fire.Add({FTransform(Rotation,Base+Span*.40,FVector(Width/100,Span.Size()/100,1)),
-                FVector2f(Frame,Coverage*Opacity)});
-        };
-        const float Detail=1.f-FMath::SmoothStep(6500.f,9800.f,ViewDistance);
-        const int32 PuffCount=Detail>.3f?4:2;
-        const float Flow=GameTime*1.85f+Seed;
-        AddFlame(0.,.36,FVector::ZeroVector,132.,FMath::Frac(Flow)*64.f,.98f);
-
-        // Broad flame tongues travel along the stream and curl away from its center.
-        for(int32 Index=0;Index<PuffCount;++Index) {
-            const float Phase=float(Index)/PuffCount;
-            const float Age=FMath::Frac(Flow+Phase);
-            const double Start=.06+.63*Age;
-            const double End=Start+.34-.03*Age;
-            const double Spread=FMath::Sin(Phase*2.*PI+GameTime*12.)*(12.+64.*Age);
-            const FVector Drift=Side*Spread+FVector(0,0,30.*Age);
-            const float Fade=FMath::SmoothStep(0.f,.20f,Age)*(1.f-FMath::SmoothStep(.80f,1.f,Age));
-            const float Frame=FMath::Frac(.18f+Phase+Age*.77f)*64.f;
-            AddFlame(Start,End,Drift,142.+230.*Age,Frame,Fade*.94f);
+        ActiveStreams.Add(Jet.SourceTowerId);
+        auto& Stream = FlamethrowerStreams.FindOrAdd(Jet.SourceTowerId);
+        const float SincePulse = FMath::Max(0.f, Jet.MaxLife - Jet.Life);
+        const float EmissionEnd = GameTime - FMath::Max(0.f, SincePulse - FlameEmissionTime);
+        // A saved jet supplies its last muzzle and pulse time. Airborne puffs are visual only.
+        if (Stream.NextPuffTime < 0.f) Stream.NextPuffTime = FMath::Max(0.f, GameTime - SincePulse);
+        Stream.Puffs.RemoveAll([&](const FSiegeFlamePuff& Puff) { return GameTime - Puff.BirthTime >= PuffLifetime; });
+        Stream.NextPuffTime = FMath::Max(Stream.NextPuffTime, GameTime - PuffLifetime);
+        const FVector Side = FVector::CrossProduct(FVector::UpVector, Travel).GetSafeNormal();
+        for (; Stream.NextPuffTime <= EmissionEnd && Stream.Puffs.Num() < 32; Stream.NextPuffTime += PuffInterval) {
+            const uint32 Key = HashCombineFast(GetTypeHash(Jet.SourceTowerId), GetTypeHash(Stream.PuffIndex++));
+            FRandomStream Random(static_cast<int32>(Key));
+            const float Seed = Random.FRand();
+            const FVector Spread = Side * Random.FRandRange(-155.f, 155.f) +
+                FVector::UpVector * Random.FRandRange(-30.f, 115.f);
+            // Each puff keeps the direction it was emitted in, including when the turret retargets.
+            Stream.Puffs.Add({Jet.A, Travel * Random.FRandRange(.90f, 1.08f), Spread, Stream.NextPuffTime, Seed});
         }
 
-        if(Detail<=0.f) continue;
-        for(int32 Index=0;Index<2;++Index) {
-            const float Phase=Index*.5f+Seed;
-            const float SmokeAge=FMath::Frac(GameTime*1.4f+Phase);
-            const float SmokeFade=FMath::SmoothStep(0.f,.15f,SmokeAge)*(1.f-FMath::SmoothStep(.50f,1.f,SmokeAge));
-            const FVector Drift=Side*((Index==0?1.:-1.)*(15.+57.*SmokeAge));
-            const FVector Center=Centerline(.68+.28*SmokeAge)+Drift+FVector(0,0,58+123*SmokeAge);
-            const float Size=92+155*SmokeAge;
-            Smoke.Add({FTransform(Billboard,Center,FVector(Size*.01,Size*.01,1)),
-                FVector2f(SmokeAge*63.f,Coverage*Detail*SmokeFade*.37f)});
+        const float ViewDistance = FVector::Dist(Eye, (Jet.A + Jet.B) * .5);
+        const float Coverage = 1.f - FMath::SmoothStep(9600.f, 13200.f, ViewDistance);
+        if (Coverage <= 0.f) continue;
+
+        const float MouthOpacity = Coverage * (1.f - FMath::SmoothStep(FlameEmissionTime - .025f, FlameEmissionTime, SincePulse));
+        if (MouthOpacity > 0.f) {
+            constexpr double MouthLength = 228.;
+            constexpr double MouthWidth = 118.;
+            const FVector Bore = Travel.GetSafeNormal2D();
+            const FVector Center = Jet.A + Bore * (MouthLength * .5);
+            const FQuat Rotation = FRotationMatrix::MakeFromXZ(Bore, Eye - Center).ToQuat();
+            const float Phase = FMath::Frac(GameTime * 6.3f + Jet.SourceTowerId * .618034f);
+            Fire.Add({FTransform(Rotation, Center, FVector(MouthLength / 100, MouthWidth / 100, 1)),
+                FVector2f(-1.f - Phase, MouthOpacity)});
+        }
+
+        FVector NearCenter = FVector::ZeroVector, FarCenter = FVector::ZeroVector;
+        float NearWeight = 0.f, FarWeight = 0.f;
+        for (const auto& Puff : Stream.Puffs) {
+            const float Elapsed = GameTime - Puff.BirthTime;
+            const float Age = FMath::Clamp(Elapsed / FireLifetime, 0.f, 1.f);
+            const float Along = Age * (1.34f - .34f * Age);
+            const float SmokeAge = FMath::Clamp((Elapsed - SmokeStart) / (PuffLifetime - SmokeStart), 0.f, 1.f);
+            const float Size = (62.f + 305.f * Age) * FMath::Lerp(.79f, 1.19f, Puff.Seed);
+            FVector Center = Puff.Origin + Puff.Travel * Along + Puff.Spread * FMath::Square(Along);
+            const float Bend = FMath::SmoothStep(.065f, .44f, Along);
+            Center.Z = FMath::Lerp(Puff.Origin.Z, Center.Z + 220.f * Along * (1.f - Along), Bend);
+            const double Floor = Height(Center.X, Center.Y) + Size * .24;
+            Center.Z = FMath::Lerp(Center.Z, FMath::Max(Center.Z, Floor), FMath::SmoothStep(.09f, .24f, Age));
+
+            if (Age < 1.f) {
+                if (Age > .045f) {
+                    const FVector Tangent = FMath::Lerp(Puff.Travel.GetSafeNormal2D(), Puff.Travel.GetSafeNormal(), Bend);
+                    const FQuat AlongJet = FRotationMatrix::MakeFromZX(-ViewForward, Tangent).ToQuat();
+                    const FQuat Rotation = AlongJet * FQuat(FVector::UpVector, (Puff.Seed - .5f) * (.62f + 5.1f * Age));
+                    const float Stretch = 83.f * (1.f - FMath::SmoothStep(.10f, .43f, Age));
+                    const float SeedAndAge = FMath::FloorToFloat(Puff.Seed * 127.f) + FMath::Min(Age, .999f);
+                    const float Blend = FMath::SmoothStep(.065f, .24f, Along);
+                    Fire.Add({FTransform(Rotation, Center, FVector((Size + Stretch) * .0105, Size * .0093, 1)),
+                        FVector2f(SeedAndAge, Coverage * Blend)});
+                }
+                const float NearHeat = 1.f - FMath::SmoothStep(.12f, .37f, Age);
+                const float FarHeat = FMath::SmoothStep(.18f, .42f, Age) * (1.f - FMath::SmoothStep(.56f, .90f, Age));
+                NearCenter += Center * NearHeat;
+                FarCenter += Center * FarHeat;
+                NearWeight += NearHeat;
+                FarWeight += FarHeat;
+            }
+            if (SmokeAge > 0.f && Puff.Seed < .38f) {
+                const float Fade = FMath::SmoothStep(0.f, .23f, SmokeAge) * (1.f - FMath::SmoothStep(.37f, 1.f, SmokeAge));
+                const FVector SmokeCenter = Center + FVector::UpVector * (36.f + 125.f * SmokeAge);
+                const float SmokeSize = .01f * (174.f + 169.f * SmokeAge);
+                Smoke.Add({FTransform(Billboard, SmokeCenter, FVector(SmokeSize, SmokeSize, 1)),
+                    FVector2f(SmokeAge * 63.f, Coverage * Fade * .24f)});
+            }
+        }
+        if (NearWeight + FarWeight > .01f) {
+            const float Flicker = .90f + .07f * FMath::Sin(GameTime * 37.f + Jet.SourceTowerId)
+                + .04f * FMath::Sin(GameTime * 61.f + Jet.SourceTowerId * 2.f);
+            LitStreams.Add({NearCenter / FMath::Max(NearWeight, .001f), FarCenter / FMath::Max(FarWeight, .001f),
+                Travel.GetSafeNormal(), 1050.f * FMath::Clamp(NearWeight * .42f, 0.f, 1.f) * Flicker * Coverage,
+                3150.f * FMath::Clamp(FarWeight * .23f, 0.f, 1.f) * Flicker * Coverage, ViewDistance});
         }
     }
-    UploadBurnSprites(FlamethrowerFire,Fire);
-    UploadBurnSprites(FlamethrowerSmoke,Smoke);
+
+    for (auto It = FlamethrowerStreams.CreateIterator(); It; ++It) {
+        if (!ActiveStreams.Contains(It.Key())) It.RemoveCurrent();
+    }
+    auto FartherFirst = [&](const FSiegeTankBurnSprite& A, const FSiegeTankBurnSprite& B) {
+        return FVector::DotProduct(A.Transform.GetLocation() - B.Transform.GetLocation(), ViewForward) > 0.;
+    };
+    Fire.StableSort(FartherFirst);
+    Smoke.StableSort(FartherFirst);
+    UploadBurnSprites(FlamethrowerFire, Fire);
+    UploadBurnSprites(FlamethrowerSmoke, Smoke);
+
+    LitStreams.Sort([](const FLitStream& A, const FLitStream& B) { return A.Distance < B.Distance; });
+    int32 LightIndex = 0;
+    auto Light = [&](FVector Center, const FVector& Direction, float Lumens, bool bNear) {
+        if (Lumens < 1.f) return;
+        if (LightIndex == FlamethrowerLights.Num()) {
+            auto* Component = NewObject<UPointLightComponent>(this);
+            Component->SetMobility(EComponentMobility::Movable);
+            Component->SetCastShadows(false);
+            Component->bUseInverseSquaredFalloff = true;
+            Component->SetIntensityUnits(ELightUnits::Lumens);
+            Component->bAffectTranslucentLighting = false;
+            Component->RegisterComponent();
+            FlamethrowerLights.Add(Component);
+        }
+        auto* Component = FlamethrowerLights[LightIndex++].Get();
+        Component->SetLightColor(bNear ? FLinearColor(1.f, .53f, .20f) : FLinearColor(1.f, .32f, .07f));
+        Component->SetAttenuationRadius(bNear ? 430.f : 620.f);
+        Component->SetSourceRadius(bNear ? 21.f : 52.f);
+        Component->SetSourceLength(bNear ? 95.f : 190.f);
+        Component->SetVolumetricScatteringIntensity(bNear ? .14f : .19f);
+        Component->SetWorldLocationAndRotation(Center + FVector(0, 0, 22), FRotationMatrix::MakeFromZ(Direction).ToQuat());
+        Component->SetIntensity(Lumens);
+        Component->SetVisibility(true);
+    };
+    for (int32 Index = 0; Index < FMath::Min(MaxLitStreams, LitStreams.Num()); ++Index) {
+        const auto& Stream = LitStreams[Index];
+        Light(Stream.Near, Stream.Direction, Stream.NearLumens, true);
+        Light(Stream.Far, Stream.Direction, Stream.FarLumens, false);
+    }
+    for (; LightIndex < FlamethrowerLights.Num(); ++LightIndex) FlamethrowerLights[LightIndex]->SetVisibility(false);
 }

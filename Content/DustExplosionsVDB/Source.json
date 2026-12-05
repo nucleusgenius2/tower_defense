@@ -1,0 +1,25 @@
+{
+  "archive": "DustExplosionsVDB.zip",
+  "archive_sha256": "B466F350C522AA42FDD70E80C3CC6D30BDB4396749E9015751CF31DE6204F9B7",
+  "description": "Ordinary and veteran artillery impacts use the original DustExplosion01 Blueprint, volume material and animation. The instance is scaled to the artillery impact and follows the game's pause and speed. A separate lighting channel applies the Overview map's white 6 lux directional light to the cloud.",
+  "volume_resolution": [119, 91, 65],
+  "frame_count": 120,
+  "files": [
+    {
+      "file": "Content/DustExplosionsVDB/Blueprints/BP_DustExplosion01.uasset",
+      "sha256": "1F68F5C6817BE94EBE22A37AFFFF754BA0237A5C09A92DF66EB550D40F6D0A75"
+    },
+    {
+      "file": "Content/DustExplosionsVDB/Materials/MI_DustExplosion01.uasset",
+      "sha256": "14D3B313390AC10EE1EFFA5F291654E4C58CFC31C521E197D38806C88F8DA030"
+    },
+    {
+      "file": "Content/DustExplosionsVDB/Materials/M_VDB_Volume.uasset",
+      "sha256": "D21A6939118947FAC7A2785603077BEB1D107FA5065FA7CB204435939AA6EBA0"
+    },
+    {
+      "file": "Content/DustExplosionsVDB/SparseVolumeTextures/SVT_DustExplosion01.uasset",
+      "sha256": "C071E696F815A111A5D485293BCE17029A140F097F3608AD1F8D53438C44BA25"
+    }
+  ]
+}

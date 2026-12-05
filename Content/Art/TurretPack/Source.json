@@ -8,7 +8,7 @@
     "Turret P1_4C P.blend": "cf639e3a79d93254ee15efd6c44ee783c84cca0cee8642fce8d070fb0a1ccdb4"
   },
   "textures": "Lossless original 2048 px PNG base colors. Masks store the original metallic and roughness in red and green, the gameplay accent selection in blue and the original UV coverage in alpha.",
-  "adaptations": "D01 has two auxiliary artillery outlets fitted to the sides of the original main muzzle.",
+  "adaptations": "The artillery D01 barrel has two decorative side outlets and fires through the original center muzzle. The flamethrower uses D01_FlameBarrel.mesh, which preserves the 3098 source triangles and the original center outlet.",
   "models": {
     "B01": {
       "triangles": {
@@ -29,7 +29,7 @@
         "Head": 2324,
         "Base": 3482
       },
-      "muzzles": 3,
+      "muzzles": 1,
       "armor_reference_srgb": [
         18,
         17,

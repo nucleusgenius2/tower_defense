@@ -1,7 +1,7 @@
 {
   "archive": "NiagaraExplosion01.rar",
   "archive_sha256": "7817170F8698B6586C6BB48BA776F4F9D6BBD3358AB443A172C9EDCE9ABF39DE",
-  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Each Hunter variant uses its own Niagara system, material, and atlases. The alternate plays the 2048px fire and density masks from the 40 percent Tech Front variant. The artillery ground impact pairs a smaller alternate fireball with a refraction wave. The copter has its own short fireball.",
+  "description": "The Niagara archive and the in-game explosion assets. Texture sources larger than 2048 pixels were resized in Unreal. Each Hunter variant uses its own Niagara system, material, and atlases. The alternate plays the 2048px fire and density masks from the 40 percent Tech Front variant. Artillery uses separate compact orange and blue Niagara fireballs. The copter has its own short fireball.",
   "tech_front_reference": {
     "unit": "Units/EDF/land/Hunter.lua",
     "renderer": "LuaUI/Widgets/gfx_ng_edf_detailed_deaths.lua",
@@ -25,17 +25,58 @@
       }
     ],
     "artillery_impact": {
-      "system": "NS_ArtilleryGroundImpact",
+      "system": "NS_ArtilleryAmberImpact",
+      "veteran_system": "NS_ArtilleryVeteranImpact",
       "fireball_source": "NS_HunterDeathAlternate/NE_Fireball01001",
       "fireball_material": "M_ArtilleryFireball",
-      "shockwave_emitter": "NE_Shockwave",
-      "shockwave_material": "M_ArtilleryShockwave",
-      "visual_radius_cm": 105
+      "veteran_fireball_material": "M_ArtilleryVeteranFireball",
+      "fireball_refraction_radius_cm": 105,
+      "pressure_wave_reference": "LuaUI/Shaders/ng_explosion_lights_gl4.frag.glsl",
+      "pressure_wave_radius": "TowerSpec(1).Splash",
+      "veteran_wave_texture": "Bitmaps/ng/ng_virex_artillery_shockwave.png",
+      "veteran_wave_material": "/Game/Materials/M_HellcoreShockwave_R2",
+      "impact_dust_manifest": "Content/DustExplosionsVDB/Source.json",
+      "veteran_projectile_reference": "GameData/explosions/NG_Virex_projectile_2.lua/virex_hellcore_projectile_trail_smoke_wisps"
     },
     "copter_death": "NS_CopterFireball at the copter position, scaled to the model, with a 0.64 s lifetime",
     "preserved_full_effect": "N_ExplosionAir_004"
   },
+  "electric_impact": {
+    "blue_source": "N_ExplosionAir_009",
+    "orange_source": "N_ExplosionAir_004",
+    "component_scale": 0.22,
+    "emission_window_seconds": 0.24
+  },
   "files": [
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ElectricImpactBlue.uasset",
+      "sha256": "0718D15F0BA124BCE0652957375CAD33A9A731D45D1818984E6895E49AEC4E3C",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_023",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_007",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_020",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_024",
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Lighting_Inst_004",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_011",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ElectricImpactOrange.uasset",
+      "sha256": "9CF248D941B045C252BDD9D79BC5CC69DC6C82EE9CF6403104A5D7E405CF86CD",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_017",
+        "/Game/NiagaraExplosion01/Materials/M_Flare_Inst_002",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_006",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_008",
+        "/Game/NiagaraExplosion01/Materials/M_Glow_Inst_023",
+        "/Game/NiagaraExplosion01/Materials/M_Trail_Inst_011",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
     {
       "file": "Content/NiagaraExplosion01/Curves/Atlas/CurveAtlas.uasset",
       "sha256": "DE4E7D3E24D1203414D47EE7A3062922DDDCE670DB34D6781EAD71269C36F916",
@@ -1519,11 +1560,18 @@
       ]
     },
     {
-      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryGroundImpact.uasset",
-      "sha256": "F82EEB8CCFCAA2AAE37459066523CB552043295A14F4D22A96259A84FC6342DA",
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryAmberImpact.uasset",
+      "sha256": "60AFB316574AAA34A54CB930322A2047D0950A9B499FF310226F6F0D41B7E9BE",
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Niagaras/Air/M_ArtilleryFireball",
-        "/Game/NiagaraExplosion01/Niagaras/Air/M_ArtilleryShockwave",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryVeteranImpact.uasset",
+      "sha256": "E47ADDD5E29A04A0BD142B362DB23520E2D15B0798427E248BE51C620C3F49CA",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Niagaras/Air/M_ArtilleryVeteranFireball",
         "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
       ]
     },
@@ -1536,9 +1584,12 @@
       ]
     },
     {
-      "file": "Content/NiagaraExplosion01/Niagaras/Air/M_ArtilleryShockwave.uasset",
-      "sha256": "641D59CB5C05B5880D1D1429B5840982D545155BE26E2AB66AA57F77FDB8B57E",
-      "registry_dependencies": []
+      "file": "Content/NiagaraExplosion01/Niagaras/Air/M_ArtilleryVeteranFireball.uasset",
+      "sha256": "324F388CF0BA04678EB635CEA950E84047936CADBE534BC4A1DF1CE03BB24D6B",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateDensity",
+        "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateHeat"
+      ]
     }
   ]
 }

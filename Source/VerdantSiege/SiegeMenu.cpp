@@ -13,9 +13,11 @@
 
 namespace {
 constexpr int32 LegacyTankKind=3;
+constexpr int32 LegacyArtilleryMuzzleEffect=17;
+constexpr int32 LegacyTracerMuzzleEffect=19;
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
-    if(!Save||Save->Version<1||Save->Version>7||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
+    if(!Save||Save->Version<1||Save->Version>USiegeSaveGame::CurrentVersion||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
         Save->Effects.Num()>32000||Save->Corpses.Num()>600||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
         Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?10000:ASiegeGameMode::TutorialWaveSize(Save->Wave))||
@@ -30,7 +32,12 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
     for(const auto& P:Save->Pads)if(P.Kind< -1||P.Kind>=ASiegeGameMode::TowerTypes||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
-        !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim)||P.NextMuzzle<0||P.NextMuzzle>3)return false;
+        !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim)||P.BarrelAim.ContainsNaN()||P.NextMuzzle<0||P.NextMuzzle>3)return false;
+    if(Save->Version>=9)for(const auto& P:Save->Pads) {
+        if(!FMath::IsFinite(P.Health)||P.Health<=0.f||P.Health>FSiegePad::MaxHealth||
+           (P.Repairing&&(P.Kind<0||P.Health>=FSiegePad::MaxHealth))||
+           (P.Kind<0&&P.Health!=FSiegePad::MaxHealth))return false;
+    }
     if(Save->Version>=4&&(!FMath::IsFinite(Save->RainAmount)||Save->RainAmount<0.0||Save->RainAmount>1.0||
         !FMath::IsFinite(Save->SurfaceWetness)||Save->SurfaceWetness<0.0||Save->SurfaceWetness>1.0))return false;
     if(Save->Version>=3) {
@@ -48,9 +55,10 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         FMath::Abs(O.Position.X)>30000||FMath::Abs(O.Position.Y)>30000||
         !FMath::IsFinite(O.Health)||!FMath::IsFinite(O.Phase)||!FMath::IsFinite(O.Slow)||
         (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>LegacyTankKind||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
-    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::Flamethrower||
+    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::MachineGunMuzzle||
         !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
         !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
+    for(const auto& E:Save->Effects)if(E.VeteranArtillery&&E.Kind!=1&&E.Kind!=FSiegeEffect::ArtilleryWave&&E.Kind!=FSiegeEffect::ArtilleryWake)return false;
     if(Save->Version>=6)for(const auto& E:Save->Effects) {
         const bool SustainedLaser=(E.Kind==2||E.Kind==3)&&E.Damage>0;
         if(E.RetargetInfantry&&!SustainedLaser)return false;
@@ -79,6 +87,11 @@ USiegeSaveGame* ReadSave(const FString& Path,int32 PadCount) {
         FMemory::Memcmp(Digest,Bytes.GetData()+PayloadSize,16)!=0)return nullptr;
     Bytes.SetNum(PayloadSize,EAllowShrinking::No);
     auto* Save=Cast<USiegeSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+    if(Save) {
+        Save->Effects.RemoveAll([](const FSiegeSavedEffect& Effect) {
+            return Effect.Kind==LegacyArtilleryMuzzleEffect||Effect.Kind==LegacyTracerMuzzleEffect;
+        });
+    }
     return ValidSave(Save,PadCount)?Save:nullptr;
 }
 }
@@ -87,7 +100,7 @@ void ASiegeGameMode::ToggleMenu() {
     MenuOpen=!MenuOpen;MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();
     UpdateCombatExplosionClock();
     CameraDragging=false;
-    if(MenuOpen){CancelPlacement();Selected=-1;if(bTankRenderTransformsMoved)RefreshCombatMeshes();}
+    if(MenuOpen){CancelPlacement();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;if(bTankRenderTransformsMoved)RefreshCombatMeshes();}
 }
 
 void ASiegeGameMode::OpenSaveMenu(bool Loading) {
@@ -134,7 +147,8 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     for(const auto& P:Pads) {
         FSiegeSavedPad S;S.Kind=P.Kind;S.Level=P.Level;S.Cooldown=P.Cooldown;
         S.Aim=P.Head?P.Head->GetComponentRotation().Yaw:P.Aim;S.TowerId=P.TowerId;S.Experience=P.Experience;
-        S.NextMuzzle=P.NextMuzzle;Save->Pads.Add(S);
+        S.BarrelAim=P.BarrelAim;
+        S.NextMuzzle=P.NextMuzzle;S.Health=P.Health;S.Repairing=P.Repairing;Save->Pads.Add(S);
     }
     for(const auto& O:Orcs) {
         FSiegeSavedOrc S;S.Position=FVector2D(O.Position);S.Velocity=FVector2D(O.Velocity);
@@ -143,7 +157,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     for(const auto& E:Effects) {
         FSiegeSavedEffect S;S.A=E.A;S.B=E.B;S.Life=E.Life;S.MaxLife=E.MaxLife;
         S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;
-        S.RetargetInfantry=E.RetargetInfantry;Save->Effects.Add(S);
+        S.RetargetInfantry=E.RetargetInfantry;S.VeteranArtillery=E.VeteranArtillery;Save->Effects.Add(S);
     }
     for(int32 I=0;I<Corpses->GetInstanceCount();++I){FTransform T;Corpses->GetInstanceTransform(I,T);Save->Corpses.Add(T);}
     Save->TankWrecks=TankWrecks;
@@ -182,10 +196,12 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     NextTowerId=Save->Version>=3?Save->NextTowerId:1;
     for(int32 I=0;I<Pads.Num();++I) {
         auto& P=Pads[I];const auto& S=Save->Pads[I];
-        P.Kind=S.Kind;P.Level=S.Level;P.Cooldown=S.Cooldown;P.Aim=S.Aim;
+        P.Kind=S.Kind;P.Level=S.Level;P.Cooldown=S.Cooldown;P.Aim=S.Aim;P.BarrelAim=S.BarrelAim;
         P.TowerId=Save->Version>=3?S.TowerId:P.Kind>=0?NextTowerId++:0;
         P.Experience=Save->Version>=3?S.Experience:0;
         P.NextMuzzle=P.Kind>=0?S.NextMuzzle%TowerModels[P.Kind].Muzzles.Num():0;
+        P.Health=Save->Version>=9?S.Health:FSiegePad::MaxHealth;
+        P.Repairing=Save->Version>=9&&S.Repairing;
         CreateTower(I);
     }
     for(const auto& S:Save->Orcs) {
@@ -220,6 +236,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         Effects.Add({S.A,S.B,S.Life,S.MaxLife,S.Kind,LegacyLaser?0.f:S.Damage,S.TargetId,S.Radius});
         if(Save->Version>=3){Effects.Last().SourceTowerId=S.SourceTowerId;Effects.Last().VeteranBeam=S.VeteranBeam;}
         if(Save->Version>=6)Effects.Last().RetargetInfantry=S.RetargetInfantry;
+        if(Save->Version>=8)Effects.Last().VeteranArtillery=S.VeteranArtillery;
     }
     Corpses->AddInstances(Save->Corpses,false,false,false);
     TankWrecks=MoveTemp(Save->TankWrecks);

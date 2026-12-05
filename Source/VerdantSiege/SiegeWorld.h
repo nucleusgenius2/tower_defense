@@ -13,6 +13,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UHeterogeneousVolumeComponent;
 class UCameraComponent;
 class UTexture2D;
 class UFont;
@@ -54,9 +55,13 @@ struct FSiegeOrc {
     float NextBurnSmokeTime=0;
 };
 struct FSiegePad {
+    static constexpr float MaxHealth=1000.f;
     FVector Position;
     int32 Kind=-1, Level=1;
     float Cooldown=0, Aim=0;
+    FRotator BarrelAim=FRotator::ZeroRotator;
+    float Health=MaxHealth;
+    bool Repairing=false;
     int32 NextShotSound=0;
     int32 NextMuzzle=0;
     UStaticMeshComponent* Head=nullptr;
@@ -66,10 +71,13 @@ struct FSiegePad {
     double RankAnimationStart=-1.0;
 };
 
+enum class ESiegeTowerCommand : uint8 { None, Sell, Repair };
+
 struct FSiegeTowerModel {
     UStaticMesh* Base=nullptr;
     UStaticMesh* Head=nullptr;
     UStaticMesh* Barrel=nullptr;
+    FVector BarrelPivot=FVector::ZeroVector;
     TArray<FVector3f, TInlineAllocator<4>> Muzzles;
 };
 
@@ -81,7 +89,16 @@ struct FSiegeTowerShotSounds {
 };
 
 struct FSiegeEffect {
+    static constexpr int32 ArtilleryWake=12;
     static constexpr int32 Flamethrower=15;
+    static constexpr int32 ArtilleryWave=16;
+    static constexpr int32 ArtilleryMuzzle=17;
+    static constexpr int32 MachineGunMuzzle=18;
+    static constexpr float ArtilleryMuzzlePeakTime=.16f;
+    static constexpr float ArtilleryMuzzleDuration=.52f;
+    static constexpr float ArtilleryMuzzleSmokeDuration=1.65f;
+    static constexpr float ArtillerySmokeLifetime=1.4f;
+    static constexpr float HellcoreSmokeLifetime=62.f/30.f;
 
     FVector A,B;
     float Life=0, MaxLife=0;
@@ -93,6 +110,7 @@ struct FSiegeEffect {
     int32 SourceTowerId=0;
     bool VeteranBeam=false;
     bool RetargetInfantry=false;
+    bool VeteranArtillery=false;
 
     bool IsSustainedLaser() const { return (Kind==2||Kind==3)&&Damage>0; }
 };
@@ -147,6 +165,17 @@ struct FSiegeTankWreck {
 struct FSiegeTankBurnSprite {
     FTransform Transform;
     FVector2f FrameAndOpacity;
+};
+
+struct FSiegeFlamePuff {
+    FVector Origin, Travel, Spread;
+    float BirthTime, Seed;
+};
+
+struct FSiegeFlameStream {
+    TArray<FSiegeFlamePuff, TInlineAllocator<32>> Puffs;
+    float NextPuffTime = -1.f;
+    int32 PuffIndex = 0;
 };
 
 struct FSiegeCameraInput {
@@ -204,12 +233,20 @@ public:
     FVector EnemyLocation(const FSiegeOrc& Enemy) const;
     FTransform TankTransform(const FSiegeOrc& Tank) const;
     void RefreshCombatMeshes();
-    void SetHunterDetailEnabled(bool bEnabled);
     void BeginPlacement(int32 Kind);
     void CancelPlacement();
     void UpdatePlacement(FVector2D Screen,bool PointerInWorld);
     bool ConfirmPlacement();
     int32 FindPadAtScreen(FVector2D Screen,float Assist=28.f) const;
+    static int32 UpgradeCost(int32 Level){return 100*Level;}
+    static constexpr float FullRepairSeconds=12.f;
+    static int32 SaleRefund(const FSiegePad& Pad);
+    static int32 RepairCost(const FSiegePad& Pad);
+    static float RepairSeconds(const FSiegePad& Pad);
+    static FVector TowerStatusAnchor(const FSiegePad& Pad);
+    ESiegeTowerCommand GetTowerCommand() const {return TowerCommand;}
+    void SetTowerCommand(ESiegeTowerCommand Command);
+    void ApplyTowerCommand(int32 Pad);
     void Upgrade(int32 Pad);
     void Sell(int32 Pad);
     void Reset();
@@ -268,18 +305,21 @@ public:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Crowd;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Corpses;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> WeaponFX;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> MuzzleFX;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ProjectileCores;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> NativeTracers;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HellcoreProjectiles;
     FVector TracerAxis=FVector::ForwardVector,TracerScale=FVector::OneVector,TracerCenter=FVector::ZeroVector;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CombatSmoke;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageFire;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankDamageSmoke;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FlamethrowerFire;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FlamethrowerSmoke;
+    UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> FlamethrowerLights;
+    TMap<int32, FSiegeFlameStream> FlamethrowerStreams;
     TRingBuffer<FSiegeTankBurnSmoke> TankBurnSmoke;
     static constexpr int32 TankBurnPointCount=3;
     bool bTankRenderTransformsMoved=false;
-    UPROPERTY() TObjectPtr<UMaterialInterface> HunterDetailMaterial;
     static constexpr float TankWreckBurnSeconds=15.f;
     static constexpr float TankWreckFadeSeconds=2.f;
     FVector HunterBurnPoints[TankBurnPointCount];
@@ -289,6 +329,7 @@ public:
         const FQuat& Billboard,double TankFrontDepth,TArray<FSiegeTankBurnSprite>& Fire,float Strength);
     void DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTankBurnSprite>& Fire);
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> MissileWakeMesh;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> ArtilleryWaveMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> AirTrailMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankTrackMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankDustMesh;
@@ -370,7 +411,7 @@ private:
     static constexpr float InfantryRankInterval=InfantrySpacing/InfantryMarchSpeed;
     static constexpr int32 FirstMixedWave=9,FirstAirWave=28;
     static float InfantryFileOffset(int32 Column);
-    void AddCombatNumber(const FSiegeOrc& Enemy,int32 Damage,int32 Reward);
+    void AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward=false);
     void RegisterSpawnedEnemies(int32 First);
     bool IsMixedFormation() const;
     float WaveRankInterval() const;
@@ -391,7 +432,10 @@ private:
 #endif
     void SpawnTankExplosion(const FSiegeOrc& Tank);
     void SpawnCopterExplosion(FVector Position);
-    void SpawnArtilleryExplosion(FVector Position);
+    void SpawnElectricImpact(FVector Position, bool bVeteran);
+    void SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge = 0.f);
+    void SpawnArtilleryDust(FVector Position, float Age);
+    void UpdateArtilleryDust(float Dt);
     void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
@@ -401,7 +445,13 @@ private:
     UFUNCTION() void OnCombatExplosionFinished(UNiagaraComponent* Component);
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> TankExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryExplosion;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> VeteranArtilleryExplosion;
+    UPROPERTY() TSubclassOf<AActor> ArtilleryDustClass;
+    UPROPERTY() TObjectPtr<UDirectionalLightComponent> ArtilleryDustLight;
+    UPROPERTY() TMap<TObjectPtr<UHeterogeneousVolumeComponent>, float> ActiveArtilleryDust;
     UPROPERTY() TObjectPtr<UNiagaraSystem> CopterFireball;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ElectricImpactBlue;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ElectricImpactOrange;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> TankDeathSounds;
     UPROPERTY() TObjectPtr<USoundWave> ArtilleryImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> AirDefenseImpactSound;
@@ -442,10 +492,18 @@ private:
     void CreateTowerMaterials(UMaterialInterface* GrayParent, UMaterialInterface* BlueParent);
     UMaterialInstanceDynamic* TowerMaterial(const FSiegePad& Pad) const;
     FVector TowerMuzzle(const FSiegePad& Pad, int32 Index) const;
+    FVector AimTower(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target);
+    void ApplyTowerBarrelAim(const FSiegePad& Pad) const;
+    static FVector TowerShotDirection(int32 Kind,const FVector& Origin,const FVector& Target,float Progress=0.f);
     void Simulate(float Dt);
     void UpdateCrowd();
     int32 FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly=false) const;
     void UpdateTowers(float Dt);
+    void UpdateTowerHealth(float Dt);
+    bool Repair(int32 Pad);
+    void ClearTower(int32 Pad);
+    ESiegeTowerCommand TowerCommand=ESiegeTowerCommand::None;
+    static constexpr float FlameEmissionTime = .26f;
     void FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle);
     void DrawFlamethrowers();
     void UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,float Dt);
@@ -543,8 +601,12 @@ private:
     FVector2D Mouse;
     void Text(const FString& Value,float X,float Y,float Size,FLinearColor Color,bool Center=false);
     void Rect(float X,float Y,float W,float H,FLinearColor Color);
+    void Frame(float X,float Y,float W,float H);
     void ResourceBar();
     void VeteranMarkers();
+    void TowerStatusBars();
+    void TowerCommandCursor(int32 HoverPad);
+    void CommandIcon(ESiegeTowerCommand Command,const FVector2D& Center,float Size,bool Animated=false);
     void EscapeMenu(float Height);
     void NinePatch(UTexture2D* Texture,float X,float Y,float Width,float Height,float Border);
     bool MenuButton(const FString& Label,float X,float Y,float Width,float Height,bool Danger=false,bool Enabled=true,bool Selected=false);

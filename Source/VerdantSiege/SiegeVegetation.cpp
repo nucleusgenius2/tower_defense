@@ -1,6 +1,7 @@
 #include "SiegeWorld.h"
 #include "SiegeEntranceGrove.h"
 
+#include "Async/ParallelFor.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -25,6 +26,10 @@ constexpr int32 CoverRows = 76;
 constexpr float CoverCell = 60.f;
 constexpr float CoverMinX = -720.f;
 constexpr float CoverMinY = -2280.f;
+// Include the detailed terrain and the forest relief's sampling footprint.
+constexpr int32 CoverPadding = 36;
+constexpr int32 CachedCoverColumns = CoverColumns + 2 * CoverPadding;
+constexpr int32 CachedCoverRows = CoverRows + 2 * CoverPadding;
 // Foliage spans the whole detailed highland surface. Keep the independent
 // 104x76 biome grid above exactly as painted; expanding plants must not repaint it.
 constexpr int32 VegetationColumns=160;
@@ -34,9 +39,9 @@ constexpr float VegetationMinY=-3960.f;
 TArray<FLinearColor> GroundBiomes;
 TMap<FIntPoint, FLinearColor> ExtendedGroundBiomes;
 
-FVector2f CoverCellCenter(int32 Cell) {
-    return FVector2f(CoverMinX + (Cell % CoverColumns + .5f) * CoverCell,
-                     CoverMinY + (Cell / CoverColumns + .5f) * CoverCell);
+FVector2f CoverCellCenter(int32 Col, int32 Row) {
+    return FVector2f(CoverMinX + (Col + .5f) * CoverCell,
+                     CoverMinY + (Row + .5f) * CoverCell);
 }
 
 FVector2f VegetationCellCenter(int32 Cell) {
@@ -600,12 +605,13 @@ void ASiegeGameMode::PrepareGroundCover() {
     TMap<FIntPoint,TArray<FCandidate>> Regions;
     GroundCoverCells.Init(Bare, VegetationColumns * VegetationRows);
     ExtendedGroundBiomes.Reset();
-    GroundBiomes.SetNum(CoverColumns * CoverRows);
-    for (int32 Cell = 0; Cell < GroundBiomes.Num(); ++Cell) {
-        // An organic 2m transition around complete biome regions, independent
-        // of where individual clumps of vegetation happen to grow.
-        GroundBiomes[Cell] = BiomeBlendAt(CoverCellCenter(Cell));
-    }
+    GroundBiomes.SetNumUninitialized(CachedCoverColumns * CachedCoverRows);
+    ParallelFor(CachedCoverRows, [](int32 Row) {
+        for (int32 Col = 0; Col < CachedCoverColumns; ++Col) {
+            GroundBiomes[Row * CachedCoverColumns + Col] =
+                BiomeBlendAt(CoverCellCenter(Col - CoverPadding, Row - CoverPadding));
+        }
+    });
     const TArray<FTerraceStone> Rocks = TerraceStones(Pads);
     for (int32 Cell = 0; Cell < GroundCoverCells.Num(); ++Cell) {
         const FVector2f At = PlantPosition(Cell);
@@ -687,15 +693,17 @@ FLinearColor ASiegeGameMode::GroundCoverAt(float X, float Y) const {
     const auto At = [&](int32 CX, int32 CY) {
         // Continue the exact same field outside the vegetation grid. A zero
         // mask here would expose a rectangular seam at maximum camera zoom.
-        if (CX < 0 || CY < 0 || CX >= CoverColumns || CY >= CoverRows) {
-            const FIntPoint Key(CX, CY);
-            if (const FLinearColor* Existing = ExtendedGroundBiomes.Find(Key)) return *Existing;
-            const FLinearColor Blend = BiomeBlendAt(FVector2f(CoverMinX + (CX + .5f) * CoverCell,
-                                                             CoverMinY + (CY + .5f) * CoverCell));
-            ExtendedGroundBiomes.Add(Key, Blend);
-            return Blend;
+        const int32 CachedCol = CX + CoverPadding, CachedRow = CY + CoverPadding;
+        if (CachedCol >= 0 && CachedRow >= 0 && CachedCol < CachedCoverColumns && CachedRow < CachedCoverRows) {
+            return GroundBiomes[CachedRow * CachedCoverColumns + CachedCol];
         }
-        return GroundBiomes[CY * CoverColumns + CX];
+        // Only the game thread uses the cache for the distant background.
+        if (!IsInGameThread()) return BiomeBlendAt(CoverCellCenter(CX, CY));
+        const FIntPoint Key(CX, CY);
+        if (const FLinearColor* Existing = ExtendedGroundBiomes.Find(Key)) return *Existing;
+        const FLinearColor Blend = BiomeBlendAt(CoverCellCenter(CX, CY));
+        ExtendedGroundBiomes.Add(Key, Blend);
+        return Blend;
     };
     // Bilinear on the CPU, then baked into the terrain's existing vertex
     // color stream. There is no mask texture to sample during rendering.

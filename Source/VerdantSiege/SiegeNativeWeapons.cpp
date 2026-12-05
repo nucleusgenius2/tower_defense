@@ -28,11 +28,18 @@ void ASiegeGameMode::LoadNativeWeapons() {
     auto* TracerMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ProjectileExamples/Materials/MI_Tracer_Orange_Fade.MI_Tracer_Orange_Fade"));
     checkf(Tracer&&TracerMaterial,TEXT("Missing native tracer visual examples"));
     NativeTracers->SetStaticMesh(Tracer);NativeTracers->SetMaterial(0,TracerMaterial);
+    auto* HellcoreMaterial=UMaterialInstanceDynamic::Create(TracerMaterial,this);
+    HellcoreMaterial->SetVectorParameterValue(TEXT("EmissiveColor"),FLinearColor(.012f,.17f,1.f,0.f));
+    HellcoreMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"),150.f);
+    HellcoreMaterial->SetScalarParameterValue(TEXT("Opacity"),.40f);
+    HellcoreProjectiles->SetStaticMesh(Tracer);
+    HellcoreProjectiles->SetMaterial(0,HellcoreMaterial);
     const FVector Size=Tracer->GetBounds().BoxExtent*2;TracerCenter=Tracer->GetBounds().Origin;
     int32 Along=0;for(int32 I=1;I<3;++I)if(Size[I]>Size[Along])Along=I;
     TracerAxis=FVector::ZeroVector;TracerAxis[Along]=1;
     for(int32 I=0;I<3;++I)TracerScale[I]=(I==Along?65.f:8.f)/FMath::Max(.01,Size[I]);
     NativeTracers->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),TracerScale));
+    HellcoreProjectiles->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),TracerScale));
     M5Lightning=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/Beam_Proj/Proj_00_B_S_Lightning.Proj_00_B_S_Lightning"));
     checkf(M5Lightning,TEXT("Missing original M5 electric beam"));
     M5LightningMuzzle=LoadObject<UParticleSystem>(nullptr,TEXT("/Game/M5VFXRPG2/Projectile/MuzzleFlash/MF_00_B_S_Lightning.MF_00_B_S_Lightning"));

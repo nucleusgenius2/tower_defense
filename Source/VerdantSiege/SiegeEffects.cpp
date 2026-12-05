@@ -15,13 +15,86 @@ constexpr double WakeInterval=1.0/60;
 constexpr double WakeLifetime=48.0/30;
 constexpr int32 MaxMissileWakes=48;
 constexpr double WakeNoiseLength=600*MissileScale;
+constexpr int32 ArtilleryWaveSides=48;
+constexpr int32 ArtilleryWaveBands=9;
+constexpr float ArtilleryWakeDelay=2.f/30.f;
+const FLinearColor HellcoreLight(.34f,.68f,1.f);
 // Flare1 is the authored exhaust anchor in Cruiser_Missile_small.s3o,
 // after the S3O importer rotates and centers the model.
 const FVector MissileFlare(-7.382991,0,1.209602);
 
+void DrawMuzzleSmoke(const FSiegeEffect& Effect,const FVector& Direction,const FQuat& Billboard,
+                     TArray<FTransform>& Instances,TArray<float>& CustomData) {
+    struct FSmokeLayer {
+        float Drag,Life,LifeSpread,Size,SizeSpread,Speed,SpeedSpread,Growth,Spread,Rise;
+    };
+    static constexpr FSmokeLayer Layers[]={
+        {.94f,15.f,17.6f,14.19f,13.18f,3.6f,1.85f,2.11f,8.f,.05f},
+        {.91f,13.f,7.92f,13.52f,23.65f,4.2f,1.32f,3.11f,9.f,.02f},
+        {.90f,16.f,8.f,13.5f,6.f,1.2f,.75f,1.8f,18.f,.04f},
+        {.94f,22.f,8.f,12.f,9.f,3.6f,1.2f,2.4f,14.f,.06f},
+    };
+    const float Age=FMath::Max(0.f,Effect.MaxLife-Effect.Life);
+    const float Frames=Age*30.f;
+    const bool bArtillery=Effect.Kind==FSiegeEffect::ArtilleryMuzzle;
+    const float Scale=bArtillery?2.05f:.27f;
+    constexpr float ArtillerySmokeDelayFrames=.25f*30.f;
+    const float SmokeFrames=bArtillery?(Frames-ArtillerySmokeDelayFrames)*.68f:Frames*2.75f;
+    const int32 PuffCount=bArtillery?16:1;
+    FRandomStream Random(int32(GetTypeHash(Effect.A)));
+    for(int32 Puff=0;Puff<PuffCount;++Puff) {
+        const int32 LayerIndex=(Puff/2)%UE_ARRAY_COUNT(Layers);
+        const FSmokeLayer& Layer=Layers[LayerIndex];
+        const float Life=Layer.Life+Random.FRand()*Layer.LifeSpread;
+        const float Size=Layer.Size+Random.FRand()*Layer.SizeSpread;
+        const float Speed=Layer.Speed+Random.FRand()*Layer.SpeedSpread;
+        const float Spread=Layer.Spread*(bArtillery?1.65f:1.f);
+        const FVector Axis=Random.VRandCone(Direction,FMath::DegreesToRadians(Spread));
+        const float Rotation=Random.FRandRange(-1.f,1.f)*(bArtillery?.47f:.12f);
+        const float FrameOffset=bArtillery?Random.FRandRange(5.f,11.f):Random.FRandRange(0.f,5.f);
+        const float PuffAge=SmokeFrames-(Puff>=8?1.25f:0.f);
+        if(PuffAge<0.f||PuffAge>=Life)continue;
+
+        const float Travel=(1.f-FMath::Pow(Layer.Drag,PuffAge))/(1.f-Layer.Drag);
+        const float Rise=Layer.Rise*(PuffAge-Travel)/(1.f-Layer.Drag);
+        const FVector At=Effect.A+Scale*(Axis*(3.f+Speed*Travel)+FVector::UpVector*Rise);
+        const float Diameter=2.f*(Size+Layer.Growth*PuffAge)*Scale;
+        const float Progress=PuffAge/Life;
+        const float Frame=FMath::Lerp(FrameOffset,62.f,Progress);
+        const FQuat Pose=Billboard*FQuat(FVector::UpVector,Rotation*(1.f+Progress));
+        Instances.Emplace(Pose,At,FVector(Diameter/100.f,Diameter*.85f/100.f,1));
+        CustomData.Append({bArtillery?4.f+LayerIndex:8.f,Progress,Frame});
+    }
+}
+
+void DrawMachineGunFlash(const FSiegeEffect& Effect,const FVector& Direction,const FVector& Eye,
+                         TArray<FTransform>& Instances,TArray<float>& CustomData) {
+    const float Frames=FMath::Max(0.f,Effect.MaxLife-Effect.Life)*30.f;
+    constexpr float Scale=.27f;
+    const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Direction,(Eye-Effect.A).GetSafeNormal()).ToQuat();
+    const FQuat SideA=FQuat(Direction, PI*.25f)*ViewPlane;
+    const FQuat SideB=FQuat(Direction,-PI*.25f)*ViewPlane;
+    auto FlashLayer=[&](float Length,float Radius,float Shrink,float Offset,float TTL,float Style) {
+        const float Progress=Frames/(TTL*.42f);
+        if(Progress>=1.f)return;
+        const float Width=2.f*(Radius-Shrink*TTL*Progress)*Scale;
+        const FVector Size(Length*Scale/100.f,Width/100.f,1);
+        const FVector Center=Effect.A+Direction*((Length*.5f+Offset)*Scale);
+        Instances.Emplace(SideA,Center,Size);
+        Instances.Emplace(SideB,Center,Size);
+        CustomData.Append({Style,Progress,0.f,Style,Progress,0.f});
+    };
+    FlashLayer(117.f,25.2f,1.575f,3.6f,9.f,0.f);
+    FlashLayer(81.f,15.3f,.7875f,2.7f,7.f,1.f);
+}
+
+FVector MissileTangent(const FVector& A,const FVector& B,float T) {
+    return B-A+FVector(0,0,FMath::Cos(T*PI)*MissileArc*PI);
+}
+
 FTransform MissilePose(const FVector& A,const FVector& B,float T) {
     const FVector Position=FMath::Lerp(A,B,T)+FVector(0,0,FMath::Sin(T*PI)*MissileArc);
-    const FVector Tangent=B-A+FVector(0,0,FMath::Cos(T*PI)*MissileArc*PI);
+    const FVector Tangent=MissileTangent(A,B,T);
     const FQuat Rotation=FRotationMatrix::MakeFromX(Tangent.GetSafeNormal(SMALL_NUMBER,FVector::ForwardVector)).ToQuat();
     return FTransform(Rotation,Position-Rotation.GetUpVector()*(MissileFlare.Z*MissileScale),FVector(MissileScale));
 }
@@ -112,9 +185,77 @@ void DrawMissileWakes(TMap<int32,TArray<FSiegeMissileWakePoint>>& Wakes,double N
     }
 }
 
-FVector ShellPosition(const FSiegeEffect& E,float T) {
-    return FMath::Lerp(E.A,E.B,T)+FVector(0,0,4*T*(1-T)*FMath::Min(430.f,float(FVector::Dist(E.A,E.B))*.20f));
+float ShellArcHeight(const FVector& A,const FVector& B) {
+    return FMath::Min(430.f,float(FVector::Dist(A,B))*.20f);
 }
+
+FVector ShellPosition(const FSiegeEffect& E,float T) {
+    return FMath::Lerp(E.A,E.B,T)+FVector(0,0,4*T*(1-T)*ShellArcHeight(E.A,E.B));
+}
+
+float ArtilleryWaveFront(float Age, bool bHellcore) {
+    if (bHellcore) return FMath::Lerp(.18f, 1.f, 1.f - FMath::Pow(1.f - Age, 1.35f));
+    return FMath::Lerp(.16f, 1.f, 1.f - FMath::Pow(1.f - FMath::Min(1.f, Age / .88f), 1.5f));
+}
+
+void DrawArtilleryWaves(const ASiegeGameMode& Game, const TArray<FSiegeEffect>& Effects,
+                        UProceduralMeshComponent& Mesh, bool bHellcore) {
+    const int32 SectionIndex = bHellcore ? 1 : 0;
+    TArray<FVector> Vertices;
+    TArray<FVector2D> UVs, Settings, FrontAndSeed;
+    for (const FSiegeEffect& E : Effects) {
+        if (E.Kind != FSiegeEffect::ArtilleryWave || E.VeteranArtillery != bHellcore) continue;
+        const float Age = FMath::Clamp(1.f - E.Life / E.MaxLife, 0.f, 1.f);
+        const float Front = ArtilleryWaveFront(Age, bHellcore);
+        const float Outer = FMath::Min(1.f, Front * (bHellcore ? .84f / .83f : 1.10f));
+        const float Seed = FMath::Frac(float(FMath::Abs(E.A.X * .013 + E.A.Y * .017))) * 2.f * PI;
+        for (int32 Band = 0; Band <= ArtilleryWaveBands; ++Band) {
+            const float BandFraction = float(Band) / ArtilleryWaveBands;
+            const float Radius = BandFraction * Outer;
+            float Height = 5.f + E.Radius * Front * .02f;
+            if (!bHellcore) {
+                const float Crest = FMath::Exp(-FMath::Square((Radius / Front - .95f) * 4.7f));
+                Height = 3.f + E.Radius * Front * (.035f + .21f * (1.f - Age) * Crest);
+            }
+            for (int32 Side = 0; Side < ArtilleryWaveSides; ++Side) {
+                const float Angle = 2.f * PI * Side / ArtilleryWaveSides;
+                const FVector2D Offset(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius);
+                const FVector2D XY = FVector2D(E.A) + Offset * E.Radius;
+                Vertices.Add(Game.WorldAt(XY.X, XY.Y, Height));
+                UVs.Add(Offset);
+                Settings.Emplace(Age, 0.f);
+                FrontAndSeed.Emplace(Front, Seed);
+            }
+        }
+    }
+    const auto* Section = Mesh.GetProcMeshSection(SectionIndex);
+    if (Vertices.IsEmpty()) {
+        if (Section && !Section->ProcVertexBuffer.IsEmpty()) Mesh.ClearMeshSection(SectionIndex);
+        return;
+    }
+    if (Section && Section->ProcVertexBuffer.Num() == Vertices.Num()) {
+        Mesh.UpdateMeshSection_LinearColor(SectionIndex, Vertices, {}, UVs, Settings, FrontAndSeed, {}, {}, {});
+        return;
+    }
+    TArray<int32> Indices;
+    for (int32 Base = 0; Base < Vertices.Num(); Base += (ArtilleryWaveBands + 1) * ArtilleryWaveSides) {
+        for (int32 Band = 0; Band < ArtilleryWaveBands; ++Band) {
+            for (int32 Side = 0; Side < ArtilleryWaveSides; ++Side) {
+                const int32 A = Base + Band * ArtilleryWaveSides + Side;
+                const int32 B = Base + Band * ArtilleryWaveSides + (Side + 1) % ArtilleryWaveSides;
+                Indices.Append({A, B, A + ArtilleryWaveSides, B, B + ArtilleryWaveSides, A + ArtilleryWaveSides});
+            }
+        }
+    }
+    Mesh.CreateMeshSection_LinearColor(SectionIndex, Vertices, Indices, {}, UVs, Settings, FrontAndSeed, {}, {}, {}, false);
+}
+}
+
+FVector ASiegeGameMode::TowerShotDirection(int32 Kind,const FVector& Origin,const FVector& Target,float Progress) {
+    if(Kind==3)return MissileTangent(Origin,Target,Progress);
+    FVector Direction=Target-Origin;
+    if(Kind==1)Direction.Z+=4.f*(1.f-2.f*Progress)*ShellArcHeight(Origin,Target);
+    return Direction;
 }
 
 void ASiegeGameMode::UpdateTankHeadlights() {
@@ -201,7 +342,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             const float Radius = TowerSpec(1).Splash;
             const float RadiusSquared = FMath::Square(Radius);
             const FVector2f Center(Hit.B.X, Hit.B.Y);
-            SpawnArtilleryExplosion(WorldAt(Center.X, Center.Y, 15.f));
+            SpawnArtilleryExplosion(WorldAt(Center.X, Center.Y, 15.f), Hit.VeteranArtillery, -Hit.Life);
             for (int32 J = 0; J < Orcs.Num(); ++J) {
                 const FSiegeOrc& Orc = Orcs[J];
                 if (Orc.Alive && CanTarget(1, Orc.Kind) && FVector2f::DistSquared(Orc.Position, Center) <= RadiusSquared) {
@@ -220,7 +361,9 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     if(!Camera)return;
     DrawFlamethrowers();
     NativeParticlesUsed.Reset();
-    TArray<FTransform> FX,Smoke,Rockets,Cores,Tracers;TArray<FVector2f> Data,SmokeData,CoreData;
+    TArray<FTransform> FX,Smoke,Rockets,Cores,Tracers,Hellcores;TArray<FVector2f> Data,SmokeData,CoreData;
+    TArray<FTransform> Muzzles;
+    TArray<float> MuzzleData;
     struct FLight {FVector At;FLinearColor Color;float Lumens,Radius,Source,Length,Scatter,Priority;FQuat Rotation;};TArray<FLight> Lights;
     struct FVolume {FVector At;float Radius,Density;FLinearColor Albedo,Emission;};TArray<FVolume> Volumes;
     const FVector Facing=-Camera->GetForwardVector();
@@ -232,7 +375,8 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     };
     auto Sprite=[&](FVector At,float Size,int32 Kind,float Age) {FX.Emplace(Billboard,At,FVector(Size/100,Size/100,1));Data.Emplace(Kind,Age);};
     auto Wisp=[&](FVector At,float Size,float Age,float Spin,int32 Style=0) {
-        Smoke.Emplace(Billboard*FQuat(FVector::UpVector,Spin),At,FVector(Size/100,Size*.7f/100,1));SmokeData.Emplace(Style,FMath::Clamp(Age,0.f,1.f));
+        const float Aspect = Style==2 ? 1.f : .7f;
+        Smoke.Emplace(Billboard*FQuat(FVector::UpVector,Spin),At,FVector(Size/100,Size*Aspect/100,1));SmokeData.Emplace(Style,FMath::Clamp(Age,0.f,1.f));
     };
     auto Light=[&](FVector At,FLinearColor Color,float Strength,float Radius=480.f,float Source=8.f,float Length=0.f,FQuat Rotation=FQuat::Identity,float Scatter=0.f,float Priority=1.f) {
         Lights.Add({At,Color,Strength*1000,Radius,Source,Length,Scatter,Priority,Rotation});
@@ -249,41 +393,48 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         const FVector D=(E.B-E.A).GetSafeNormal();
         if(E.Kind==1) {
             const FVector P=ShellPosition(E,T);
-            const FVector Direction=(ShellPosition(E,FMath::Min(1.f,T+.01f))-ShellPosition(E,FMath::Max(0.f,T-.01f))).GetSafeNormal();
-            // EDF battleship CEG lengths are scaled by the projectile's
-            // source-frame travel. All four layers run back from its nose.
+            const FVector Direction=TowerShotDirection(1,E.A,E.B,T).GetSafeNormal();
             constexpr float Scale=3.f,FrameTravel=600.f/30*Scale;
             constexpr float Body=2.492308f*FrameTravel;
-            constexpr float InnerGlow=2.243077f*FrameTravel;
             const FVector Head=P-Direction*(Body*.16f);
-            const float ExitFade=1-FMath::SmoothStep(0.f,FrameTravel,float(FVector::Dist(E.A,P)));
-            // Recoil's camera-oriented muzzle flame has two perpendicular
-            // sides at 45 degrees to the view, with an empty front texture.
-            const FVector ViewRay=(Camera->GetComponentLocation()-P).GetSafeNormal();
-            const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Direction,ViewRay).ToQuat();
-            const FQuat SideA=FQuat(Direction,PI*.25f)*ViewPlane;
-            const FQuat SideB=FQuat(Direction,-PI*.25f)*ViewPlane;
-            auto ShellLayer=[&](float Length,float HalfWidth,int32 Style) {
-                const FVector Center=P-Direction*(Length*.5f);
-                const FVector Dimensions(Length/100,HalfWidth*2*Scale/100,1);
-                FX.Emplace(SideA,Center,Dimensions);
-                FX.Emplace(SideB,Center,Dimensions);
-                Data.Emplace(Style,ExitFade);
-                Data.Emplace(Style,ExitFade);
-            };
-            ShellLayer(Body,11.4f,1);
-            ShellLayer(InnerGlow,22.8f,25);
-            ShellLayer(1.121539f*FrameTravel,18.24f,26);
-            ShellLayer(2.367693f*FrameTravel,6.27f,27);
-            Sprite(P-Direction*(InnerGlow*.5f),28.f,28,ExitFade);
-
+            const float Travel=FVector::Dist(E.A,P);
+            const float ExitFade=1-FMath::SmoothStep(0.f,FrameTravel,Travel);
             const FQuat Rotation=FRotationMatrix::MakeFromZ(Direction).ToQuat();
-            Light(Head,FLinearColor(1,.9f,.3f),.9f*(1-ExitFade),80,11,Body*.15f,Rotation,.25f,5);
-            Light(Head,FLinearColor(1,.8f,.2f),.4f*(1-ExitFade),150,22,Body*.25f,Rotation,.14f,4);
-            Light(Head,FLinearColor(1,.67f,.08f),.1f*(1-ExitFade),240,30,Body*.35f,Rotation,.05f,3);
+            if (E.VeteranArtillery) {
+                if(Travel>.5f) {
+                    const float Length=FMath::Min(Travel,135.f);
+                    const float WidthScale=3.25f*FMath::Lerp(.12f,1.f,1.f-ExitFade);
+                    const FVector MeshScale=TracerScale*(WidthScale*(FVector::OneVector-TracerAxis)+(Length/65.f)*TracerAxis);
+                    const FQuat MeshRotation=FQuat::FindBetweenNormals(TracerAxis,Direction);
+                    const FVector Center=P-Direction*(Length*.5f);
+                    Hellcores.Emplace(MeshRotation,Center-MeshRotation.RotateVector(TracerCenter*MeshScale),MeshScale);
+                }
+                Light(Head,HellcoreLight,.9f*(1-ExitFade),95,12,22,Rotation,.25f,5);
+                Light(Head,FLinearColor(.18f,.45f,1.f),.38f*(1-ExitFade),190,23,36,Rotation,.17f,4);
+            } else {
+                // The EDF shell uses two perpendicular layers at 45 degrees to the view.
+                constexpr float InnerGlow=2.243077f*FrameTravel;
+                const FVector ViewRay=(Camera->GetComponentLocation()-P).GetSafeNormal();
+                const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Direction,ViewRay).ToQuat();
+                auto ShellLayer=[&](float Length,float HalfWidth,int32 Style) {
+                    const FVector Center=P-Direction*(Length*.5f);
+                    const FVector Dimensions(Length/100,HalfWidth*2*Scale/100,1);
+                    for(float Roll:{PI*.25f,-PI*.25f}) {
+                        FX.Emplace(FQuat(Direction,Roll)*ViewPlane,Center,Dimensions);
+                        Data.Emplace(Style,ExitFade);
+                    }
+                };
+                ShellLayer(Body,11.4f,1);
+                ShellLayer(InnerGlow,22.8f,25);
+                ShellLayer(1.121539f*FrameTravel,18.24f,26);
+                ShellLayer(2.367693f*FrameTravel,6.27f,27);
+                Sprite(P-Direction*(InnerGlow*.5f),28.f,28,ExitFade);
+                Light(Head,FLinearColor(1,.9f,.3f),.9f*(1-ExitFade),80,11,Body*.15f,Rotation,.25f,5);
+                Light(Head,FLinearColor(1,.8f,.2f),.4f*(1-ExitFade),150,22,Body*.25f,Rotation,.14f,4);
+                Light(Head,FLinearColor(1,.67f,.08f),.1f*(1-ExitFade),240,30,Body*.35f,Rotation,.05f,3);
+            }
         } else if(E.Kind==13) {
             RenderNativeWeapon(E,E.A,D.Rotation().Quaternion());
-            Sprite(E.B+Facing*6,76,E.VeteranBeam?33:32,E.MaxLife-E.Life);
             const int32 Count=FMath::Clamp(FMath::CeilToInt(FVector::Dist(E.A,E.B)/560),1,3);
             const FLinearColor BeamLight=E.VeteranBeam?FLinearColor(1,.19f,.008f):FLinearColor(.2f,.55f,1);
             for(int32 I=0;I<Count;++I)Light(FMath::Lerp(E.A,E.B,(I+.5f)/Count),BeamLight,.6f,270,7,0,FQuat::Identity,0,2);
@@ -307,22 +458,51 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             Quad(BulletHead-Direction*(Body*.42f),BulletHead+Direction*(Body*.42f),Width*1.4f,13,ExitFade);
             Quad(BulletHead-Direction*(Body*.65f),BulletHead+Direction*(Body*.65f),Width*2.5f,14,ExitFade);
             Quad(BulletHead-Direction*(Body*.90f),BulletHead+Direction*(Body*.90f),Width*4.f,16,ExitFade);
-        } else if(E.Kind==12) {
-            // Sample the world-space wake behind the tail. Each group spreads
-            // and rises from its emission point for up to 1.4 seconds.
+        } else if (E.Kind == FSiegeEffect::ArtilleryWake && E.VeteranArtillery) {
+            constexpr float SourceRate = 30.f;
+            constexpr float EmissionRate = 40.f;
+            constexpr float SourceScale = 3.f;
+            constexpr float Drag = .97f;
+            const float Flight = FMath::Max(.08f, E.Radius);
+            const float Elapsed = E.MaxLife - E.Life;
+            const int32 FirstEmission = 1 + FMath::CeilToInt(ArtilleryWakeDelay * EmissionRate);
+            const int32 First = FMath::Max(FirstEmission, FMath::CeilToInt((Elapsed - FSiegeEffect::HellcoreSmokeLifetime) * EmissionRate));
+            const int32 Last = FMath::FloorToInt(FMath::Min(Elapsed, Flight) * EmissionRate);
+            const uint32 Seed = HashCombineFast(GetTypeHash(E.A), GetTypeHash(E.B));
+            for (int32 Emission = First; Emission <= Last; ++Emission) {
+                const float Born = Emission / EmissionRate;
+                const float Frames = FMath::Max(0.f, Elapsed - Born) * SourceRate;
+                const float Travel = (1.f - FMath::Pow(Drag, Frames)) / (1.f - Drag);
+                const FVector Origin = ShellPosition(E, Born / Flight);
+                FRandomStream Random(int32(HashCombineFast(Seed, GetTypeHash(Emission))));
+                for (int32 Puff = 0; Puff < 3; ++Puff) {
+                    const float Lifetime = Random.FRandRange(42.f, 62.f);
+                    const float Size = Random.FRandRange(8.f, 12.f) + .144f * Frames;
+                    const float Spin = Random.FRandRange(-PI, PI);
+                    const FVector Direction = Random.VRand();
+                    const float PuffSpeed = Random.FRandRange(.20f, .64f);
+                    const FVector Jitter(Random.FRandRange(-1.2f, 1.2f), Random.FRandRange(-1.2f, 1.2f),
+                        Random.FRandRange(-1.2f, 1.2f));
+                    if (Frames >= Lifetime) continue;
+                    const float Rise = .12f * Frames + .003f * Frames * Frames;
+                    const FVector At = Origin + SourceScale * (Jitter + Direction * (PuffSpeed * Travel) + FVector(0,0,Rise));
+                    Wisp(At, 2.f * SourceScale * Size, Frames / Lifetime, Spin, 2);
+                }
+            }
+        } else if(E.Kind==FSiegeEffect::ArtilleryWake) {
+            // Start the trail from the shell's position after it clears the flash.
             const float Flight=FMath::Max(.08f,E.Radius),Elapsed=E.MaxLife-E.Life;
             const float Travel=float(FVector::Dist(E.A,E.B));
             const int32 Count=FMath::Clamp(FMath::CeilToInt(Travel/36),4,48);
             for(int32 S=0;S<Count;++S) {
-                const float Along=float(S)/Count;
-                const float Born=Along*Flight+.055f;
+                const float Born=float(S)/Count*Flight+.055f+ArtilleryWakeDelay;
                 if(Born>Flight||Born>Elapsed)break;
                 const float Seconds=Elapsed-Born;
                 if(Seconds>=1.4f)continue;
                 const float Age=Seconds/1.4f;
                 const float Phase=S*2.399963f+E.A.X*.011f;
                 const FVector Drift(FMath::Sin(Phase+Age*2)*Age*19,FMath::Cos(Phase*.83f+Age*3)*Age*22,Age*(34+S%4*5));
-                const FVector At=ShellPosition(E,Along)+Drift;
+                const FVector At=ShellPosition(E,Born/Flight)+Drift;
                 const float Fade=FMath::SmoothStep(0.f,.08f,Age)*(1-FMath::SmoothStep(.32f,1.f,Age));
                 Volume(At,24+Age*27,.9f*Fade,FLinearColor(.018f,.018f,.018f));
                 for(int32 Puff=0;Puff<3;++Puff) {
@@ -387,12 +567,59 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             }
             Sprite(Nozzle-Forward*8,23,34,Phase);
             Light(Nozzle-Forward*14,FLinearColor(1,.73f,.45f),.115f+.018f*Pulse,146,5,0,FQuat::Identity,.28f,4);
+        } else if(E.Kind==FSiegeEffect::ArtilleryMuzzle) {
+            const float Age=FMath::Max(0.f,E.MaxLife-E.Life);
+            constexpr float PeakTime=FSiegeEffect::ArtilleryMuzzlePeakTime;
+            constexpr float Duration=FSiegeEffect::ArtilleryMuzzleDuration;
+            if(Age<Duration) {
+                // Reach the authored peak promptly and show the taper over a longer interval.
+                const float Frame=Age<PeakTime?29.f*Age/PeakTime:
+                    29.f+30.f*(Age-PeakTime)/(Duration-PeakTime);
+                constexpr double Span=140.;
+                // Project the source canvas with its nozzle at local x = 0.
+                const FVector Center=E.A+D*(.52*Span);
+                const FVector Size(1.20*Span/100.,1.02*Span/100.,1.);
+                const FVector View=(Camera->GetComponentLocation()-Center).GetSafeNormal();
+                const FQuat Pose=FRotationMatrix::MakeFromXZ(D,View).ToQuat();
+                Muzzles.Emplace(Pose,Center,Size);
+                MuzzleData.Append({9.f,Frame/59.f,Frame});
+                const float Glow=FMath::SmoothStep(0.f,PeakTime*.8f,Age)*
+                    (1.f-FMath::SmoothStep(PeakTime,PeakTime+.12f,Age));
+                Light(E.A+D*18.f,FLinearColor(1.f,.65f,.29f),1.0f*Glow,450.f,12.f,0.f,FQuat::Identity,.23f,7.f);
+            }
+            DrawMuzzleSmoke(E,D,Billboard,Muzzles,MuzzleData);
+        } else if(E.Kind==FSiegeEffect::MachineGunMuzzle) {
+            DrawMuzzleSmoke(E,D,Billboard,Muzzles,MuzzleData);
+            DrawMachineGunFlash(E,D,Camera->GetComponentLocation(),Muzzles,MuzzleData);
+            const float Age=FMath::Max(0.f,E.MaxLife-E.Life);
+            if(Age<.09f) {
+                Light(E.A+D*8.f,FLinearColor(1.f,.71f,.29f),.18f*FMath::Square(1-Age/.09f),145.f,5.f);
+            }
         } else if(E.Kind==6) {
             if(E.Radius>0) {
                 Sprite(E.A,29,17,T);
                 Light(E.A,FLinearColor(1,.7f,.28f),.14f*FMath::Square(1-T),E.Radius,5);
             } else {
                 Sprite(E.A,46,6,T);Light(E.A,FLinearColor(1,.7f,.28f),.8f*(1-T));
+            }
+        } else if (E.Kind == FSiegeEffect::ArtilleryWave) {
+            const FLinearColor Color = E.VeteranArtillery ? FLinearColor(.11f,.35f,1.f) : FLinearColor(1.f,.25f,.045f);
+            if (T < .32f) {
+                Light(E.A + FVector(0,0,50), Color, 2.1f * FMath::Square(1.f - T / .32f),
+                      E.Radius, 22, 0, FQuat::Identity, .27f, 6);
+            }
+            const float Front = E.Radius * ArtilleryWaveFront(T, E.VeteranArtillery);
+            const float LightRadius = FMath::Min(E.Radius, FMath::Clamp(E.Radius - Front + 22.f, 55.f, 86.f));
+            const float LitFront = FMath::Min(Front, E.Radius - LightRadius);
+            const float Strength = E.VeteranArtillery
+                ? FMath::SmoothStep(.20f,.40f,T) * (1.f - FMath::SmoothStep(.85f,1.f,T))
+                : FMath::SmoothStep(0.f,.09f,T) * (1.f - FMath::SmoothStep(.46f,1.f,T));
+            const int32 WaveLights = E.VeteranArtillery ? 16 : 10;
+            for (int32 Sample = 0; Sample < WaveLights; ++Sample) {
+                const float Angle = 2.f * PI * Sample / WaveLights;
+                const FVector2D Offset(FMath::Cos(Angle) * LitFront, FMath::Sin(Angle) * LitFront);
+                const FVector At = WorldAt(E.A.X + Offset.X,E.A.Y + Offset.Y, 26.f);
+                Light(At,Color,(E.VeteranArtillery?.05f:.085f)*Strength,LightRadius,5,0,FQuat::Identity,.07f,5);
             }
         } else if((E.Kind>=7&&E.Kind<=11)||E.Kind==GuardianImpactKind) {
             const bool Blast=E.Kind==11;
@@ -423,6 +650,8 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     }
     const FVector Eye=Camera->GetComponentLocation();
     DrawMissileWakes(MissileWakes,MissileWakeTime,*MissileWakeMesh);
+    DrawArtilleryWaves(*this,Effects,*ArtilleryWaveMesh,false);
+    DrawArtilleryWaves(*this,Effects,*ArtilleryWaveMesh,true);
     UpdateTankHeadlights();
     auto Upload=[](UInstancedStaticMeshComponent* C,const TArray<FTransform>& Instances,const TArray<FVector2f>& Custom) {
         if(C->GetInstanceCount()==Instances.Num()) {if(!Instances.IsEmpty())C->BatchUpdateInstancesTransforms(0,Instances,false,false,true);}
@@ -435,6 +664,17 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         C->MarkRenderStateDirty();
     };
     Upload(WeaponFX,FX,Data);Upload(CombatSmoke,Smoke,SmokeData);Upload(Missiles,Rockets,{});Upload(ProjectileCores,Cores,CoreData);Upload(NativeTracers,Tracers,{});FinishNativeWeapons();
+    Upload(HellcoreProjectiles,Hellcores,{});
+    if(MuzzleFX->GetInstanceCount()!=Muzzles.Num()) {
+        MuzzleFX->ClearInstances();
+        MuzzleFX->AddInstances(Muzzles,false,false,false);
+    } else if(!Muzzles.IsEmpty()) {
+        MuzzleFX->BatchUpdateInstancesTransforms(0,Muzzles,false,false,true);
+    }
+    if(!Muzzles.IsEmpty()) {
+        MuzzleFX->SetCustomData(0,Muzzles.Num()-1,MuzzleData);
+        MuzzleFX->MarkRenderInstancesDirty();
+    }
     Lights.Sort([&](const FLight& A,const FLight& B){return A.Priority/(1+FVector::DistSquared(A.At,Eye)/16000000)>B.Priority/(1+FVector::DistSquared(B.At,Eye)/16000000);});
     if(Lights.Num()>64)Lights.SetNum(64);
     // Keep the actual projectile lights before allocating the remaining fog

@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "Async/ParallelFor.h"
 
 namespace {
 constexpr int32 ForestFieldSize=1024;
@@ -69,26 +70,29 @@ FVector2f ASiegeGameMode::ForestMountainAt(float X,float Y) {
 
 void ASiegeGameMode::PrepareForestMountains() {
     ForestField.Init(FVector2f::ZeroVector,ForestFieldSize*ForestFieldSize);
-    for(int32 Row=0;Row<ForestFieldSize;++Row)for(int32 Col=0;Col<ForestFieldSize;++Col) {
-        const float X=Low.X+Col*Span.X/(ForestFieldSize-1),Y=Low.Y+Row*Span.Y/(ForestFieldSize-1);
-        const float D=FMath::Abs(Y)-Edge(X,Y>0?1:-1);
-        const FVector2f EntranceRock=EntranceRockAt(X,Y,D);
-        if(D<=1100&&EntranceRock.Y<=0)continue;
-        float Sand=GroundCoverAt(X,Y).A;
-        // Include the interior of the cubic sampling footprint: a ring alone
-        // can miss a small painted sand island between the field vertices.
-        for(int32 DY=-2;DY<=2;++DY)for(int32 DX=-2;DX<=2;++DX)
-            Sand=FMath::Max(Sand,GroundCoverAt(X+DX*12,Y+DY*12).A);
-        for(int32 I=0;I<16;++I) {
-            const float A=I*PI/8;
-            Sand=FMath::Max(Sand,GroundCoverAt(X+FMath::Cos(A)*60,Y+FMath::Sin(A)*60).A);
+    ParallelFor(ForestFieldSize, [this](int32 Row) {
+        const float Y=Low.Y+Row*Span.Y/(ForestFieldSize-1);
+        for(int32 Col=0;Col<ForestFieldSize;++Col) {
+            const float X=Low.X+Col*Span.X/(ForestFieldSize-1);
+            const float D=FMath::Abs(Y)-Edge(X,Y>0?1:-1);
+            const FVector2f EntranceRock=EntranceRockAt(X,Y,D);
+            if(D<=1100&&EntranceRock.Y<=0)continue;
+            float Sand=GroundCoverAt(X,Y).A;
+            // Include the interior of the cubic sampling footprint: a ring alone
+            // can miss a small painted sand island between the field vertices.
+            for(int32 DY=-2;DY<=2&&Sand<.06f;++DY)for(int32 DX=-2;DX<=2&&Sand<.06f;++DX)
+                Sand=FMath::Max(Sand,GroundCoverAt(X+DX*12,Y+DY*12).A);
+            for(int32 I=0;I<16&&Sand<.06f;++I) {
+                const float A=I*PI/8;
+                Sand=FMath::Max(Sand,GroundCoverAt(X+FMath::Cos(A)*60,Y+FMath::Sin(A)*60).A);
+            }
+            const float Gate=1-Blend(.015f,.06f,Sand);
+            if(Gate<=0)continue;
+            FVector2f Rock=RawForestRockAt(X,Y,Blend(1100,2750,D));
+            Rock.X=FMath::Max(Rock.X,EntranceRock.X);Rock.Y=FMath::Max(Rock.Y,EntranceRock.Y);
+            ForestField[Row*ForestFieldSize+Col]=Rock*Gate;
         }
-        const float Gate=1-Blend(.015f,.06f,Sand);
-        if(Gate<=0)continue;
-        FVector2f Rock=RawForestRockAt(X,Y,Blend(1100,2750,D));
-        Rock.X=FMath::Max(Rock.X,EntranceRock.X);Rock.Y=FMath::Max(Rock.Y,EntranceRock.Y);
-        ForestField[Row*ForestFieldSize+Col]=Rock*Gate;
-    }
+    });
     const float StepX=Span.X/(ForestFieldSize-1),StepY=Span.Y/(ForestFieldSize-1);
     const float RunX=StepX*.60f,RunY=StepY*.60f,RunDiagonal=FMath::Sqrt(StepX*StepX+StepY*StepY)*.60f;
     for(int32 Row=0;Row<ForestFieldSize;++Row)for(int32 Col=0;Col<ForestFieldSize;++Col) {

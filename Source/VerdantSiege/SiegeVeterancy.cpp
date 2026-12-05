@@ -4,6 +4,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -122,11 +123,13 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
     Orcs[0].Position=FVector2f(Pads[0].Position.X+500,Pads[0].Position.Y);Orcs[0].Health=10000;
     UpdateTowers(.11f);UpdateWeaponFX(0);
     Check(TEXT("veteran electric selects the orange beam within the electric tower type"),Effects.ContainsByPredicate([](const FSiegeEffect& E){return E.Kind==13&&E.VeteranBeam;}));
-    bool Original=NativeParticlesUsed.Num()==2&&WeaponFX->GetInstanceCount()==1;
+    const auto* Impact=ActiveCombatExplosions.Num()==1?ActiveCombatExplosions.CreateConstIterator().Key().Get():nullptr;
+    bool Original=NativeParticlesUsed.Num()==2&&WeaponFX->GetInstanceCount()==0&&
+        Impact&&Impact->GetAsset()==ElectricImpactOrange&&Impact->GetComponentLocation().Equals(EnemyLocation(Orcs[0]));
     for(auto* Template:{M5VeteranLightning.Get(),M5VeteranMuzzle.Get()}) {
         Original&=NativeParticles.ContainsByPredicate([&](auto C){return C->Template==Template&&C->IsVisible();});
     }
-    Check(TEXT("the veteran shot uses the original orange beam and muzzle with one batched impact"),Original);
+    Check(TEXT("the veteran shot combines the original orange beam and muzzle with the Niagara impact"),Original);
     Pads[0].Cooldown=0;UpdateTowers(.11f);UpdateWeaponFX(0);
     const int32 MainBeams=NativeParticles.FilterByPredicate([&](auto C){return C->Template==M5VeteranLightning&&C->IsVisible();}).Num();
     Check(TEXT("a new shot replaces the same tower's previous main beam"),Effects.Num()==1&&MainBeams==1);

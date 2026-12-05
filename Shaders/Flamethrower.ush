@@ -1,0 +1,46 @@
+float4 VSFlamePuff(Texture2D Noise, SamplerState NoiseSampler, float2 UV, float SeedAndAge, float Coverage)
+{
+    if (SeedAndAge < 0)
+    {
+        float along = UV.x;
+        float across = abs(UV.y * 2 - 1);
+        float noise = Texture2DSample(Noise, NoiseSampler, float2(along * 2.2 + frac(-SeedAndAge), UV.y * .8)).r;
+        // Keep the original width at the bore, then open into the overlapping flame cards.
+        float spread = smoothstep(.02, .89, along);
+        float width = lerp(.313, .94 + (noise - .25) * .14, spread);
+        float profile = across / width;
+        float edge = 1 - smoothstep(lerp(.60, .30, spread), 1, profile);
+        float fade = smoothstep(0, .019, along) * (1 - smoothstep(.20, .98, along));
+        float density = lerp(.56, .96, smoothstep(.05, .63, noise));
+        float heat = (1 - smoothstep(.19, .94, profile)) * (.72 + .28 * noise);
+        return float4(lerp(float3(1.85, .42, .039), float3(3.8, 1.68, .31), heat), edge * fade * density * Coverage);
+    }
+
+    float age = frac(SeedAndAge);
+    float seed = floor(SeedAndAge);
+    float2 offset = frac(seed * float2(.618034, .414214));
+    float2 p = UV * 2 - 1;
+    float2 curl = float2(p.x + p.y * .21, p.y - p.x * .28);
+    float coarse = Texture2DSample(Noise, NoiseSampler, curl * .68 + offset + age * float2(.49, -.27)).r;
+    float eddies = Texture2DSample(Noise, NoiseSampler, p * 1.43 - offset + age * float2(-.33, .62)).r;
+    float fine = Texture2DSample(Noise, NoiseSampler, (p + (coarse - .5) * .26) * 2.96 + offset).r;
+    float2 distortion = (float2(coarse, eddies) - .27) * lerp(.16, .28, age);
+    float4 billow = Texture2DSample(Noise, NoiseSampler, .5 + curl * .43 + distortion);
+
+    float radius = length(p);
+    float middle = smoothstep(.11, .28, age) * (1 - smoothstep(.60, .90, age));
+    float silhouette = 1 - smoothstep(lerp(.58, .26, middle), .96, radius);
+    float density = .74 * billow.a + .36 * billow.r + .25 * eddies + .17 * fine - .43 * radius;
+    float breakup = lerp(.14, .35, smoothstep(.33, .93, age));
+    float opacity = silhouette * smoothstep(breakup, breakup + .37, density);
+    float ignition = lerp(.40, 1, smoothstep(0, .13, age));
+    float life = ignition * (1 - smoothstep(.63, 1, age));
+
+    float temperature = saturate((density - .14) * 1.17 + (coarse - .18) * .64) * (1 - .78 * smoothstep(.23, .97, age));
+    float3 ember = float3(.48, .027, .002);
+    float3 orange = float3(1.85, .28, .016);
+    float3 hot = float3(3.8, 1.68, .31);
+    float3 flame = lerp(ember, orange, smoothstep(0, .52, temperature));
+    flame = lerp(flame, hot, smoothstep(.39, .94, temperature));
+    return float4(flame, opacity * life * Coverage * .91);
+}

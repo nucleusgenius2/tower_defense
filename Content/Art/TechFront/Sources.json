@@ -313,6 +313,102 @@
       ]
     },
     {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\ng_virex_artillery_shockwave.png",
+      "output": "Content/Art/TechFront/HellcoreShockwave.png",
+      "sha256": "f87f66e9ce435403442c0288877be2ed0e9c9e93c91a0006eef914198111750f",
+      "original_size": [
+        1254,
+        1254
+      ],
+      "size": [
+        1254,
+        1254
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          254
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\blastwave.png",
+      "output": "Content/Art/TechFront/ArtilleryBlastwave.png",
+      "sha256": "f11e8c1918c7c3d027ba3fa521527276087719ac61a0a639e7a3904b1c23abc8",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\explosionwave.png",
+      "output": "Content/Art/TechFront/ArtilleryEjecta.png",
+      "sha256": "d38ecf9b166b3f3cf460e471da018f4332b684f895804f07c07767e0d77d13f5",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          76,
+          254
+        ],
+        [
+          76,
+          254
+        ],
+        [
+          76,
+          254
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
       "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\GPL\\Lups\\perlin_noise.jpg",
       "output": "Content/Art/TechFront/RocketExhaustNoise.png",
       "sha256": "d96f498453f95679952629913236ef8c4e4ff5cd7a0860fcfeb94046ba17b897",
@@ -1106,6 +1202,72 @@
         0.6618315577507019
       ],
       "piece": "RotortLeft2"
+    },
+    {
+      "source": "F:\\game3\\base\\spring\\bitmaps.sdz",
+      "output": "Content/Art/TechFront/MuzzleSide.png",
+      "sha256": "532a3fc202b104ff2961e4d6b40572200117b857a69fa45adc6bf8ebcdc1c0ed",
+      "original_size": [
+        256,
+        128
+      ],
+      "size": [
+        256,
+        128
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          214
+        ],
+        [
+          0,
+          213
+        ],
+        [
+          0,
+          213
+        ],
+        [
+          255,
+          255
+        ]
+      ],
+      "archive_entry": "bitmaps/muzzleside.tga",
+      "entry_sha256": "831e5ded946971f34684af8457848ec47ff82f6a1003faf57272e8b2eb77b746"
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\techfront_muzzle_smoke_axial.png",
+      "output": "Content/Art/TechFront/MuzzleSmokeAxial.png",
+      "sha256": "a23a1f5fb200241869daba41954108ee9cb13aa667f2e1a9a57af9a8d76ed9ec",
+      "original_size": [
+        512,
+        512
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          249
+        ],
+        [
+          0,
+          224
+        ]
+      ]
     }
   ],
   "weapon_definitions": {

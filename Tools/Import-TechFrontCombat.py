@@ -7,14 +7,39 @@ from pathlib import Path
 import argparse
 from collections import defaultdict
 import hashlib
+import io
 import json
 import math
 import struct
+import zipfile
 import zlib
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'Content/Art/TechFront'
+
+def import_muzzle_textures(source):
+    archive = source.parents[1] / 'base/spring/bitmaps.sdz'
+    entry = 'bitmaps/muzzleside.tga'
+    smoke = source / 'Bitmaps/ng/techfront_muzzle_smoke_axial.png'
+    with zipfile.ZipFile(archive) as bitmaps:
+        muzzle_data = bitmaps.read(entry)
+
+    records = []
+    for path, data, name in ((archive, muzzle_data, 'MuzzleSide'),
+                             (smoke, smoke.read_bytes(), 'MuzzleSmokeAxial')):
+        target = OUT / (name + '.png')
+        image = Image.open(io.BytesIO(data)).convert('RGBA')
+        assert max(image.size) <= 2048
+        image.save(target)
+        record = dict(source=str(path), output=target.relative_to(ROOT).as_posix(),
+                      sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                      original_size=image.size, size=image.size, data=False,
+                      channel_extrema=image.getextrema())
+        if path == archive:
+            record.update(archive_entry=entry, entry_sha256=hashlib.sha256(data).hexdigest())
+        records.append(record)
+    return records
 
 def connected_triangles(vertices, triangles):
     parents = list(range(len(vertices)))
@@ -85,7 +110,7 @@ def distant_wheel_faces(vertices, pivot, radius, triangles):
 def main(source):
     assert ROOT.drive.upper() == source.drive.upper() == 'F:'
     OUT.mkdir(parents=True, exist_ok=True)
-    records = []
+    records = import_muzzle_textures(source)
 
     def record(src, target, **extra):
         records.append(dict(source=str(src), output=str(target.relative_to(ROOT)).replace('\\', '/'),
@@ -108,7 +133,9 @@ def main(source):
     for src, name in [('ng/trail_guardian2.tga', 'GuardianTrail'), ('glow3.tga', 'Glow'),
                       ('ng/ng_beam_4.png', 'GiantBeam'), ('ng/edf_dreadnought.png', 'FortressBeam'),
                       ('ng/ng_beam_1.png', 'CommanderBeam'),
-                      ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps')]:
+                      ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps'),
+                      ('ng/ng_virex_artillery_shockwave.png', 'HellcoreShockwave'),
+                      ('ng/blastwave.png', 'ArtilleryBlastwave'), ('ng/explosionwave.png', 'ArtilleryEjecta')]:
         texture(source / 'Bitmaps' / src, name)
     texture(source / 'Bitmaps/GPL/Lups/perlin_noise.jpg', 'RocketExhaustNoise', data=True)
     texture(source / 'Bitmaps/ng/graysmoke.png', 'VehicleTrailSmoke', data=True)

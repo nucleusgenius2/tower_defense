@@ -1,0 +1,47 @@
+float2 TechFrontSmokeUV(float2 UV,float Frame) {
+    float2 Tile=float2(fmod(Frame,8),floor(Frame/8));
+    return (Tile+(UV*63+.5)/64)/8;
+}
+
+float2 ArtilleryMuzzleUV(float2 UV,float Frame) {
+    float2 Tile=float2(fmod(Frame,10),floor(Frame/10));
+    return (Tile*192+4.5+saturate(UV)*183)/float2(1920,1152);
+}
+
+float4 ShadeTechFrontMuzzle(Texture2D Flash,SamplerState FlashSampler,Texture2D Smoke,SamplerState SmokeSampler,
+                            Texture2D Artillery,SamplerState ArtillerySampler,
+                            float2 UV,float Style,float Age,float Frame) {
+    if(Style>8.5) {
+        float First=floor(Frame);
+        float4 A=Artillery.SampleLevel(ArtillerySampler,ArtilleryMuzzleUV(UV,First),0);
+        float4 B=Artillery.SampleLevel(ArtillerySampler,ArtilleryMuzzleUV(UV,min(First+1,59)),0);
+        float4 F=lerp(A,B,frac(Frame));
+        float Alpha=F.a*(1-smoothstep(.92,1,Age));
+        float Heat=1-smoothstep(.59,.84,Age);
+        float AfterPeak=1-.35*smoothstep(29./59.,.74,Age);
+        float3 Color=F.rgb*Alpha*(1.1+1.35*Heat)*AfterPeak;
+        return float4(Color,Alpha*lerp(.77,.11,Heat));
+    }
+    if(Style<3.5) {
+        float Mask=Texture2DSample(Flash,FlashSampler,UV).r;
+        bool Core=fmod(Style,2)>.5;
+        float Heat=saturate(Age*2.25);
+        float3 Hot=Core?float3(1,.94,.48):float3(1,.82,.32);
+        float3 Cool=float3(1,.38,.065);
+        float Fade=(1-Age)*(1-Age);
+        float Edge=smoothstep(0,.06,UV.x)*smoothstep(0,.06,1-UV.x);
+        // Zero opacity preserves the additive flash in the premultiplied pass.
+        return float4(lerp(Hot,Cool,Heat)*Mask*Edge*Fade*(Core?12:5.5),0);
+    }
+
+    float First=floor(Frame);
+    float4 A=Texture2DSample(Smoke,SmokeSampler,TechFrontSmokeUV(UV,First));
+    float4 B=Texture2DSample(Smoke,SmokeSampler,TechFrontSmokeUV(UV,First+1));
+    float4 Wisp=lerp(A,B,frac(Frame));
+    bool IsArtillery=Style<7.5;
+    float Coverage=Style<4.5?.88:Style<5.5?.78:Style<6.5?.62:IsArtillery?.51:.44;
+    float Alpha=Wisp.a*Coverage*(1-smoothstep(.40,1,Age));
+    float3 Tint=IsArtillery?lerp(float3(.067,.064,.060),float3(.32,.304,.28),Wisp.r)
+                           :lerp(float3(.064,.058,.050),float3(.22,.206,.183),Wisp.r);
+    return float4(Tint*Alpha,Alpha);
+}

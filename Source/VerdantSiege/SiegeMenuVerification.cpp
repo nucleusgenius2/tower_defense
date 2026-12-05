@@ -52,6 +52,7 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Gold=4242;Lives=87;Wave=3;WaveRemaining=48;Speed=2;GameTime=31.5f;SpawnClock=.0125f;Paused=true;
     SetRainyWeather(true);UpdateWeather(7.5f);
     Pads[4].Cooldown=.42f;Pads[4].Head->SetWorldRotation(FRotator(0,72,0));ToggleMenu();
+    Pads[4].Health=625.f;Pads[4].Repairing=true;
     Check(TEXT("save records an active wave with towers and projectiles"),SaveSlot(4));
     Reset();UpdateWeather(4.f);Gold=1;CameraFocus.X+=100;
     const bool Loaded=LoadSlot(4);
@@ -64,6 +65,8 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
         Corpses->GetInstanceCount()==1&&Effects.Num()==1&&Effects[0].Damage==128&&
         Orcs[0].Position.Equals(Position)&&Orcs[0].Phase==Phase&&Orcs[0].Health==23&&Orcs[0].Slow==1.75f&&
         Camera->GetComponentLocation().Equals(Eye,.01));
+    Check(TEXT("loading preserves tower HP and an already paid repair"),
+        Loaded&&Pads[4].Health==625.f&&Pads[4].Repairing);
     FTransform LoadedWreckPose;
     Check(TEXT("loading preserves the Hunter wreck pose and its remaining lifetime"),
         Loaded&&TankWrecks.Num()==1&&TankWrecks[0].ExpiresAt==44.5f&&HunterWrecks->GetInstanceCount()==1&&
@@ -92,8 +95,12 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
 
 // Exercise the actual HUD hit regions and callbacks in an isolated launch.
 void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
-    static int32 Stage=-10;static double Last=0,WeatherClickTime=0;static bool Passed=true;
+    static int32 Stage=-22;static double Last=0,WeatherClickTime=0;static bool Passed=true;
     static FTransform WeatherOverview;
+    static FTransform CommandOverview;
+    static FVector2D TowerPointer;
+    static int32 BalanceBeforeRepair=0;
+    static bool PreviousTestMode=false;
     static TArray<TSharedPtr<FJsonValue>> Checks;
     const double Now=FPlatformTime::Seconds();
     const double WorldTime=Game.GetWorld()->GetTimeSeconds();
@@ -114,6 +121,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     };
     auto* PC=Game.GetWorld()->GetFirstPlayerController();int32 Width=0,Height=0;PC->GetViewportSize(Width,Height);
     const double Scale=Width/1600.,H=Height/Scale;
+    const double CommandY=FMath::Max(116.,FMath::Min(H*.45,H-172*FMath::Min(1.,H/900.)-308))+47;
     auto Click=[&](double X,double Y){Game.PreviewPointer=FVector2D(X,Y)*Scale;Game.PreviewClick=true;};
     auto Shot=[&](const TCHAR* Name){FScreenshotRequest::RequestScreenshot(Dir/Name,true,false);};
     UProceduralMeshComponent* Puddles=nullptr;
@@ -132,8 +140,70 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.Camera->SetWorldLocationAndRotation(Focus+Offset,(-Offset).Rotation());
     };
     switch(Stage++) {
+    case -22: {
+        CommandOverview=Game.Camera->GetComponentTransform();
+        WeatherOverview=CommandOverview;
+        PreviousTestMode=Game.TestMode;
+        Game.TestMode=false;
+        Game.Gold=5000;
+        Game.Build(4,0);
+        Game.Pads[4].Health=500.f;
+        BalanceBeforeRepair=Game.Gold;
+        FocusWeather(Game.Pads[4].Position+FVector(0,0,80),3600.f);
+        Game.BeginPlacement(0);
+        Click(113,CommandY);
+        break;
+    }
+    case -21:
+        Check(TEXT("repair icon replaces construction and switches the cursor"),
+            Game.GetTowerCommand()==ESiegeTowerCommand::Repair&&Game.BuildKind==INDEX_NONE&&PC->CurrentMouseCursor==EMouseCursor::None);
+        Click(113,CommandY);
+        break;
+    case -20:
+        Check(TEXT("second click on a command cancels it and restores the cursor"),
+            Game.GetTowerCommand()==ESiegeTowerCommand::None&&PC->CurrentMouseCursor==PC->DefaultMouseCursor);
+        Click(113,CommandY);
+        break;
+    case -19:
+        PC->ProjectWorldLocationToScreen(Game.Pads[4].Position+FVector(0,0,45),TowerPointer);
+        Game.PreviewPointer=TowerPointer;
+        break;
+    case -18:
+        Shot(TEXT("TowerRepairCursor.png"));
+        break;
+    case -17:
+        Game.PreviewClick=true;
+        break;
+    case -16:
+        Check(TEXT("repair order uses the clicked tower and restores the default cursor"),
+            Game.Pads[4].Repairing&&Game.Pads[4].Health==500.f&&Game.Gold==BalanceBeforeRepair-30&&
+            Game.GetTowerCommand()==ESiegeTowerCommand::None&&PC->CurrentMouseCursor==PC->DefaultMouseCursor);
+        Game.PreviewPointer=FVector2D(-1,-1);
+        Shot(TEXT("TowerRepairing.png"));
+        break;
+    case -15:
+        Click(59,CommandY);
+        break;
+    case -14:
+        Game.PreviewPointer=TowerPointer;
+        break;
+    case -13:
+        Shot(TEXT("TowerSellCursor.png"));
+        break;
+    case -12:
+        Game.PreviewClick=true;
+        break;
+    case -11:
+        Check(TEXT("sale order through the HUD removes the tower and shows +$72"),
+            Game.Pads[4].Kind==INDEX_NONE&&Game.Gold==BalanceBeforeRepair-30+72&&
+            Game.GetTowerCommand()==ESiegeTowerCommand::None&&Game.Numbers.Num()==1&&Game.Numbers[0].Reward==72);
+        Shot(TEXT("TowerSold.png"));
+        Game.PreviewPointer=FVector2D(-1,-1);
+        break;
     case -10:
     {
+        Game.Reset();Game.TestMode=PreviousTestMode;
+        Game.Camera->SetWorldTransform(CommandOverview);
         Check(TEXT("weather starts in daylight"),!Game.IsRainyWeather());
         Game.WeatherCycleElapsed=0.0;
         Game.UpdateWeather(659.75f);

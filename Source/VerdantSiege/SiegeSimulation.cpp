@@ -58,8 +58,17 @@ ASiegeGameMode::ASiegeGameMode() {
     Corpses=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Corpses"));
     Corpses->SetCollisionEnabled(ECollisionEnabled::NoCollision);Corpses->SetCastShadow(false);Corpses->NumCustomDataFloats=1;
     WeaponFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SourceWeaponEffects"));WeaponFX->SetCollisionEnabled(ECollisionEnabled::NoCollision);WeaponFX->SetCastShadow(false);WeaponFX->NumCustomDataFloats=2;
+    MuzzleFX=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TechFrontMuzzleEffects"));
+    MuzzleFX->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MuzzleFX->SetCanEverAffectNavigation(false);
+    MuzzleFX->SetCastShadow(false);
+    MuzzleFX->NumCustomDataFloats=3;
     ProjectileCores=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SolidProjectileCores"));ProjectileCores->SetCollisionEnabled(ECollisionEnabled::NoCollision);ProjectileCores->SetCastShadow(false);ProjectileCores->NumCustomDataFloats=1;
     NativeTracers=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NewTracerProjectiles"));NativeTracers->SetCollisionEnabled(ECollisionEnabled::NoCollision);NativeTracers->SetCastShadow(false);
+    HellcoreProjectiles=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HellcoreProjectiles"));
+    HellcoreProjectiles->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HellcoreProjectiles->SetCanEverAffectNavigation(false);
+    HellcoreProjectiles->SetCastShadow(false);
     CombatSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CombatSmoke"));CombatSmoke->NumCustomDataFloats=2;
     TankDamageFire=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TankDamageFire"));
     TankDamageSmoke=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TankDamageSmoke"));
@@ -73,10 +82,11 @@ ASiegeGameMode::ASiegeGameMode() {
     }
     TankDamageSmoke->SetTranslucentSortPriority(1);
     MissileWakeMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("EDFMissileWake"));
+    ArtilleryWaveMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ArtilleryPressureWaves"));
     AirTrailMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("CopterAirTrail"));
     TankTrackMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TankTrackMarks"));
     TankDustMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TankTrackDust"));
-    for(auto* Mesh : {MissileWakeMesh.Get(),AirTrailMesh.Get(),TankTrackMesh.Get(),TankDustMesh.Get()}) {
+    for(auto* Mesh : {MissileWakeMesh.Get(),ArtilleryWaveMesh.Get(),AirTrailMesh.Get(),TankTrackMesh.Get(),TankDustMesh.Get()}) {
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Mesh->SetCanEverAffectNavigation(false);
         Mesh->SetCastShadow(false);
@@ -85,12 +95,9 @@ ASiegeGameMode::ASiegeGameMode() {
     TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
     TankBodies->SetMobility(EComponentMobility::Movable);
     TankBodies->SetHasPerInstancePrevTransforms(true);
-    TankBodies->SetCustomDepthStencilValue(1);
     TankBodies->NumCustomDataFloats=1;
     HunterRoadWheels=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterRoadWheels"));
     HunterSprockets=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterSprockets"));
-    for (auto* Wheels : {HunterRoadWheels.Get(), HunterSprockets.Get()})
-        Wheels->SetCustomDepthStencilValue(1);
     TankLensGlows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterLensGlows"));
     TankLensGlows->SetCastShadow(false);
     HunterWrecks=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterWrecks"));
@@ -112,11 +119,10 @@ ASiegeGameMode::ASiegeGameMode() {
 
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
-    // Use TSR at native resolution for moving units and subpixel vegetation.
+    // Stabilize subpixel terrain and vegetation during camera movement.
     // Apply these settings after user scalability settings.
     for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),AAM_TSR),
-        {TEXT("r.TemporalAA.Quality"),2},{TEXT("r.TemporalAASamples"),8},
-        {TEXT("r.TemporalAACurrentFrameWeight"),.1f},{TEXT("r.TSR.History.ScreenPercentage"),200},
+        {TEXT("r.TSR.History.ScreenPercentage"),200},
         {TEXT("r.Tonemapper.Sharpen"),.2f},
         {TEXT("r.Velocity.EnableVertexDeformation"),1},
         {TEXT("r.ScreenPercentage"),100},{TEXT("r.SecondaryScreenPercentage.GameViewport"),100},
@@ -130,6 +136,7 @@ void ASiegeGameMode::BeginPlay() {
     }
     SetActorHiddenInGame(false);
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));Crowd->SetStaticMesh(Plane);Corpses->SetStaticMesh(Plane);WeaponFX->SetStaticMesh(Plane);CombatSmoke->SetStaticMesh(Plane);
+    MuzzleFX->SetStaticMesh(Plane);
     for (auto* Layer : {TankDamageFire.Get(), TankDamageSmoke.Get(), FlamethrowerFire.Get(), FlamethrowerSmoke.Get()}) {
         Layer->SetStaticMesh(Plane);
     }
@@ -158,10 +165,11 @@ void ASiegeGameMode::BeginPlay() {
     Camera->PostProcessSettings.bOverride_AmbientOcclusionRadius=true;Camera->PostProcessSettings.AmbientOcclusionRadius=95;
     auto* PC=GetWorld()->GetFirstPlayerController();PC->bShowMouseCursor=true;PC->SetViewTarget(View);
 #if WITH_EDITOR
-    // Prime both fireball materials while the loading screen is visible.
+    // Prime the fireball and volume shaders while the loading screen is visible.
     for (UNiagaraSystem* System : TankExplosionSystems) {
         SpawnCombatExplosion(System, WorldAt(CameraFocus.X, CameraFocus.Y, 75.f));
     }
+    SpawnArtilleryDust(WorldAt(CameraFocus.X, CameraFocus.Y, 0.f), .2f);
 #endif
     AddTickPrerequisiteActor(PC);
     FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
@@ -407,29 +415,20 @@ bool ASiegeGameMode::Build(int32 Pad,int32 Kind) {
     if(!CanAfford(Cost)){Notice=TEXT("Недостаточно долларов для этой башни.");NoticeTime=2;return false;}
     if(!UsesTestRules())Gold-=Cost;
     Pads[Pad].Kind=Kind;Pads[Pad].Level=1;Pads[Pad].Cooldown=.1f;Pads[Pad].NextShotSound=0;
-    Pads[Pad].Aim=0;Pads[Pad].NextMuzzle=0;
+    Pads[Pad].Aim=0;Pads[Pad].BarrelAim=FRotator::ZeroRotator;Pads[Pad].NextMuzzle=0;
+    Pads[Pad].Health=FSiegePad::MaxHealth;Pads[Pad].Repairing=false;
     Pads[Pad].TowerId=NextTowerId++;Pads[Pad].Experience=0;CreateTower(Pad);return true;
 }
 void ASiegeGameMode::Upgrade(int32 Pad) {
     if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];
-    if(P.Kind<0||P.Level>=MaxTowerLevel)return;int32 Cost=100*P.Level;
+    if(P.Kind<0||P.Level>=MaxTowerLevel)return;const int32 Cost=UpgradeCost(P.Level);
     if(!CanAfford(Cost)){Notice=TEXT("Недостаточно долларов для улучшения.");NoticeTime=2;return;}
     if(!UsesTestRules())Gold-=Cost;
     ++P.Level;CreateTower(Pad);Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
 }
-void ASiegeGameMode::Sell(int32 Pad) {
-    if(!Pads.IsValidIndex(Pad)||Finished)return;auto& P=Pads[Pad];if(P.Kind<0)return;
-    if(!UsesTestRules())Gold+=FMath::FloorToInt((TowerCost(P.Kind)+50*P.Level*(P.Level-1))*.7f);
-    if(P.Kind==FlamethrowerTower) {
-        Effects.RemoveAllSwap([&P](const FSiegeEffect& Effect){
-            return Effect.Kind==FSiegeEffect::Flamethrower&&Effect.SourceTowerId==P.TowerId;
-        });
-        DrawFlamethrowers();
-    }
-    P.Kind=-1;P.Level=1;P.TowerId=0;P.Experience=0;CreateTower(Pad);
-}
 void ASiegeGameMode::Reset() {
     CancelPlacement();
+    SetTowerCommand(ESiegeTowerCommand::None);
     ClearCombatExplosions();
     for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
     NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
@@ -440,7 +439,6 @@ void ASiegeGameMode::Reset() {
     MissileWakes.Reset();MissileWakeTime=0;NextMissileWakeId=0;
     ClearVehicleTrails();
     bTankRenderTransformsMoved=false;
-    SetHunterDetailEnabled(false);
     HunterWrecks->ClearInstances();
     TankWrecks.Reset();
     TankBurnSmoke.Reset();
@@ -448,17 +446,16 @@ void ASiegeGameMode::Reset() {
     TankDamageSmoke->ClearInstances();
     UpdateWeaponFX(0);BonusTankWave=LegacyWaveSpawns=false;
     LastCopterColumn=INDEX_NONE;LastCopterRowX=0.f;
-    for(int32 I=0;I<Pads.Num();++I){Pads[I].Kind=-1;Pads[I].Level=1;Pads[I].TowerId=0;Pads[I].Experience=0;Pads[I].NextShotSound=0;CreateTower(I);}
+    for(int32 I=0;I<Pads.Num();++I)ClearTower(I);
     NextTowerId=1;
     WeatherCycleElapsed=0.0;
     Gold=600;Lives=MaxLives;Wave=Kills=Alive=WaveRemaining=TotalSpawned=Leaks=0;Finished=Stress=Paused=MenuOpen=false;Speed=1;Selected=-1;SpawnClock=Intermission=0;
 }
 void ASiegeGameMode::SetSpeed(){const float PreviousSpeed=Speed;Speed=Speed==1?2:Speed==2?3:1;UpdateCombatExplosionClock(PreviousSpeed);}
 
-void ASiegeGameMode::AddCombatNumber(const FSiegeOrc& Enemy,int32 Damage,int32 Reward) {
+void ASiegeGameMode::AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward) {
     if(Reward==0&&Numbers.Num()==MaxCombatNumbers)return;
-    const FVector Position=EnemyLocation(Enemy)+FVector(0,0,20);
-    if(Reward>0&&Enemy.Kind==0) {
+    if(Reward>0&&GroupInfantryReward) {
         FSiegeNumber* Group=nullptr;
         double NearestDistanceSquared=FMath::Square(InfantryRewardRadius);
         for(FSiegeNumber& Number:Numbers) {
@@ -475,13 +472,14 @@ void ASiegeGameMode::AddCombatNumber(const FSiegeOrc& Enemy,int32 Damage,int32 R
             Reward=0;
         }
     }
+    if(Damage<=0&&Reward<=0)return;
     if(Reward>0&&Numbers.Num()==MaxCombatNumbers) {
         const int32 DamageOnly=Numbers.IndexOfByPredicate([](const FSiegeNumber& Number){return Number.Reward==0;});
         Numbers.RemoveAt(DamageOnly==INDEX_NONE?0:DamageOnly,1,EAllowShrinking::No);
     }
     if(Numbers.Num()==MaxCombatNumbers)return;
     FSiegeNumber& Number=Numbers.Add_GetRef({Position,Damage,Reward});
-    if(Reward>0&&Enemy.Kind==0)Number.InfantryRewardBounds+=Position;
+    if(Reward>0&&GroupInfantryReward)Number.InfantryRewardBounds+=Position;
 }
 
 void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId) {
@@ -489,7 +487,7 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
     int32 Actual=FMath::Min(FMath::CeilToInt(O.Health),FMath::RoundToInt(Amount));O.Health-=Amount;
     const bool bKilled=O.Health<=0;
     const int32 Reward=bKilled?KillRewardByKind[O.Kind]:0;
-    AddCombatNumber(O,Actual,Reward);
+    AddCombatNumber(EnemyLocation(O)+FVector(0,0,20),Actual,Reward,O.Kind==0);
     if(bKilled) {
         O.Alive=false;--Alive;++Kills;Gold+=Reward;
         if(SourceTowerId>0)for(auto& P:Pads)if(P.Kind>=0&&P.TowerId==SourceTowerId) {
@@ -695,9 +693,7 @@ void ASiegeGameMode::UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,floa
         const auto& Enemy=Orcs[Target];
         Effect.TargetId=Enemy.Id;
         Effect.B=EnemyLocation(Enemy);
-        Pad->Aim=(Effect.B-Pad->Position).Rotation().Yaw;
-        Pad->Head->SetWorldRotation(FRotator(0,Pad->Aim,0));
-        Effect.A=TowerMuzzle(*Pad,0);
+        Effect.A=AimTower(*Pad,0,Effect.B);
         return true;
     };
 
@@ -719,32 +715,50 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
             continue;
         }
         FVector Destination=EnemyLocation(Orcs[Target]);
-        P.Aim=(Destination-P.Position).Rotation().Yaw;
-        P.Head->SetWorldRotation(FRotator(0,P.Aim,0));
-        const FVector Muzzle=TowerMuzzle(P,P.NextMuzzle);
+        const int32 MuzzleIndex=P.NextMuzzle;
         P.NextMuzzle=(P.NextMuzzle+1)%TowerModels[P.Kind].Muzzles.Num();
         if(P.Kind==FlamethrowerTower) {
+            P.Aim=(Destination-P.Position).Rotation().Yaw;
+            P.Head->SetWorldRotation(FRotator(0,P.Aim,0));
             // Keep the damage cadence when several render frames elapse per pulse.
             P.Cooldown=FMath::Max(0.f,P.Cooldown+TowerReload(P.Kind,P.Level));
-            FireFlamethrower(P,Muzzle);
+            FireFlamethrower(P,TowerMuzzle(P,MuzzleIndex));
             continue;
         }
+        const FVector Muzzle=AimTower(P,MuzzleIndex,Destination);
         const bool SustainedLaser=IsSustainedLaserTower(P.Kind);
         P.Cooldown=TowerReload(P.Kind,P.Level)+(SustainedLaser?LaserDuration:0.f);
         PlayTowerShot(P,Muzzle);
         const float Amount=TowerDamage(P),Radius=TowerSpec(P.Kind).Splash;
         const int32 FXKind=P.Kind==3?5:P.Kind==4?3:P.Kind==5?4:P.Kind==6?13:P.Kind==7?14:P.Kind;
         const bool Projectile=P.Kind==0||P.Kind==1||P.Kind==3||P.Kind==7;
+        const bool VeteranBeam=P.Kind==6&&IsVeteran(P);
         const float Life=Projectile?FMath::Max(.08f,float(FVector::Dist(Muzzle,Destination))/(P.Kind==0||P.Kind==7?5200.f:P.Kind==1?1800.f:2300.f)):SustainedLaser?LaserDuration:P.Kind==6?1.f:.17f;
         if(P.Kind==6)Effects.RemoveAllSwap([&P](const FSiegeEffect& Effect){return Effect.Kind==13&&Effect.SourceTowerId==P.TowerId;});
         Effects.Add({Muzzle,Destination,Life,Life,FXKind,Projectile||SustainedLaser?Amount:0,Orcs[Target].Id,Radius});
-        Effects.Last().SourceTowerId=P.TowerId;Effects.Last().VeteranBeam=P.Kind==6&&IsVeteran(P);
+        Effects.Last().SourceTowerId=P.TowerId;Effects.Last().VeteranBeam=VeteranBeam;
         Effects.Last().RetargetInfantry=SustainedLaser&&Orcs[Target].Kind==0;
-        if(P.Kind==1)Effects.Add({Muzzle,Destination,Life+1.4f,Life+1.4f,12,0,0,Life});
-        if(!Projectile) PlayCombatSound(P.Kind==6?ElectricImpactSound:LaserImpactSound,Destination,.75f);
+        const bool bVeteranArtillery=P.Kind==1&&IsVeteran(P);
+        Effects.Last().VeteranArtillery=bVeteranArtillery;
+        if (P.Kind==1) {
+            const float WakeLife=Life+(bVeteranArtillery?FSiegeEffect::HellcoreSmokeLifetime:FSiegeEffect::ArtillerySmokeLifetime);
+            Effects.Add_GetRef({Muzzle,Destination,WakeLife,WakeLife,FSiegeEffect::ArtilleryWake,0,0,Life}).VeteranArtillery=bVeteranArtillery;
+        }
+        if(P.Kind==6) SpawnElectricImpact(Destination, VeteranBeam);
+        else if(!Projectile) PlayCombatSound(LaserImpactSound,Destination,.75f);
         if(Projectile) {
-            const float FlashLightRadius=P.Kind==0||P.Kind==7?170.f:0.f;
-            Effects.Add({Muzzle,Muzzle,.075f,.075f,6,0,0,FlashLightRadius});
+            if(P.Kind==3) {
+                Effects.Add({Muzzle,Muzzle,.075f,.075f,6});
+            } else if(P.Kind==1) {
+                constexpr float Duration=FSiegeEffect::ArtilleryMuzzleSmokeDuration;
+                const FVector Forward=P.Barrel->GetForwardVector();
+                Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::ArtilleryMuzzle});
+            } else {
+                constexpr float Duration=.27f;
+                const FVector Forward=P.Barrel->GetForwardVector();
+                // UpdateWeaponFX ages shots in this same tick, after they are fired.
+                Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::MachineGunMuzzle});
+            }
         } else if(SustainedLaser) {
             Effects.Add({Destination,Destination,.25f,.25f,FXKind+6});
         } else if(Radius>0) {
@@ -860,6 +874,7 @@ void ASiegeGameMode::Tick(float Dt) {
         }
         if(!StartupRenderFence.IsFenceComplete()||++StartupStableFrames<3)return;
         WeaponFX->ClearInstances();ProjectileCores->ClearInstances();NativeTracers->ClearInstances();NativeParticlesUsed.Reset();FinishNativeWeapons();
+        HellcoreProjectiles->ClearInstances();
         TankDamageFire->ClearInstances();
         TankDamageSmoke->ClearInstances();
 #if WITH_EDITOR
@@ -873,6 +888,7 @@ void ASiegeGameMode::Tick(float Dt) {
         return;
     }
     UpdateWeather(Dt);
+    UpdateArtilleryDust(FMath::Min(Dt,.05f)*Speed);
     NoticeTime=FMath::Max(0.f,NoticeTime-Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))){SiegeVerifyMenuUI(*this);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))){ReviewCombat();return;}
@@ -895,7 +911,7 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::Nine))BeginPlacement(FlamethrowerTower);
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
-    if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();Selected=-1;}
+    if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;}
     if(PC->WasInputKeyJustPressed(EKeys::F9)){Reset();Stress=true;SpawnHorde(8000,true);}
     const FVector PreviousViewLocation=Camera->GetComponentLocation();
     FinishNativeWeapons();UpdateCamera(*PC,Dt);
@@ -906,11 +922,12 @@ void ASiegeGameMode::Tick(float Dt) {
         // Bounded substeps preserve collision constraints at 2x / 3x speed.
         int32 Steps=FMath::Max(1,FMath::CeilToInt(SimDt/.025f));
         for(int32 S=0;S<Steps;++S)Simulate(SimDt/Steps);
-        UpdateTowers(SimDt);UpdateCrowd();
+        UpdateTowers(SimDt);UpdateTowerHealth(SimDt);UpdateCrowd();
         DrawVehicleTrails();
         UpdateWeaponFX(SimDt);
         UpdateWaveProgress(FMath::Min(Dt,.25f));
         if(Finished) {
+            SetTowerCommand(ESiegeTowerCommand::None);
             Effects.RemoveAllSwap([](const FSiegeEffect& Effect){return Effect.Kind==FSiegeEffect::Flamethrower;});
             DrawFlamethrowers();
         }

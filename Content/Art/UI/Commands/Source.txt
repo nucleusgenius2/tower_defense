@@ -1,0 +1,8 @@
+Источники прежнего значка и кадров курсора ремонта из TechFront пользователя.
+Действующие значки нарисованы в Source/VerdantSiege/SiegeHUD.cpp.
+
+Repair.png
+F:/game3/games/techfront.sdd/LuaUI/images/ui/command_icons/repair.png
+
+RepairCursor0.png–RepairCursor5.png
+F:/game3/games/techfront.sdd/Anims/cursorrepair_0.png–cursorrepair_5.png

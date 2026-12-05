@@ -274,7 +274,7 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("painted stone texture stays out of the low grass canopy and sand"),PaintedOverlap==0);
         Check(TEXT("painted stone texture stays above the valley and out of the walkable mob route"),PaintedLowland==0&&LowestPaintedGround>150.f);
         UE_LOG(LogTemp,Display,TEXT("Painted highland audit: %d valley overlaps, %.1fcm lowest painted ground."),PaintedLowland,LowestPaintedGround);
-        Check(TEXT("native rendering uses TSR with a high resolution history"),
+        Check(TEXT("native rendering stabilizes the terrain with TSR and a high resolution history"),
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetInt()==100&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.SecondaryScreenPercentage.GameViewport"))->GetInt()==100&&
             IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"))->GetInt()==0&&
@@ -379,7 +379,29 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("reject occupied and invalid foundations"),!Build(1,0)&&!Build(-1,0)&&!Build(0,TowerTypes));
         Gold=0;Check(TEXT("reject unaffordable build"),!Build(2,0));Gold=5000;
         Upgrade(1);Upgrade(1);Upgrade(1);int32 Before=Gold;Upgrade(1);Check(TEXT("three upgrades capped at level 4"),Pads[1].Level==4&&Gold==Before);
-        Sell(1);Check(TEXT("sell clears foundation and returns investment fraction"),Pads[1].Kind==-1&&Gold==Before+504);
+        Sell(1);Check(TEXT("sale returns 60 percent of construction and upgrades and shows the actual refund"),
+            Pads[1].Kind==-1&&Pads[1].Parts.IsEmpty()&&Gold==Before+432&&Numbers.Num()==1&&
+            Numbers[0].Reward==432&&Numbers[0].Damage==0);
+        Numbers.Reset();Build(1,0);
+        Check(TEXT("replacement tower starts at 1000 HP and needs no repair"),
+            Pads[1].Health==FSiegePad::MaxHealth&&!Repair(1));
+        Pads[1].Health=500.f;Gold=29;
+        Check(TEXT("half a base tower repair costs $30, takes 6 seconds and rejects insufficient funds"),
+            RepairCost(Pads[1])==30&&RepairSeconds(Pads[1])==6.f&&!Repair(1)&&Gold==29);
+        Gold=30;
+        Check(TEXT("starting repair charges once"),Repair(1)&&!Repair(1)&&Gold==0);
+        UpdateTowerHealth(3.f);
+        Check(TEXT("repair restores 250 HP in 3 seconds"),Pads[1].Health==750.f&&Pads[1].Repairing);
+        UpdateTowerHealth(3.f);
+        Check(TEXT("repair ends at 1000 HP"),Pads[1].Health==FSiegePad::MaxHealth&&!Pads[1].Repairing);
+        SpawnHorde(1);
+        Orcs[0].Health=1000.f;
+        Orcs[0].Position=FVector2f(Pads[1].Position.X+300,Pads[1].Position.Y);
+        UpdateTowers(.15f);UpdateTowerHealth(.15f);UpdateWeaponFX(.25f);
+        Check(TEXT("tower keeps full HP while firing and hitting a nearby enemy"),
+            Orcs[0].Health<1000.f&&Pads[1].Kind==0&&Pads[1].Health==FSiegePad::MaxHealth&&
+            Pads[4].Health==FSiegePad::MaxHealth);
+        Reset();Gold=5000;Build(4,1);Build(13,2);
         Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==48&&WavesLeft()==30);
         int32 Remaining=WaveRemaining;StartWave();Check(TEXT("reject simultaneous wave"),Wave==1&&WaveRemaining==Remaining);
         WaveRemaining=0;Stress=true;SpawnHorde(1200,true);
@@ -526,9 +548,7 @@ void ASiegeGameMode::Verify() {
         if(Stage==36&&!Numbers.IsEmpty()) {
             const int32 PreviousCount=Numbers.Num();
             Numbers[0].Age=.5f;
-            FSiegeOrc LaterInfantry;
-            LaterInfantry.Position=FVector2f(Numbers[0].Position.X,Numbers[0].Position.Y);
-            AddCombatNumber(LaterInfantry,60,50);
+            AddCombatNumber(Numbers[0].Position,60,50,true);
             Check(TEXT("a later infantry kill at the same position starts its own reward"),Numbers.Num()==PreviousCount+1&&Numbers.Last().Reward==50);
         }
         DesignPhoto=true;Paused=true;PreviewPointer=FVector2D(-1,-1);PreviewTooltip=-1;

@@ -1,0 +1,63 @@
+#pragma once
+
+struct FArtilleryPressureWave {
+    float2 Rotate(float2 P, float Angle) {
+        float S, C;
+        sincos(Angle, S, C);
+        return float2(C * P.x - S * P.y, S * P.x + C * P.y);
+    }
+
+    float Mask(Texture2D Tex, SamplerState Sampler, float2 P) {
+        float4 Sample = Texture2DSample(Tex, Sampler, P * .5 + .5);
+        return dot(Sample.rgb, float3(.2126, .7152, .0722)) * Sample.a
+            * (1 - smoothstep(.85, 1, length(P)));
+    }
+
+    float4 Color(Texture2D Blast, SamplerState BlastSampler, Texture2D Ejecta, SamplerState EjectaSampler,
+                 float2 Offset, float2 Settings, float2 FrontAndSeed) {
+        float Age = saturate(Settings.x);
+        float Radius = length(Offset);
+        float2 P = Rotate(Offset / FrontAndSeed.x, FrontAndSeed.y);
+        float R = length(P);
+        float Ripples = sin(17 * P.x + 12 * P.y + Age * 7) * sin(20 * P.y - 4 * P.x);
+        float Crest = exp2(-pow((R - .97 + .035 * Ripples) / .13, 2));
+        float Pressure = Mask(Blast, BlastSampler, P * .89);
+        float Wake = Mask(Blast, BlastSampler, Rotate(P * 1.09, .63 + Age * .14));
+        float Dust = Mask(Ejecta, EjectaSampler, Rotate(P * 1.22, -.47 - Age * .08));
+        float Front = Crest * (.21 + Pressure * .79);
+        float Body = (1 - smoothstep(.48, .93, R)) * (.35 * Wake + .28 * Dust);
+        float Edge = (1 - smoothstep(.975, 1, Radius)) * (1 - smoothstep(1.015, 1.095, R));
+        float Envelope = smoothstep(0, .11, Age) * (1 - smoothstep(.53, 1, Age)) * Edge;
+        float3 Tint = float3(1, .24, .035);
+        float3 Highlight = float3(1, .76, .30);
+        float3 Emission = Tint * (1.15 * Body + .88 * Front) + Highlight * (.7 * Pressure * Front);
+        return float4(Emission, saturate((.81 * Front + .63 * Body) * Envelope));
+    }
+
+    float4 Hellcore(Texture2D Ring, SamplerState RingSampler, float2 Offset, float Age, float2 FrontAndSeed) {
+        float2 Local = Offset * (.83 / FrontAndSeed.x);
+        float R = length(Local);
+        float Falloff = smoothstep(.59, .675, R) * (1 - smoothstep(.728, .822, R));
+        Falloff *= (1 - smoothstep(.85, 1, Age)) * (1 - smoothstep(.97, 1, length(Offset)));
+        float Coverage = Mask(Ring, RingSampler, Rotate(Local, FrontAndSeed.y));
+        const float FlashAlpha = .45;
+        const float ExposureScale = .8;
+        float Energy = Coverage * FlashAlpha * .86 * ExposureScale;
+        float Glow = 2.02 * pow(Energy, .42);
+        float Crest = 2 * Energy * pow(Coverage, 5);
+        float Arrival = smoothstep(.20, .40, Age);
+        float Band = smoothstep(.640, .673, R) * (1 - smoothstep(.721, .767, R));
+        float Interior = 1 - smoothstep(.725, .767, R);
+        float Body = 1 - .65 * (1 - Arrival) * Interior;
+        float3 Tint = float3(.2385, .48685, .95);
+        float3 Emission = (Tint * Glow + Crest) * Falloff * Body;
+        float BandLight = Band * Arrival * 4 * FlashAlpha * ExposureScale * Falloff * .65;
+        float Headroom = max(0, .55 - Emission.r) / Tint.r;
+        Emission += Tint * min(BandLight, Headroom);
+        // Match the bright cyan crest and blue fringe under Unreal's filmic tonemapper.
+        float CrestBand = smoothstep(.645, .676, R) * (1 - smoothstep(.740, .780, R));
+        float CrestDetail = smoothstep(.50, .83, Coverage) * CrestBand;
+        Emission *= lerp(float3(.28, .64, 1.52), float3(.62, 3.45, 4.05), CrestDetail);
+        return float4(Emission, Glow * .18 * Falloff);
+    }
+};
