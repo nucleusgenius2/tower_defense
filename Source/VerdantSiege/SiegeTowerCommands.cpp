@@ -75,10 +75,15 @@ void ASiegeGameMode::ClearTower(int32 Pad) {
     FSiegePad& Tower=Pads[Pad];
     const int32 TowerId=Tower.TowerId;
     const bool WasFlamethrower=Tower.Kind==FlamethrowerTower;
-    if(TowerId>0)Effects.RemoveAllSwap([TowerId](const FSiegeEffect& Effect) {
-        return Effect.SourceTowerId==TowerId&&
-            (Effect.IsSustainedLaser()||Effect.Kind==FSiegeEffect::Flamethrower||Effect.Kind==13);
-    });
+    if(TowerId>0) {
+        if(const auto* Beam=Effects.FindByPredicate([TowerId](const FSiegeEffect& Effect) {
+            return Effect.SourceTowerId==TowerId&&(Effect.IsSustainedLaser()||Effect.Kind==13);
+        }))FadeEnergyImpact(*Beam,Beam->MaxLife-Beam->Life,0.f);
+        Effects.RemoveAllSwap([TowerId](const FSiegeEffect& Effect) {
+            return Effect.SourceTowerId==TowerId&&
+                (Effect.IsSustainedLaser()||Effect.Kind==FSiegeEffect::Flamethrower||Effect.Kind==13);
+        });
+    }
     const FVector Position=Tower.Position;
     Tower.Kind=INDEX_NONE;
     CreateTower(Tower);

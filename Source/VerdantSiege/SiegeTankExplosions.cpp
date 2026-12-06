@@ -28,8 +28,6 @@ constexpr float CopterBurstDuration = .68f;
 constexpr float CopterMissileBurstDuration = .46f;
 constexpr float CopterExplosionPlaybackRate = 3.f;
 constexpr float CopterMissilePlaybackRate = 4.f;
-constexpr float ElectricImpactScale = .22f; // Scales emitter positions. Sprite sizes are authored in the impact assets.
-constexpr float ElectricImpactEmissionWindow = .24f;
 
 UNiagaraSystem* LoadExplosion(const TCHAR* Path) {
     auto* System = LoadObject<UNiagaraSystem>(nullptr, Path);
@@ -72,8 +70,6 @@ void ASiegeGameMode::LoadCombatExplosions() {
     CopterFireball = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_CopterAirBurstNoRefraction.NS_CopterAirBurstNoRefraction"));
     CopterFireballAlternate = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_CopterAirBurstAlternateNoRefraction.NS_CopterAirBurstAlternateNoRefraction"));
     CopterMissileFireball = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_CopterMissileBurstNoRefraction.NS_CopterMissileBurstNoRefraction"));
-    ElectricImpactBlue = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_ElectricImpactBlue.NS_ElectricImpactBlue"));
-    ElectricImpactOrange = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_ElectricImpactOrange.NS_ElectricImpactOrange"));
     for (const TCHAR* Name : {TEXT("destroy_unit_medium"), TEXT("destroy_unit_medium_2"), TEXT("destroy_unit_medium_3"), TEXT("destroy_unit_medium_4")}) {
         TankDeathSounds.Add(LoadTechFrontSound(TEXT("Explosions"), Name));
     }
@@ -103,7 +99,7 @@ bool ASiegeGameMode::CombatExplosionsCompiling() {
     for (UNiagaraSystem* System : {TankExplosionSystems[0].Get(), TankExplosionSystems[1].Get(),
                                   ArtilleryExplosion.Get(), ArtilleryGroundWave.Get(), VeteranArtilleryExplosion.Get(),
                                   CopterFireball.Get(), CopterFireballAlternate.Get(),
-                                  CopterMissileFireball.Get(), ElectricImpactBlue.Get(), ElectricImpactOrange.Get()}) {
+                                  CopterMissileFireball.Get()}) {
         if (!System) continue;
         System->PollForCompilationComplete();
         bPending |= System->HasOutstandingCompilationRequests(true);
@@ -128,11 +124,6 @@ void ASiegeGameMode::SpawnCopterExplosion(FVector Position) {
 
 void ASiegeGameMode::SpawnCopterMissileImpact(FVector Position) {
     SpawnCombatExplosion(CopterMissileFireball, Position);
-}
-
-void ASiegeGameMode::SpawnElectricImpact(FVector Position, bool bVeteran) {
-    SpawnCombatExplosion(bVeteran ? ElectricImpactOrange.Get() : ElectricImpactBlue.Get(), Position);
-    PlayCombatSound(ElectricImpactSound, Position, .75f);
 }
 
 void ASiegeGameMode::SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge) {
@@ -204,12 +195,12 @@ void ASiegeGameMode::LoadTowerShotSounds() {
     LoadShots(0, {TEXT("SMG_Shot_1"), TEXT("SMG_Shot_3"), TEXT("SMG_Shot_4"),
         TEXT("SMG_Shot_6"), TEXT("SMG_Shot_7"), TEXT("SMG_Shot_10")});
     LoadShots(1, {TEXT("Artillery_Battleship"), TEXT("Artillery_Field"), TEXT("Artillery_Stationary")});
-    LoadShots(2, {TEXT("Giant_Laser")});
+    LoadShots(FortressTower, {TEXT("Fortress_Laser")});
+    VioletLaserShot=LoadTechFrontSound(TEXT("TowerShots"),TEXT("Giant_Laser"));
     LoadShots(3, {TEXT("AirDefense_1"), TEXT("AirDefense_2")});
-    LoadShots(4, {TEXT("Fortress_Laser")});
-    LoadShots(5, {TEXT("Siege_Laser")});
-    LoadShots(6, {TEXT("Electric_Beam")});
-    LoadShots(7, {TEXT("SMG_Shot_6"), TEXT("SMG_Shot_7"), TEXT("SMG_Shot_10"),
+    LoadShots(SiegeLaserTower, {TEXT("Siege_Laser")});
+    LoadShots(TeslaTower, {TEXT("Electric_Beam")});
+    LoadShots(TracerTower, {TEXT("SMG_Shot_6"), TEXT("SMG_Shot_7"), TEXT("SMG_Shot_10"),
         TEXT("SMG_Shot_1"), TEXT("SMG_Shot_3"), TEXT("SMG_Shot_4")});
 
     TowerShotConcurrency = NewObject<USoundConcurrency>(this);
@@ -226,7 +217,8 @@ void ASiegeGameMode::PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const {
 
     USoundWave* Sound = Shots->Variants[Pad.NextShotSound];
     Pad.NextShotSound = (Pad.NextShotSound + 1) % Shots->Variants.Num();
-    const bool bMachineGun = Pad.Kind == 0 || Pad.Kind == 7;
+    if(Pad.Kind==FortressTower&&IsVeteran(Pad)&&VioletLaserShot)Sound=VioletLaserShot;
+    const bool bMachineGun = Pad.Kind == 0 || Pad.Kind == TracerTower;
     UGameplayStatics::PlaySoundAtLocation(this, Sound, Muzzle, FRotator::ZeroRotator, bMachineGun ? .45f : 1.f,
         1.f, 0.f, ExplosionSoundAttenuation, bMachineGun ? MachineGunShotConcurrency.Get() : TowerShotConcurrency.Get());
 }
@@ -238,11 +230,9 @@ void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Positi
     if (System == TankExplosionSystems[1]) Scale = HunterAlternateScale;
     const bool bArtillery = System == ArtilleryExplosion || System == VeteranArtilleryExplosion;
     const bool bGroundWave = System == ArtilleryGroundWave;
-    const bool bElectricImpact = System == ElectricImpactBlue || System == ElectricImpactOrange;
     const bool bCopterExplosion = System == CopterFireball || System == CopterFireballAlternate;
     const bool bCopterMissileImpact = System == CopterMissileFireball;
     if (bArtillery) Scale = ArtilleryExplosionScale;
-    if (bElectricImpact) Scale = ElectricImpactScale;
     if (bCopterExplosion) Scale = CopterExplosionScale;
     if (bCopterMissileImpact) Scale = CopterMissileImpactScale;
     UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
@@ -258,7 +248,6 @@ void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Positi
     if (bArtillery || bGroundWave) EmissionWindow = ArtilleryEmissionWindow;
     if (bCopterExplosion) EmissionWindow = CopterBurstDuration;
     if (bCopterMissileImpact) EmissionWindow = CopterMissileBurstDuration;
-    if (bElectricImpact) EmissionWindow = ElectricImpactEmissionWindow;
     FTimerHandle& StopTimer = ActiveCombatExplosions.Add(Component);
     // Some archive emitters persist after deactivation. Bound their lifetime so the pool can reclaim them.
     const auto Stop = bCopterExplosion || bCopterMissileImpact ? &UNiagaraComponent::DeactivateImmediate : &UNiagaraComponent::Deactivate;

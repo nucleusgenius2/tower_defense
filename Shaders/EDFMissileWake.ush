@@ -1,12 +1,4 @@
 struct FEDFMissileWake {
-    float Density(Texture2D Smoke,SamplerState SmokeSampler,float Along,float Across,float Seed) {
-        // TechFront Shaders/ng_rocket_exhaust.frag.glsl, Typhoon-T (style 0).
-        float2 UV=float2(Along,Across*.12+Seed*7);
-        float Broad=Texture2DSample(Smoke,SmokeSampler,UV).g;
-        float Fine=Texture2DSample(Smoke,SmokeSampler,UV*2.07+float2(.31,.67)).r;
-        return .65*Broad+.35*Fine;
-    }
-
     float4 color(Texture2D Smoke,SamplerState SmokeSampler,float2 TrailUV,float2 AgeAndTaper,
                  float3 Axis,float RadiusInTextureUnits,float3 Normal,float3 View) {
         Axis=normalize(Axis);
@@ -14,47 +6,40 @@ struct FEDFMissileWake {
         float3 Ray=-normalize(View);
         float AlongRay=dot(Ray,Axis);
         float3 CrossRay=Ray-AlongRay*Axis;
-        float CrossLengthSquared=dot(CrossRay,CrossRay);
-        float3 Up=CrossLengthSquared>.0001 ? CrossRay*rsqrt(CrossLengthSquared)
-            : normalize(cross(Axis,abs(Axis.z)>.94 ? float3(0,1,0) : float3(0,0,1)));
-        float3 Side=cross(Axis,Up);
-        float Across=dot(Radial,Side);
-        float Footprint=fwidth(Across);
-        float Spread=1+.3*Footprint*Footprint;
-        float Chord=clamp(-2*dot(Radial,CrossRay)/max(.08,CrossLengthSquared),0,3.4);
+        float Chord=clamp(-2*dot(Radial,CrossRay)/max(.08,dot(CrossRay,CrossRay)),0,3.4);
         float Step=Chord/3;
         float Age=AgeAndTaper.x;
-        // The faster PVO missile needs a shorter onset to meet its existing jet.
-        float Appear=smoothstep(.2,2.5,Age*48);
-        float Fade=(1-smoothstep(.12,1,Age))*Appear*AgeAndTaper.y;
-
-        // Keep a continuous core and let the soft edges vary independently on each side.
-        float2 SmokeUV=float2(TrailUV.x*5.4,TrailUV.y*5.7+Across*.19);
-        float EdgeNoise=Texture2DSample(Smoke,SmokeSampler,SmokeUV).g;
-        float Edge=smoothstep(.23,.77,EdgeNoise);
-        float FeatherStart=lerp(.44,.84,Edge);
-        float FeatherEnd=lerp(.86,1.10,Edge);
-        float Cloud=Texture2DSample(Smoke,SmokeSampler,SmokeUV*1.63+float2(.37,.63)).r;
+        float Fade=smoothstep(0,.028,Age)*(1-smoothstep(.08,.98,Age))*AgeAndTaper.y;
+        float Expansion=smoothstep(.07,.47,Age);
+        float2 SmokeUV=float2(TrailUV.x*1.9,TrailUV.y*3.7);
+        // Orient the texture around the flight path in world space so the wisps hold their shape as the camera moves.
+        float3 Side=normalize(cross(Axis,abs(Axis.z)>.94 ? float3(0,1,0) : float3(0,0,1)));
+        float3 Up=cross(Side,Axis);
+        float3 Flow=Texture2DSample(Smoke,SmokeSampler,SmokeUV).rgb;
+        float2 Drift=(Flow.bg-.5)*float2(1.05,.55)*Expansion;
+        float3 Tint=lerp(float3(.47,.44,.40),float3(.32,.35,.38),Expansion);
 
         float Transmission=1;
         float3 Scattered=0;
-        // Apply the original crossfade and opacity through the round mesh section.
         [unroll] for(int I=0;I<3;++I) {
             float Travel=(I+.5)*Step;
             float3 At=Radial+Travel*CrossRay;
-            float Along=TrailUV.x+Travel*AlongRay*RadiusInTextureUnits;
-            float SampleAcross=.5+.5*Across+.30*dot(At,Up);
-            float SmokeDensity=Density(Smoke,SmokeSampler,Along,SampleAcross,TrailUV.y);
-            float Width=lerp(.82,1.16,SmokeDensity);
-            float SideDistance=abs(Across)/Width;
-            float Body=exp(-1.8*SideDistance*SideDistance/Spread)/sqrt(Spread);
-            float Alpha=(.55+.45*SmokeDensity)*Body*(1-smoothstep(FeatherStart,FeatherEnd,SideDistance));
-            float Extinction=1-pow(max(1-Alpha,.001),Fade*Step*lerp(.42,.58,Cloud));
+            float2 CrossSection=float2(dot(At,Side),dot(At,Up));
+            float2 SampleUV=SmokeUV+float2(Travel*AlongRay*RadiusInTextureUnits*1.9,
+                                          dot(CrossSection,float2(.29,.41)));
+            float2 Sample=Texture2DSample(Smoke,SmokeSampler,SampleUV).rg;
+            float RadialSquared=dot(CrossSection,CrossSection);
+            float Core=exp2(-4.5*RadialSquared);
+            float2 Displaced=(CrossSection-Drift)*float2(1.27,1);
+            float Wisp=exp2(-2.7*dot(Displaced,Displaced));
+            float Billow=smoothstep(.31,.73,.48*Flow.r+.31*Sample.r+.21*Sample.g);
+            float Fresh=.49*Core*(1-Expansion)*lerp(.68,1,Sample.r);
+            float Old=.62*Wisp*Expansion*lerp(.07,1,Billow);
+            float Feather=1-smoothstep(.55,1,RadialSquared);
+            float Extinction=1-exp2(-1.46*(Fresh+Old)*Feather*Fade*Step);
 
-            // Hold the dark exhaust phase for the whole PVO trail.
-            float Shade=saturate(.17+.62*SmokeDensity+.18*At.z+.28*(Cloud-.5));
-            float3 Soot=lerp(float3(.006,.007,.008),float3(.037,.041,.046),Shade);
-            Scattered+=Transmission*Extinction*Soot;
+            float Shade=.74+.25*Sample.r+.16*At.z;
+            Scattered+=Transmission*Extinction*Tint*Shade;
             Transmission*=1-Extinction;
         }
         float Opacity=1-Transmission;

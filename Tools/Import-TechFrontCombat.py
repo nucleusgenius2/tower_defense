@@ -132,12 +132,10 @@ def main(source):
 
     for src, name in [('ng/trail_guardian2.tga', 'GuardianTrail'), ('glow3.tga', 'Glow'),
                       ('ng/ng_beam_4.png', 'GiantBeam'), ('ng/edf_dreadnought.png', 'FortressBeam'),
-                      ('ng/brightblueexplo.tga', 'FortressImpact'),
                       ('ng/ng_beam_1.png', 'CommanderBeam'),
                       ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps'),
                       ('ng/ng_virex_artillery_shockwave.png', 'HellcoreShockwave')]:
         texture(source / 'Bitmaps' / src, name)
-    texture(source / 'Bitmaps/GPL/Lups/perlin_noise.jpg', 'RocketExhaustNoise', data=True)
     texture(source / 'Bitmaps/ng/graysmoke.png', 'VehicleTrailSmoke', data=True)
     texture(source / 'Bitmaps/tracks/EdfTrack1.bmp', 'HunterGroundTrack', data=True)
 

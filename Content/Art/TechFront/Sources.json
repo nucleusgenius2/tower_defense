@@ -249,38 +249,6 @@
       ]
     },
     {
-      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\brightblueexplo.tga",
-      "output": "Content/Art/TechFront/FortressImpact.png",
-      "sha256": "9b000f97fee30e515a4d824400fcb587ee2fe2d9993279d3aebe66f9361e5063",
-      "original_size": [
-        128,
-        128
-      ],
-      "size": [
-        128,
-        128
-      ],
-      "data": false,
-      "channel_extrema": [
-        [
-          1,
-          255
-        ],
-        [
-          2,
-          255
-        ],
-        [
-          6,
-          255
-        ],
-        [
-          255,
-          255
-        ]
-      ]
-    },
-    {
       "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\ng_beam_1.png",
       "output": "Content/Art/TechFront/CommanderBeam.png",
       "sha256": "88177c5d821fd022d9e351a880357b514dad3ac1bebae292c70c9e3fd0910f04",
@@ -373,38 +341,6 @@
         [
           0,
           254
-        ]
-      ]
-    },
-    {
-      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\GPL\\Lups\\perlin_noise.jpg",
-      "output": "Content/Art/TechFront/RocketExhaustNoise.png",
-      "sha256": "d96f498453f95679952629913236ef8c4e4ff5cd7a0860fcfeb94046ba17b897",
-      "original_size": [
-        256,
-        256
-      ],
-      "size": [
-        256,
-        256
-      ],
-      "data": true,
-      "channel_extrema": [
-        [
-          34,
-          218
-        ],
-        [
-          31,
-          208
-        ],
-        [
-          204,
-          255
-        ],
-        [
-          255,
-          255
         ]
       ]
     },
