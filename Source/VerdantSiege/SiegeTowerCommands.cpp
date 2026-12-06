@@ -31,11 +31,13 @@ FVector ASiegeGameMode::TowerStatusAnchor(const FSiegePad& Pad) {
 void ASiegeGameMode::SetTowerCommand(ESiegeTowerCommand Command) {
     if(Command!=ESiegeTowerCommand::None) {
         if(Finished||MenuOpen)return;
+        CancelAbilityInput();
         CancelPlacement();
         Selected=INDEX_NONE;
     }
     if(TowerCommand==Command)return;
     TowerCommand=Command;
+    TowerCommandStart=GetWorld()->GetRealTimeSeconds();
     if(auto* PC=GetWorld()->GetFirstPlayerController())
         PC->CurrentMouseCursor=Command==ESiegeTowerCommand::None?PC->DefaultMouseCursor.GetValue():EMouseCursor::None;
 }

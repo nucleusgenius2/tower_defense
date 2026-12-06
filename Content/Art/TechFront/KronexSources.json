@@ -1,0 +1,122 @@
+{
+  "source_root": "F:/game3/games/techfront.sdd",
+  "files": [
+    {
+      "source": "Objects3d/Virex/experimental/Kronex.s3o",
+      "output": "Content/Art/TechFront/KronexRig.bin",
+      "sha256": "d9792d20f9accd7acb21b6483a9eb37afa3c2893ffb529c3c427ddf257fb6668",
+      "pieces": [
+        "Base",
+        "Pelvis",
+        "Body",
+        "Turret",
+        "TurretMGun",
+        "lBkLeg1",
+        "lBkLeg2",
+        "lBkLeg3",
+        "lBkLeg4",
+        "lFrLeg1",
+        "lFrLeg2",
+        "lFrLeg3",
+        "lFrLeg4",
+        "lMidLeg1",
+        "lMidLeg2",
+        "lMidLeg3",
+        "lMidLeg4",
+        "rBkLeg1",
+        "rBkLeg2",
+        "rBkLeg3",
+        "rBkLeg4",
+        "rFrLeg1",
+        "rFrLeg2",
+        "rFrLeg3",
+        "rFrLeg4",
+        "rMidLeg1",
+        "rMidLeg2",
+        "rMidLeg3",
+        "rMidLeg4",
+        "BodyDeckPlate"
+      ]
+    },
+    {
+      "source": "Scripts/Virex/experimental/scriptKronex.bos",
+      "output": "Content/Art/TechFront/KronexRig.bin",
+      "sha256": "cbda27208e18cec109b7b8772fdb78e860d2a681286ee436e7d8460c36d902e3",
+      "clip": "Walk",
+      "samples": 92,
+      "cycle_start": 62,
+      "sample_rate": 30
+    },
+    {
+      "source": "UnitTextures/Virex/experimental/Kronex.dds",
+      "output": "Content/Art/TechFront/KronexColor.png",
+      "sha256": "5374377f62acecdfcc6060eb71c4642b881acc681e00b6147876accee9e16958",
+      "size": [
+        2048,
+        2048
+      ],
+      "srgb": true
+    },
+    {
+      "source": "UnitTextures/Virex/experimental/Kronex_2.dds",
+      "output": "Content/Art/TechFront/KronexSurface.png",
+      "sha256": "c5829c7d4ca5a11a848c7322583386063acf5898b8a639bc1b7d5ce05224bb0b",
+      "size": [
+        2048,
+        2048
+      ],
+      "srgb": false,
+      "output_sha256": "8dc833dca71af40c1caefa2d2466114314af034e7ee39a09fd453be424f8c4ac",
+      "derivation": "Original emission in red. Reflection and baked abrasion in green."
+    },
+    {
+      "source": "UnitTextures/Virex/experimental/Kronex_Normal.dds",
+      "output": "Content/Art/TechFront/KronexNormal.png",
+      "sha256": "e952dede9cc79d0c4d38360761493e8cf09205782888d0911d5345a8e2a7efde",
+      "size": [
+        2048,
+        2048
+      ],
+      "srgb": false
+    },
+    {
+      "source": "Objects3d/dead/Virex/experimental/dead_Kronex.s3o",
+      "output": "Content/Art/TechFront/KronexWreck.bin",
+      "sha256": "3129b41e7c21a37d0ea67e66a57da11a9f4842c9cc43f237ea77540a1840effb",
+      "pieces": [
+        {
+          "name": "Body and remaining legs",
+          "triangles": 24826
+        },
+        {
+          "name": "Left rear leg",
+          "triangles": 4796
+        },
+        {
+          "name": "Rear deck plate",
+          "triangles": 78
+        },
+        {
+          "name": "Right front leg",
+          "triangles": 6694
+        }
+      ]
+    },
+    {
+      "source": "Features/dead/Virex/KronexDead.lua",
+      "output": "Content/Art/TechFront/KronexWreck.bin",
+      "sha256": "963bee57dcdb03e400cbbce7c59eef872df70a8565e35fc4724d6191ca52c9bd",
+      "feature": "kronex_dead"
+    },
+    {
+      "source": "UnitTextures/dead/Virex/DestroyedTank.dds",
+      "output": "Content/Art/TechFront/KronexWreckColor.png",
+      "sha256": "47e7de95135a3e3fb113f271368054730dccfa0cdc558f5285d37baba802262d",
+      "size": [
+        1024,
+        1024
+      ],
+      "srgb": false
+    }
+  ]
+}

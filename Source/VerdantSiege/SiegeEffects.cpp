@@ -10,7 +10,13 @@
 namespace {
 constexpr int32 GuardianImpactKind=15;
 constexpr int32 HellcoreHaloStyle=35;
-const FLinearColor EnergyColors[]={FLinearColor(.75f,.25f,1),FLinearColor(.3f,.7f,1),FLinearColor(1,.2f,.2f),FLinearColor(1,.23f,.02f)};
+constexpr int32 KronexLaserStyle=36,KronexLaserHitStyle=39;
+constexpr float KronexScanStyle=18.f,KronexScanSpotStyle=19.f;
+constexpr int32 BossSparkStyle=40,BossSparksPerBurst=6,BossSparkBurstBudget=8;
+constexpr float BossSparkLifetime=.24f;
+constexpr int32 KronexImpactPalette=4;
+const FLinearColor EnergyColors[]={FLinearColor(.75f,.25f,1),FLinearColor(.3f,.7f,1),
+    FLinearColor(1,.2f,.2f),FLinearColor(1,.23f,.02f),FLinearColor(.025f,.69f,1.f)};
 constexpr float MissileScale=3.2f;
 constexpr double WakeInterval=1.0/120;
 constexpr double WakeLifetime=1.16;
@@ -321,6 +327,12 @@ void ASiegeGameMode::UpdateTankHeadlights() {
     for(int32 I=HeadlightIndex;I<HeadlightLights.Num();++I)HeadlightLights[I]->SetVisibility(false);
 }
 
+void ASiegeGameMode::SpawnBossSparks(const FTransform& Part,const FSiegeBoss::FDamageSite& Site) {
+    if(BossSparkBursts.Num()==BossSparkBurstBudget)BossSparkBursts.RemoveAt(0);
+    const FVector Normal=Part.TransformVectorNoScale(Site.Normal).GetSafeNormal();
+    BossSparkBursts.Add({Part.TransformPosition(Site.Offset)+Normal*3.,Normal,GameTime});
+}
+
 void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     MissileWakeTime+=Dt;
     TMap<int32,int32> Targets;
@@ -399,9 +411,13 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     struct FVolume {FVector At;float Radius,Density;FLinearColor Albedo,Emission;};TArray<FVolume> Volumes;
     const FVector Facing=-Camera->GetForwardVector();
     const FQuat Billboard=FRotationMatrix::MakeFromXZ(Camera->GetRightVector(),Facing).ToQuat();
-    auto Quad=[&](FVector A,FVector B,float Width,int32 Kind,float Age) {
+    const auto BeamTransform=[&](FVector A,FVector B,float Width) {
         FVector D=B-A;const float Length=D.Size();
-        FX.Emplace(FRotationMatrix::MakeFromXZ(D.GetSafeNormal(),Facing).ToQuat(),(A+B)*.5,FVector(FMath::Max(.5f,Length)/100,Width/100,1));
+        return FTransform(FRotationMatrix::MakeFromXZ(D.GetSafeNormal(),Facing).ToQuat(),(A+B)*.5,
+            FVector(FMath::Max(.5f,Length)/100,Width/100,1));
+    };
+    auto Quad=[&](FVector A,FVector B,float Width,int32 Kind,float Age) {
+        FX.Add(BeamTransform(A,B,Width));
         Data.Emplace(Kind,Age);
     };
     auto Sprite=[&](FVector At,float Size,int32 Kind,float Age) {FX.Emplace(Billboard,At,FVector(Size/100,Size/100,1));Data.Emplace(Kind,Age);};
@@ -433,6 +449,95 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     auto Volume=[&](FVector At,float Radius,float Density,FLinearColor Albedo,FLinearColor Emission=FLinearColor::Black) {
         Volumes.Add({At,Radius,Density,Albedo,Emission});
     };
+    BossSparkBursts.RemoveAllSwap([this](const FBossSparkBurst& Burst) {
+        return GameTime-Burst.BirthTime>=BossSparkLifetime;
+    });
+    for(const auto& Burst:BossSparkBursts) {
+        const float Age=GameTime-Burst.BirthTime;
+        if(Age<.005f)continue;
+        FRandomStream Random(HashCombineFast(GetTypeHash(Burst.Origin),GetTypeHash(Burst.BirthTime)));
+        for(int32 Index=0;Index<BossSparksPerBurst;++Index) {
+            const float Lifetime=Random.FRandRange(.14f,BossSparkLifetime);
+            const FVector Velocity=Random.VRandCone(Burst.Normal,.43f)*Random.FRandRange(115.f,192.f);
+            const float Width=Random.FRandRange(1.8f,3.1f);
+            if(Age>=Lifetime)continue;
+            const auto Position=[&](float Time){return Burst.Origin+Velocity*Time-FVector(0,0,210.*Time*Time);};
+            Quad(Position(FMath::Max(0.f,Age-.048f)),Position(Age),Width,BossSparkStyle,Age/Lifetime);
+        }
+    }
+    TArray<int32,TInlineAllocator<2>> FiringKronex;
+    if(!Finished)for(const auto& Unit:Orcs) {
+        if(!Unit.Alive||Unit.Kind!=FSiegeOrc::KronexKind||Unit.KronexTowersBurned>=KronexTowerLimit||Unit.StunTimeLeft(GameTime)>0.f)continue;
+        const auto* Pose=KronexLastPose.Find(Unit.Id);
+        if(!Pose)continue;
+        const int32 Target=KronexTargetPad(Unit);
+        if(!EnemiesStopped()&&Unit.KronexFiring&&Pads.IsValidIndex(Target)) {
+            const FVector Muzzle=(*Pose)[FKronexBoss::GunPiece].TransformPosition({81.23,0,.77});
+            const auto& Tower=Pads[Target];
+            const FVector Contact=KronexTowerContact(Tower);
+            const FLinearColor Cyan=EnergyColors[KronexImpactPalette];
+            const float Pulse=.88f+.12f*FMath::Sin(GameTime*35.f);
+            Quad(Muzzle,Contact,38.f,KronexLaserStyle,0.f);
+            Sprite(Muzzle,47.f,KronexLaserHitStyle,Pulse);
+            EnergyImpact(Contact,KronexImpactPalette,FSiegeEffect::LaserImpactFrame(GameTime),Pulse*1.35f);
+            Light(Contact,Cyan,1.f*Pulse,340.f,12.f,0.f,FQuat::Identity,.15f,9.f);
+            Light(Muzzle,Cyan,.6f,240.f,8.f,0.f,FQuat::Identity,0.f,6.f);
+            for(float Along:{.28f,.55f,.80f}) Light(FMath::Lerp(Muzzle,Contact,Along),Cyan,.36f,240.f);
+            FiringKronex.Add(Unit.Id);
+            UpdateKronexBeamAudio(Unit.Id,Muzzle);
+            const float Scorch=1.f-Tower.Health/FSiegePad::MaxHealth;
+            if(Scorch>.25f) {
+                const float Age=FMath::Frac(GameTime*.72f);
+                Wisp(Contact+FVector(6*Age,-11*Age,25+80*Age),45+85*Age,Age,Age*.5f);
+            }
+        } else if(Target!=INDEX_NONE||(Unit.KronexTargetTowerId==0&&Unit.KronexScanElapsed>0.f)) {
+            const auto& Turret=(*Pose)[FKronexBoss::TurretPiece];
+            // Source atlas: red vertical lamp on the forward face of the turret.
+            const FVector Lens=Turret.TransformPosition({28.,-10.,5.});
+            const FVector Ahead=Turret.GetUnitAxis(EAxis::X);
+            const float Sweep=20.f*FMath::Sin(GameTime*2.3f+Unit.Id*.6f);
+            double Tracking=0.,ScanHeight=0.,ScanRange=1500.;
+            FVector TowerTop=FVector::ZeroVector,Across=FVector::ZeroVector;
+            if(Target!=INDEX_NONE) {
+                const auto& Tower=Pads[Target];
+                TowerTop=TowerStatusAnchor(Tower)-FVector(0,0,28);
+                const FVector ToTower=(TowerTop-Turret.GetLocation()).GetSafeNormal2D(UE_SMALL_NUMBER,Ahead);
+                Across=FVector::CrossProduct(FVector::UpVector,ToTower);
+                Tracking=FMath::SmoothStep(.82,.98,FVector::DotProduct(Ahead,ToTower));
+                ScanRange=FVector::Dist2D(Lens,TowerTop);
+                const double Progress=Unit.KronexScanElapsed/FKronexBoss::TargetScanSeconds;
+                ScanHeight=FMath::Lerp(Tower.Position.Z+16.,TowerTop.Z,Progress);
+            }
+            const auto ScanSpot=[&](const FVector& Point,float Size,float Strength) {
+                LaserImpacts.Emplace(Billboard,Point,FVector(Size/100.f,Size/100.f,1));
+                LaserImpactData.Append({KronexScanSpotStyle,Strength,0.f});
+            };
+            ScanSpot(Lens,37.f,1.2f);
+            for(int32 Ray=-1;Ray<=1;++Ray) {
+                const FVector Direction=Ahead.RotateAngleAxis(Sweep+Ray*22.f,FVector::UpVector);
+                const FVector Aim=Lens+Direction*(ScanRange*(Ray==0?1.:1450./1500.));
+                FVector End=WorldAt(Aim.X,Aim.Y,7.f);
+                if(Tracking>0.) {
+                    const FVector TowerSpot=FVector(TowerTop.X,TowerTop.Y,ScanHeight)+Ray*(Across*23.+FVector(0,0,6));
+                    End=FMath::Lerp(End,TowerSpot,Tracking);
+                }
+                // Put the spot on the first slope reached by the ray.
+                for(int32 Step=1;Step<16;++Step) {
+                    const FVector At=FMath::Lerp(Lens,End,Step/16.);
+                    const float Ground=Height(At.X,At.Y)+7.f;
+                    if(At.Z>Ground)continue;
+                    End=FVector(At.X,At.Y,Ground);
+                    break;
+                }
+                const float Strength=Ray==0?1.f:.64f;
+                LaserImpacts.Add(BeamTransform(Lens,End,Ray==0?13.f:10.f));
+                LaserImpactData.Append({KronexScanStyle,Strength,GameTime});
+                ScanSpot(End,44.f,Strength);
+                Light(End+FVector(0,0,11),FLinearColor(1.f,.018f,.018f),.31f*Strength,92.f);
+            }
+        }
+    }
+    StopKronexBeamAudio(FiringKronex);
     for(auto& E:Effects) {
         if(E.Kind==FSiegeEffect::Flamethrower) continue;
         const float T=FMath::Clamp(1-E.Life/FMath::Max(.001f,E.MaxLife),0.f,1.f);

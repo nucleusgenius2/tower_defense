@@ -2,10 +2,9 @@ Esc menu adapted from the user's Techfront game:
 F:/game3/games/techfront.sdd/LuaUI/widgets_rml/esc_menu.rml
 F:/game3/games/techfront.sdd/LuaUI/widgets_rml/esc_menu.rcss
 
-EscMenuFrame.png is the original 64x64 nine-patch frame:
+The previous menu used the original 64x64 nine-patch frame from:
 F:/game3/games/techfront.sdd/LuaUI/images/ui/interface/players_bar_frame.png
-Preserved 16px frame borders, centered panel, blue-grey buttons, red exit
-button, header close control and dimmed overlay. Save/load dialogs use five
-local slots for Verdant Siege, with overwrite/load confirmation.
+Verdant Siege renders its current panels and controls in Unreal Canvas.
+Save/load dialogs use five local slots, with overwrite/load confirmation.
 The single Pause/Continue action follows Techfront's PauseGame callback:
 toggle the manual pause state and update the label while keeping the menu open.

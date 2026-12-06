@@ -107,6 +107,45 @@ void ASiegeGameMode::AddTankBurn(int32 TankId,FVector2f Velocity,float& NextSmok
     TankBurnSmoke.Add({Origin+FVector(0,0,20),GameTime,(Seed-.5f)*64.f});
 }
 
+void ASiegeGameMode::AddKronexBurn(FSiegeOrc& Unit,const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire) {
+    const int32 Stage=FKronexBoss::DamageStage(Unit.Health,Unit.BossMaxHealth);
+    const auto* Pose=KronexLastPose.Find(Unit.Id);
+    if(Stage==0||!Pose)return;
+    const FVector Eye=Camera->GetComponentLocation();
+    const float CameraDistance=FVector::Dist(Eye,EnemyLocation(Unit));
+    const float Visibility=1.f-FMath::SmoothStep(NearDistance,FarDistance,CameraDistance);
+    if(Visibility<=0.f)return;
+    const FVector Lean=FVector(-Unit.Velocity.X,-Unit.Velocity.Y,0).GetClampedToMaxSize(FlameLeanSpeed);
+    const FVector Up=(-Billboard.GetAxisY()+Lean*(.35/FlameLeanSpeed)).GetSafeNormal();
+    const FQuat Rotation=FRotationMatrix::MakeFromYX(-Up,Billboard.GetAxisX()).ToQuat();
+    for(int32 Step=0;Step<Stage;++Step) {
+        const auto& Site=FKronexBoss::DamageSites[Step];
+        const FVector Anchor=(*Pose)[Site.Piece].TransformPosition(Site.Offset);
+        const float Seed=FMath::Frac(Unit.Id*.173f+Step*.618f);
+        const float Size=(Step==FKronexBoss::DamageStageCount-1?113.f:78.f)*(1.f+.22f*Seed);
+        const FVector Ray=Anchor+Up*(Size*.43f)-Eye;
+        const double DepthScale=1.-FMath::Min(.14,45./FMath::Max(1.,Ray.Size()));
+        const FTransform Card(Rotation,Eye+Ray*DepthScale,FVector(Size*.0072,Size*.01,1)*DepthScale);
+        Fire.Add({Card,FVector2f(FMath::Frac(GameTime*.64f+Seed)*64.f,Visibility*.96f)});
+    }
+    if(Paused||MenuOpen||Finished)return;
+    if(GameTime>=Unit.BossNextSmoke) {
+        const int32 Step=FMath::FloorToInt(Unit.BossNextSmoke/.27f)%Stage;
+        const auto& Site=FKronexBoss::DamageSites[Step];
+        const FVector Origin=(*Pose)[Site.Piece].TransformPosition(Site.Offset);
+        if(TankBurnSmoke.Num()==SmokeBudget)TankBurnSmoke.PopFront();
+        TankBurnSmoke.Add({Origin+FVector(0,0,23),GameTime,(Step-3)*11.f});
+        Unit.BossNextSmoke=GameTime+.27f;
+    }
+    if(Unit.BossNextSpark==0.f)Unit.BossNextSpark=GameTime+.55f;
+    if(GameTime>=Unit.BossNextSpark) {
+        const int32 Step=FMath::FloorToInt(Unit.BossNextSpark/.85f)%Stage;
+        const auto& Site=FKronexBoss::DamageSites[Step];
+        SpawnBossSparks((*Pose)[Site.Piece],Site);
+        Unit.BossNextSpark=GameTime+.85f;
+    }
+}
+
 void ASiegeGameMode::DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTankBurnSprite>& Fire) {
     while (!TankBurnSmoke.IsEmpty() && GameTime-TankBurnSmoke.First().BirthTime>=SmokeLifetime) {
         TankBurnSmoke.PopFront();

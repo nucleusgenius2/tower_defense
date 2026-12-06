@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeHUDStyle.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -24,7 +25,7 @@
 
 namespace {
 constexpr float InfantrySpriteScale = .96f;
-constexpr int32 KillRewardByKind[] = {50, 400, 250}; // Infantry, Hunter tank, helicopter.
+constexpr int32 KillRewardByKind[] = {50, 400, 250, 0, 1200}; // Kind 3 is reserved for old saves.
 constexpr int32 MaxCombatNumbers = 130;
 constexpr float InfantryRewardWindow = .35f;
 constexpr double InfantryRewardRadius = 400.0;
@@ -32,17 +33,24 @@ constexpr float OpeningPreparationTime=10.f;
 
 struct FConvoySlot {
     float X,Y;
-    int32 Kind;
 };
 
 constexpr float ConvoySpacing=480.f;
+constexpr float OpeningInfantrySpacing=360.f;
+constexpr float FirstConvoySpacing=330.f;
+constexpr float ConvoySpacingPerExtraUnit=12.f;
+constexpr float CombinedConvoySpacing=400.f;
+constexpr float CombinedConvoySpacingStep=35.f;
+constexpr float ConvoyAircraftOffset=90.f;
+constexpr float KronexRearOffset=235.f;
+constexpr int32 ConvoyTankSlots=2;
 constexpr float TankInfantryClearanceX=36.f*ASiegeGameMode::TankScale+37.5f;
 constexpr float TankInfantryClearanceY=16.f*ASiegeGameMode::TankScale+32.f;
 constexpr FConvoySlot ConvoySlots[]={
-    {0,-200,1},{-18,200,1},
-    {10,-76,0},{-25,78,0},{21,-23,0},{-18,25,0},{-58,-17,0},{-88,24,0},
-    {-132,-89,0},{-150,93,0},{-187,-153,0},{-219,-106,0},{-181,145,0},{-236,160,0},
-    {-244,-19,0},{-277,69,0},{-285,-131,0},{-320,109,0},
+    {0,-200},{-18,200},
+    {10,-76},{-25,78},{21,-23},{-18,25},{-58,-17},{-88,24},
+    {-132,-89},{-150,93},{-187,-153},{-219,-106},{-181,145},{-236,160},
+    {-244,-19},{-277,69},{-285,-131},{-320,109},
 };
 
 int32 LegacyWaveUnitKind(int32 Spawned) {
@@ -192,7 +200,7 @@ void ASiegeGameMode::BeginPlay() {
     Notice=TEXT("Выберите башню в меню, наведите на платформу и нажмите ЛКМ.");NoticeTime=9;
     VerifyMode=FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))
         ||FParse::Param(FCommandLine::Get(),TEXT("SiegeVegetationMotion"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeLightReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeVeteranReview"));
-    TestMode=!VerifyMode&&!FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))
+    TestMode=!VerifyMode&&!FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))&&!FParse::Param(FCommandLine::Get(),TEXT("SiegeAbilityReview"))
         &&FParse::Param(FCommandLine::Get(),TEXT("SiegeTest"));
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))) {
         if(auto* Limit=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))Limit->Set(0.f,ECVF_SetByCode);
@@ -297,21 +305,111 @@ void ASiegeGameMode::RegisterSpawnedEnemies(int32 First) {
     Crowd->MarkRenderStateDirty();
 }
 
-int32 ASiegeGameMode::TutorialWaveSize(int32 WaveNumber) {
+const ASiegeGameMode::FWaveDefinition ASiegeGameMode::TutorialWaves[TutorialWaveCount]={
+    { 56,EWaveFormation::Infantry},
+    { 64,EWaveFormation::Infantry},
+    { 72,EWaveFormation::Infantry},
+    { 74,EWaveFormation::GroundConvoy, 7, 1},
+    { 78,EWaveFormation::GroundConvoy, 8, 4,470.f},
+    { 80,EWaveFormation::GroundConvoy, 8, 5,440.f},
+    { 85,EWaveFormation::GroundConvoy, 8, 6,410.f},
+    { 90,EWaveFormation::GroundConvoy, 9, 7,420.f},
+    { 98,EWaveFormation::GroundConvoy, 9, 8},
+    {104,EWaveFormation::GroundConvoy, 9, 9},
+    {112,EWaveFormation::GroundConvoy, 9,10},
+    { 20,EWaveFormation::Tanks,ConvoyTankSlots,20,480.f},
+    {120,EWaveFormation::GroundConvoy,10,11},
+    {132,EWaveFormation::GroundConvoy,11,12},
+    {144,EWaveFormation::GroundConvoy,12,13},
+    {156,EWaveFormation::GroundConvoy,13,14},
+    {169,EWaveFormation::GroundConvoy,13,15},
+    {182,EWaveFormation::GroundConvoy,14,17},
+    {195,EWaveFormation::GroundConvoy,15,19},
+    { 38,EWaveFormation::Tanks,ConvoyTankSlots,38,320.f},
+    {221,EWaveFormation::GroundConvoy,17,23},
+    {234,EWaveFormation::GroundConvoy,18,26},
+    {252,EWaveFormation::GroundConvoy,18,28},
+    {270,EWaveFormation::GroundConvoy,18,30},
+    {288,EWaveFormation::GroundConvoy,18,32},
+    { 58,EWaveFormation::Tanks,ConvoyTankSlots,58,285.f},
+    {324,EWaveFormation::GroundConvoy,18,36},
+    {399,EWaveFormation::CombinedConvoy},
+    {420,EWaveFormation::CombinedConvoy},
+    {442,EWaveFormation::CombinedConvoy},
+};
+
+ASiegeGameMode::FWaveDefinition ASiegeGameMode::TutorialWaveDefinition(int32 WaveNumber,bool PreviousBalance) {
+    // Let an already saved wave finish with the size and formation it started with.
+    if(PreviousBalance) switch(WaveNumber) {
+    case 5: return {76,EWaveFormation::GroundConvoy,7,2};
+    case 6: return {80,EWaveFormation::GroundConvoy,8,3};
+    case 7: return {85,EWaveFormation::GroundConvoy,8,4};
+    case 8: return {90,EWaveFormation::GroundConvoy,9,5};
+    case 9: return {98,EWaveFormation::GroundConvoy,9,6};
+    case 10:return {104,EWaveFormation::GroundConvoy,9,7};
+    case 11:return {112,EWaveFormation::GroundConvoy,9,8};
+    case 12:return {117,EWaveFormation::GroundConvoy,10,9};
+    case 13:return {120,EWaveFormation::GroundConvoy,10,10};
+    case 14:return {132,EWaveFormation::GroundConvoy,11,11};
+    case 15:return {144,EWaveFormation::GroundConvoy,12,12};
+    case 16:return {156,EWaveFormation::GroundConvoy,13,13};
+    case 20:return {208,EWaveFormation::GroundConvoy,16,21};
+    case 26:return {306,EWaveFormation::GroundConvoy,18,34};
+    }
+    return TutorialWaves[WaveNumber-1];
+}
+
+int32 ASiegeGameMode::TutorialWaveSize(int32 WaveNumber,bool PreviousPlan,bool PreviousBalance) {
     if(WaveNumber<1||WaveNumber>TutorialWaveCount)return 0;
-    if(WaveNumber<FirstExpandedWave)return 48+(WaveNumber-1)*8;
-    if(WaveNumber<FirstAirWave)return (3+(WaveNumber-FirstExpandedWave)/2)*UE_ARRAY_COUNT(ConvoySlots);
-    return (2+WaveNumber-FirstAirWave)*CopterColumns;
+    if(!PreviousPlan)return TutorialWaveDefinition(WaveNumber,PreviousBalance).Size;
+    if(WaveNumber<FirstPreviousExpandedWave)return 48+(WaveNumber-1)*8;
+    if(WaveNumber<FirstPreviousAirWave)return (3+(WaveNumber-FirstPreviousExpandedWave)/2)*UE_ARRAY_COUNT(ConvoySlots);
+    return (2+WaveNumber-FirstPreviousAirWave)*CopterColumns;
 }
 
-bool ASiegeGameMode::IsMixedFormation() const {
-    return !Stress&&!BonusTankWave&&!LegacyWaveSpawns&&!InfantryOnlyWave&&Wave>0&&Wave<FirstAirWave;
+ASiegeGameMode::EWaveFormation ASiegeGameMode::WaveFormation() const {
+    if(Stress||BonusTankWave||LegacyWaveSpawns||Wave<1||Wave>TutorialWaveCount)return EWaveFormation::Infantry;
+    if(!PreviousWavePlan)return TutorialWaveDefinition(Wave,PreviousWaveBalance).Formation;
+    if(Wave>=FirstPreviousAirWave)return EWaveFormation::Aircraft;
+    return InfantryOnlyWave?EWaveFormation::Infantry:EWaveFormation::GroundConvoy;
 }
 
-float ASiegeGameMode::WaveRankInterval() const {
-    if(IsMixedFormation())return ConvoySpacing/InfantryMarchSpeed;
-    if(!LegacyWaveSpawns&&Wave>=FirstAirWave)return CopterSpacing/CopterSpeed;
-    return InfantryRankInterval;
+ASiegeGameMode::FWaveRank ASiegeGameMode::WaveRank(EWaveFormation Formation) const {
+    constexpr int32 GroundRankSize=UE_ARRAY_COUNT(ConvoySlots);
+    constexpr float GroundRankDepth=-ConvoySlots[GroundRankSize-1].X+9.f;
+    switch(Formation) {
+    case EWaveFormation::Tanks: {
+        const FWaveDefinition Plan=TutorialWaveDefinition(Wave,PreviousWaveBalance);
+        return {ConvoyTankSlots,Plan.RankSpacing,-ConvoySlots[ConvoyTankSlots-1].X,InfantryMarchSpeed};
+    }
+    case EWaveFormation::GroundConvoy: {
+        if(PreviousWavePlan)return {GroundRankSize,ConvoySpacing,GroundRankDepth,InfantryMarchSpeed};
+        const FWaveDefinition Plan=TutorialWaveDefinition(Wave,PreviousWaveBalance);
+        const int32 Size=Plan.GroundRankSize;
+        const float DefaultSpacing=Size<InfantryColumns?FirstConvoySpacing:
+            ConvoySpacing-(GroundRankSize-Size)*ConvoySpacingPerExtraUnit;
+        float Depth=0.f;
+        for(int32 I=0;I<Size;++I)Depth=FMath::Max(Depth,-ConvoySlots[I].X);
+        return {Size,Plan.RankSpacing>0.f?Plan.RankSpacing:DefaultSpacing,Depth+9.f,InfantryMarchSpeed};
+    }
+    case EWaveFormation::CombinedConvoy:
+        return {GroundRankSize+CopterColumns,CombinedConvoySpacing+(TutorialWaveCount-Wave)*CombinedConvoySpacingStep,
+            GroundRankDepth,InfantryMarchSpeed};
+    case EWaveFormation::Aircraft: return {CopterColumns,CopterSpacing,0.f,CopterSpeed};
+    default: {
+        const bool OpeningInfantry=Wave>=1&&Wave<=3&&!PreviousWavePlan&&!LegacyWaveSpawns;
+        return {InfantryColumns,OpeningInfantry?OpeningInfantrySpacing:InfantrySpacing,0.f,InfantryMarchSpeed};
+    }
+    }
+}
+
+bool ASiegeGameMode::IsRoadConvoy() const {
+    const EWaveFormation Formation=WaveFormation();
+    return Formation==EWaveFormation::Tanks||Formation==EWaveFormation::GroundConvoy||Formation==EWaveFormation::CombinedConvoy;
+}
+
+float ASiegeGameMode::CopterFlightSpeed() const {
+    return WaveFormation()==EWaveFormation::CombinedConvoy?InfantryMarchSpeed:CopterSpeed;
 }
 
 TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float FormationDepth) const {
@@ -344,39 +442,53 @@ TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float Formatio
     return NearestEntry>=MinX?TOptional<float>(NearestEntry):TOptional<float>();
 }
 
-void ASiegeGameMode::SpawnWaveRank(int32 Count,float Advance) {
-    const float RankX=WaveEntryX+Advance;
-    if(Wave>=FirstAirWave) {
+void ASiegeGameMode::SpawnWaveRank(EWaveFormation Formation,int32 Count,float RankX) {
+    if(Formation==EWaveFormation::Aircraft) {
         SpawnCopterRank(Count,RankX,140+Wave*22);
         return;
     }
-    if(!IsMixedFormation()) {
-        SpawnHorde(Count,false,Advance,WaveEntryX);
+    if(Formation==EWaveFormation::Infantry) {
+        SpawnHorde(Count,false,0.f,RankX);
         return;
     }
 
     const int32 First=Orcs.Num();
-    const int32 Group=(TutorialWaveSize(Wave)-WaveRemaining)/UE_ARRAY_COUNT(ConvoySlots);
+    const int32 RankSize=WaveRank(Formation).Size;
+    const int32 GroundCount=FMath::Min(Count,static_cast<int32>(UE_ARRAY_COUNT(ConvoySlots)));
+    const int32 Group=(TutorialWaveSize(Wave,PreviousWavePlan,PreviousWaveBalance)-WaveRemaining)/RankSize;
+    int32 RankTanks=Wave<=3?0:ConvoyTankSlots;
+    if(Formation==EWaveFormation::GroundConvoy&&!PreviousWavePlan) {
+        const FWaveDefinition Plan=TutorialWaveDefinition(Wave,PreviousWaveBalance);
+        const int32 FullRanks=Plan.Size/RankSize;
+        // Round cumulative Hunter counts to spread them across complete ranks with infantry escorts.
+        const int32 Half=FullRanks/2;
+        RankTanks=Count==RankSize?
+            ((Group+1)*Plan.HunterCount+Half)/FullRanks-(Group*Plan.HunterCount+Half)/FullRanks:0;
+    }
     const float Side=Group%2==0?1.f:-1.f;
     FRandomStream Rng(519+TotalSpawned);
-    for(int32 I=0;I<Count;++I) {
+    for(int32 I=0;I<GroundCount;++I) {
         FSiegeOrc O;
         O.Id=++TotalSpawned;
         O.Phase=Rng.FRandRange(0,80);
         const auto& Slot=ConvoySlots[I];
-        O.Kind=Slot.Kind;
-        O.Health=IsTank(O.Kind)?TankMaxHealth(Wave):60+Wave*7;
-        const float X=RankX+Slot.X+(O.Kind==0?Rng.FRandRange(-9,9):0.f);
-        const float Y=RoadCenter(X)+Side*Slot.Y+(O.Kind==0?Rng.FRandRange(-8,8):0.f);
+        const bool bTank=I<RankTanks;
+        O.Kind=bTank?1:0;
+        O.Health=bTank?TankMaxHealth(Wave):60+Wave*7;
+        const float X=RankX+Slot.X+(bTank?0.f:Rng.FRandRange(-9,9));
+        const float OffsetY=I<ConvoyTankSlots&&!bTank?Slot.Y*.62f:Slot.Y;
+        const float Y=RoadCenter(X)+Side*OffsetY+(bTank?0.f:Rng.FRandRange(-8,8));
         O.Position={X,Y};
         Orcs.Add(O);++Alive;
     }
     RegisterSpawnedEnemies(First);
+    if(Count>GroundCount)SpawnCopterRank(Count-GroundCount,RankX-ConvoyAircraftOffset,140+Wave*22);
 }
 
 void ASiegeGameMode::SpawnCopterRank(int32 Count,float X,float Health) {
     const int32 First=Orcs.Num();
     FRandomStream Rng(519+TotalSpawned);
+    const float FlightSpeed=CopterFlightSpeed();
     for(int32 I=0;I<Count;++I) {
         auto& Copter=Orcs.AddDefaulted_GetRef();
         Copter.Id=++TotalSpawned;
@@ -384,7 +496,7 @@ void ASiegeGameMode::SpawnCopterRank(int32 Count,float X,float Health) {
         Copter.Kind=2;
         Copter.Health=Health;
         Copter.Position={X,(I-(CopterColumns-1)*.5f)*CopterSpacing};
-        Copter.Velocity={CopterSpeed,0.f};
+        Copter.Velocity={FlightSpeed,0.f};
         ++Alive;
     }
     RegisterSpawnedEnemies(First);
@@ -405,16 +517,14 @@ void ASiegeGameMode::SpawnTestCopters() {
 }
 
 void ASiegeGameMode::SpawnWaveUnits(float Dt) {
-    const bool Mixed=IsMixedFormation();
-    const bool Airborne=!LegacyWaveSpawns&&Wave>=FirstAirWave;
-    const float MarchSpeed=Airborne?CopterSpeed:InfantryMarchSpeed;
-    const float Interval=WaveRankInterval();
-    const int32 RankSize=Mixed?UE_ARRAY_COUNT(ConvoySlots):Airborne?CopterColumns:InfantryColumns;
+    const EWaveFormation Formation=WaveFormation();
+    const FWaveRank Rank=WaveRank(Formation);
+    const float Interval=Rank.Interval();
     SpawnClock+=Dt;
     if(WaveRemaining<=0||SpawnClock<Interval)return;
 
-    const float FormationDepth=(Mixed?-ConvoySlots[UE_ARRAY_COUNT(ConvoySlots)-1].X:0.f)+
-        (Dt+Interval)*MarchSpeed;
+    const bool bKronexFinale=Wave==TutorialWaveCount&&Formation==EWaveFormation::CombinedConvoy&&!PreviousWavePlan;
+    const float FormationDepth=Rank.Depth+(Dt+Interval)*Rank.Speed;
     const TOptional<float> Entry=FindHiddenRoadEntry(WaveEntryX,FormationDepth);
     if(!Entry) {
         SpawnClock=Interval;
@@ -425,8 +535,8 @@ void ASiegeGameMode::SpawnWaveUnits(float Dt) {
     while(WaveRemaining>0&&SpawnClock>=Interval) {
         SpawnClock-=Interval;
         // Simulate advances the entire tick, so place the rank at its scheduled time within it.
-        const float Advance=(SpawnClock-Dt)*MarchSpeed;
-        int32 Count=FMath::Min(WaveRemaining,RankSize);
+        const float Advance=(SpawnClock-Dt)*Rank.Speed;
+        int32 Count=FMath::Min(WaveRemaining,Rank.Size);
         if(LegacyWaveSpawns) {
             Count=0;
             int32 Infantry=0;
@@ -435,8 +545,11 @@ void ASiegeGameMode::SpawnWaveUnits(float Dt) {
                 ++Count;
             }
             SpawnHorde(Count,false,Advance,WaveEntryX);
+        } else if(bKronexFinale&&WaveRemaining==1) {
+            SpawnKronex(WaveEntryX+Advance-KronexRearOffset);
         } else {
-            SpawnWaveRank(Count,Advance);
+            if(bKronexFinale) Count=FMath::Min(Count,WaveRemaining-1);
+            SpawnWaveRank(Formation,Count,WaveEntryX+Advance);
         }
         WaveRemaining-=Count;
     }
@@ -471,10 +584,12 @@ void ASiegeGameMode::StartWave() {
     if(!CanStartWave())return;
     ++Wave;
     LegacyWaveSpawns=false;
+    PreviousWavePlan=false;
+    PreviousWaveBalance=false;
     InfantryOnlyWave=false;
     WaveRemaining=TutorialWaveSize(Wave);
     WaveEntryX=WaveSpawnLimitX;
-    SpawnClock=WaveRankInterval();
+    SpawnClock=WaveRank(WaveFormation()).Interval();
     Intermission=0;
     LastCopterColumn=INDEX_NONE;
     NoticeTime=0;
@@ -522,10 +637,16 @@ void ASiegeGameMode::Upgrade(int32 Pad) {
 void ASiegeGameMode::Reset() {
     CancelPlacement();
     SetTowerCommand(ESiegeTowerCommand::None);
+    CancelAbilityInput();
+    AbilityProgress={};
+    AbilityLearnedAt=-1.;
+    StopKronexBeamAudio();
     ClearCombatExplosions();
     for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
     NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
     Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseExpirations.Reset();Effects.Reset();Numbers.Reset();
+    ResetKronexRender();
+    BossSparkBursts.Reset();
     CorpseBurnExpirations.Reset();InfantryBurnFire->ClearInstances();
     for (auto* Part : {HunterRoadWheels.Get(), HunterSprockets.Get(), CopterUpperRotors.Get(), CopterLowerRotors.Get()})
         Part->ClearInstances();
@@ -534,11 +655,12 @@ void ASiegeGameMode::Reset() {
     ClearVehicleTrails();
     bTankRenderTransformsMoved=false;
     HunterWrecks->ClearInstances();
+    for(const auto& Mesh:KronexWreckMeshes) Mesh->ClearInstances();
     TankWrecks.Reset();
     TankBurnSmoke.Reset();
     TankDamageFire->ClearInstances();
     TankDamageSmoke->ClearInstances();
-    UpdateWeaponFX(0);BonusTankWave=LegacyWaveSpawns=InfantryOnlyWave=false;
+    UpdateWeaponFX(0);BonusTankWave=LegacyWaveSpawns=PreviousWavePlan=PreviousWaveBalance=InfantryOnlyWave=false;
     LastCopterColumn=INDEX_NONE;LastCopterRowX=0.f;
     WaveEntryX=WaveSpawnLimitX;
     for(int32 I=0;I<Pads.Num();++I)ClearTower(I);
@@ -548,7 +670,7 @@ void ASiegeGameMode::Reset() {
 }
 void ASiegeGameMode::SetSpeed(){const float PreviousSpeed=Speed;Speed=Speed==1?2:Speed==2?3:1;UpdateCombatExplosionClock(PreviousSpeed);}
 
-void ASiegeGameMode::AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward) {
+void ASiegeGameMode::AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward,float DamageMultiplier) {
     if(Reward==0&&Numbers.Num()==MaxCombatNumbers)return;
     if(Reward>0&&GroupInfantryReward) {
         FSiegeNumber* Group=nullptr;
@@ -573,17 +695,37 @@ void ASiegeGameMode::AddCombatNumber(FVector Position,int32 Damage,int32 Reward,
         Numbers.RemoveAt(DamageOnly==INDEX_NONE?0:DamageOnly,1,EAllowShrinking::No);
     }
     if(Numbers.Num()==MaxCombatNumbers)return;
-    FSiegeNumber& Number=Numbers.Add_GetRef({Position,Damage,Reward});
+    FSiegeNumber& Number=Numbers.Add_GetRef({Position,Damage,Reward,DamageMultiplier});
     if(Reward>0&&GroupInfantryReward)Number.InfantryRewardBounds+=Position;
 }
 
 void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId) {
-    if(!Orcs.IsValidIndex(I))return;auto& O=Orcs[I];if(!O.Alive||!CanTarget(Kind,O.Kind))return;
-    if(O.Kind==0&&Kind==FlamethrowerTower&&Amount>0.f) O.BurnUntil=GameTime+InfantryBurnSeconds;
+    if(!Orcs.IsValidIndex(I)||Amount<=0.f)return;
+    auto& O=Orcs[I];
+    if(!O.Alive||!CanTarget(Kind,O.Kind))return;
+    if(O.Kind==0&&Kind==FlamethrowerTower)O.BurnUntil=GameTime+InfantryBurnSeconds;
+    ApplyEnemyDamage(I,Amount,TowerSpec(Kind).DamageType,SourceTowerId);
+}
+
+void ASiegeGameMode::ApplyEnemyDamage(int32 I,float Amount,ESiegeDamageType DamageType,int32 SourceTowerId) {
+    auto& O=Orcs[I];
+    const ESiegeArmorType ArmorType=O.ArmorType();
+    const float Multiplier=DamageMultiplier(DamageType,ArmorType);
+    Amount*=Multiplier;
+    const float PreviousHealth=O.Health;
     int32 Actual=FMath::Min(FMath::CeilToInt(O.Health),FMath::RoundToInt(Amount));O.Health-=Amount;
+    if(O.Kind==FSiegeOrc::KronexKind&&O.Health>0.f)OnKronexDamaged(O,PreviousHealth);
     const bool bKilled=O.Health<=0;
-    const int32 Reward=bKilled?KillRewardByKind[O.Kind]:0;
-    AddCombatNumber(EnemyLocation(O)+FVector(0,0,20),Actual,Reward,O.Kind==0);
+    if(!bKilled&&DamageType==ESiegeDamageType::Electric&&ArmorType==ESiegeArmorType::Experimental&&GameTime>=O.NextStunTime) {
+        if(++O.TeslaCharge==FSiegeOrc::TeslaHitsToStun) {
+            O.TeslaCharge=0;
+            O.NextStunTime=GameTime+FSiegeOrc::StunInterval;
+            O.Velocity=FVector2f::ZeroVector;
+        }
+    }
+    int32 Reward=bKilled?KillRewardByKind[O.Kind]:0;
+    if(Reward>0&&AbilityProgress.Find(ESiegeAbility::Bounty))Reward+=Reward/5;
+    AddCombatNumber(EnemyLocation(O)+FVector(0,0,20),Actual,Reward,O.Kind==0,Multiplier);
     if(bKilled) {
         O.Alive=false;--Alive;++Kills;Gold+=Reward;
         if(SourceTowerId>0)for(auto& P:Pads)if(P.Kind>=0&&P.TowerId==SourceTowerId) {
@@ -607,27 +749,32 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
             CorpseBurnExpirations.Add(bScorched?GameTime+CorpseBurnSeconds:0.f);
             PlayCombatSound(InfantryDeathSound,T.GetLocation(),.3f);
         } else if(IsTank(O.Kind)) {
-            AddTankWreck(O);
+            AddTankWreck(O,PreviousHealth);
             SpawnTankExplosion(O);
         } else if(O.Kind==2) {
             SpawnCopterExplosion(EnemyLocation(O));
+        } else if(O.Kind==FSiegeOrc::KronexKind) {
+            AddTankWreck(O,PreviousHealth);
+            SpawnKronexExplosion(O);
         }
     }
 }
 
 void ASiegeGameMode::Simulate(float Dt) {
+    if(EnemiesStopped()){SimMilliseconds=0;return;}
     const double Start=FPlatformTime::Seconds();
     VehicleTrailTime+=Dt;
     // Aircraft added on different ticks join the same moving row.
     if(LastCopterColumn!=INDEX_NONE&&WaveRemaining>0)LastCopterRowX+=CopterSpeed*Dt;
-    const bool MixedFormation=IsMixedFormation();
+    const bool RoadConvoy=IsRoadConvoy();
+    const float FlightSpeed=CopterFlightSpeed();
     const bool InfantryFormation=!Stress&&Wave>0;
     TArray<int32,TInlineAllocator<32>> GroundTanks;
     if(!Stress)for(int32 I=0;I<Orcs.Num();++I) {
         if(Orcs[I].Alive&&IsTank(Orcs[I].Kind))GroundTanks.Add(I);
     }
     TArray<int32> Leaders;
-    if(!MixedFormation) {
+    if(!RoadConvoy) {
         TArray<int32> TankQueues[3];Leaders.Init(-1,Orcs.Num());
         for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive&&IsTank(Orcs[I].Kind)) {
             auto& O=Orcs[I];if(O.TankLane<0)O.TankLane=FMath::Clamp(FMath::RoundToInt(O.Position.Y/185)+1,0,2);
@@ -642,16 +789,42 @@ void ASiegeGameMode::Simulate(float Dt) {
         Heads.Init(-1,NX*NY);
         for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive){int32 C=Cell(Orcs[I].Position);Orcs[I].Next=Heads[C];Heads[C]=I;}
     }
+    for(auto& Unit:Orcs) {
+        if(!Unit.Alive||Unit.Kind!=FSiegeOrc::KronexKind)continue;
+        if(Unit.StunTimeLeft(GameTime)>0.f) {
+            Unit.KronexHoldingPosition=true;
+            continue;
+        }
+        const bool bStopped=UpdateKronexAttack(Unit,Dt);
+        Unit.KronexHoldingPosition=bStopped;
+        Unit.KronexWalkBlend=FMath::FInterpConstantTo(Unit.KronexWalkBlend,bStopped?0.f:1.f,Dt,5.f);
+        if(bStopped)Unit.Velocity=FVector2f::ZeroVector;
+    }
     NextPositions.SetNumUninitialized(Orcs.Num());
     ParallelFor(Orcs.Num(),[&](int32 I){
         auto& O=Orcs[I];if(!O.Alive)return;
-        if(MixedFormation&&O.Kind!=2) {
+        if(O.Kind==FSiegeOrc::KronexKind&&O.KronexHoldingPosition) {
+            NextPositions[I]=O.Position;
+            return;
+        }
+        if((RoadConvoy&&O.Kind!=2)||O.Kind==FSiegeOrc::KronexKind) {
             O.Slow=FMath::Max(0.f,O.Slow-Dt);
-            const float X=O.Position.X+InfantryMarchSpeed*Dt;
+            float EndSpeed=InfantryMarchSpeed;
+            float Advance=EndSpeed*Dt;
+            if(O.Kind==FSiegeOrc::KronexKind) {
+                const bool bStopToScan=O.KronexTowersBurned<KronexTowerLimit;
+                const float Remaining=FMath::Max(.02f,static_cast<float>(O.KronexResumeDistance-O.TravelDistance));
+                const float BrakingSpeed=FMath::Sqrt(2.f*FKronexBoss::MarchAcceleration*Remaining);
+                const float Desired=bStopToScan?FMath::Min(InfantryMarchSpeed,FMath::Max(8.f,BrakingSpeed)):InfantryMarchSpeed;
+                EndSpeed=FMath::FInterpConstantTo(O.Velocity.X,Desired,Dt,FKronexBoss::MarchAcceleration);
+                Advance=(O.Velocity.X+EndSpeed)*.5f*Dt;
+                if(bStopToScan)Advance=FMath::Min(Advance,Remaining);
+            }
+            const float X=O.Position.X+Advance;
             const FVector2f P(X,O.Position.Y+(RoadCenter(X)-RoadCenter(O.Position.X)));
             if(Dt>0.f) {
                 O.InfantryHeading=P-O.Position;
-                O.Velocity=O.InfantryHeading/Dt;
+                O.Velocity={EndSpeed,O.InfantryHeading.Y/Dt};
             }
             NextPositions[I]=P;
             return;
@@ -668,7 +841,7 @@ void ASiegeGameMode::Simulate(float Dt) {
             NextPositions[I]=FVector2f(X,(O.TankLane-1)*185.f);return;
         }
         if(O.Kind==2) {
-            O.Velocity=FVector2f(CopterSpeed,0);
+            O.Velocity=FVector2f(FlightSpeed,0);
             NextPositions[I]=O.Position+O.Velocity*Dt;return;
         }
         O.Slow=FMath::Max(0.f,O.Slow-Dt);
@@ -719,10 +892,10 @@ void ASiegeGameMode::Simulate(float Dt) {
         for(int32 Index:GroundTanks) {
             const FVector2f Tank=NextPositions[Index];
             const float DistanceX=FMath::Abs(Position.X-Tank.X);
-            if(DistanceX>=TankInfantryClearanceX+(MixedFormation?0.f:85.f))continue;
+            if(DistanceX>=TankInfantryClearanceX+(RoadConvoy?0.f:85.f))continue;
             // The road bends under both columns. Allow for its curvature within the hull length.
-            const float CenterY=MixedFormation?Tank.Y+RoadCenter(Position.X)-RoadCenter(Tank.X):Tank.Y;
-            const float Clearance=MixedFormation?TankInfantryClearanceY+10.f:
+            const float CenterY=RoadConvoy?Tank.Y+RoadCenter(Position.X)-RoadCenter(Tank.X):Tank.Y;
+            const float Clearance=RoadConvoy?TankInfantryClearanceY+10.f:
                 TankInfantryClearanceY*(1.f-FMath::SmoothStep(TankInfantryClearanceX,TankInfantryClearanceX+85.f,DistanceX));
             if(FMath::Abs(Position.Y-CenterY)<Clearance) {
                 const float Side=Infantry.Position.Y<CenterY?-1.f:1.f;
@@ -736,7 +909,9 @@ void ASiegeGameMode::Simulate(float Dt) {
     }
     for(int32 I=Orcs.Num()-1;I>=0;--I) {
         auto& O=Orcs[I];if(!O.Alive)continue;
-        if(O.Kind>0) {
+        if(O.Kind==FSiegeOrc::KronexKind) {
+            O.TravelDistance+=FVector2f::Distance(O.Position,NextPositions[I]);
+        } else if(O.Kind>0) {
             O.TravelDistance+=NextPositions[I].X-O.Position.X;
             RecordVehicleTrail(O,NextPositions[I],Dt);
         }
@@ -838,6 +1013,16 @@ int32 ASiegeGameMode::FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly) co
     return Target;
 }
 
+FVector ASiegeGameMode::TowerAimPoint(FSiegePad& Pad,const FSiegeOrc& Enemy) const {
+    const float ScatterRadius=TowerSpec(Pad.Kind).ScatterRadius;
+    if(ScatterRadius<=0.f)return EnemyLocation(Enemy);
+
+    // Hold the offset while the tower is turning. Draw a new one for the next shell.
+    if(!Pad.ArtilleryOffset.IsSet())Pad.ArtilleryOffset=FVector2f(FMath::RandPointInCircle(ScatterRadius));
+    const FVector2f Impact=Enemy.Position+Pad.ArtilleryOffset.GetValue();
+    return WorldAt(Impact.X,Impact.Y,15.f);
+}
+
 void ASiegeGameMode::AddEnergyImpact(const FSiegeEffect& Beam,float Duration,float Age) {
     if(Age>=Duration)return;
     const int32 Kind=Beam.Kind==13?
@@ -899,7 +1084,7 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
             if(P.Kind==FlamethrowerTower&&P.Cooldown<=0)P.Cooldown=.08f;
             continue;
         }
-        const FVector Destination=EnemyLocation(Orcs[Target]);
+        const FVector Destination=TowerAimPoint(P,Orcs[Target]);
         if(!TurnTower(P,Destination,Dt)||P.Cooldown>0)continue;
         const int32 MuzzleIndex=P.NextMuzzle;
         P.NextMuzzle=(P.NextMuzzle+1)%TowerModels[P.Kind].Muzzles.Num();
@@ -930,6 +1115,7 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
         if (P.Kind==1) {
             const float WakeLife=Life+(bVeteranArtillery?FSiegeEffect::HellcoreSmokeLifetime:FSiegeEffect::ArtillerySmokeLifetime);
             Effects.Add_GetRef({Muzzle,Destination,WakeLife,WakeLife,FSiegeEffect::ArtilleryWake,0,0,Life}).VeteranArtillery=bVeteranArtillery;
+            P.ArtilleryOffset.Reset();
         }
         if(P.Kind==TeslaTower) PlayCombatSound(ElectricImpactSound,Endpoint,.75f);
         else if(!Projectile) PlayCombatSound(LaserImpactSound,Destination,.75f);
@@ -1025,7 +1211,10 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
     } else {
         CameraDragging=false;
         FVector2D Direction=Input.Keys;
-        if(Inside&&!Input.Dragging&&!Input.OtherMouseButton) {
+        const double HUDScale=Size.X/1600.;
+        const SiegeHUDStyle::FEdgeDocks Docks(float(Size.Y/HUDScale),TowerTypes,AbilityProgress.Learned.Num());
+        const bool OverDock=Docks.Covers(Input.Cursor/HUDScale,UsesTestRules()&&!Stress,AbilityMenuOpen);
+        if(Inside&&!Input.Dragging&&!Input.OtherMouseButton&&!OverDock) {
             const double Edge=FMath::Min(22.,FMath::Min(Size.X,Size.Y)*.025);
             const auto EdgeSpeed=[Edge](double Position,double Length) {
                 return FMath::Clamp((Position-Length+Edge)/Edge,0.,1.)-
@@ -1084,12 +1273,17 @@ void ASiegeGameMode::Tick(float Dt) {
     UpdateArtilleryDust(FMath::Min(Dt,.05f)*Speed);
     NoticeTime=FMath::Max(0.f,NoticeTime-Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))){SiegeVerifyMenuUI(*this);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeAbilityReview"))){ReviewAbilities();return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))){ReviewCombat();return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeVeteranReview"))){ReviewVeterancy();return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeLightReview"))){ReviewWeaponLighting();return;}
     auto* PC=GetWorld()->GetFirstPlayerController();
     FinishNativeWeapons();
-    if(PC->WasInputKeyJustPressed(EKeys::Escape)){ToggleMenu();FinishNativeWeapons();return;}
+    if(PC->WasInputKeyJustPressed(EKeys::Escape)) {
+        if(AbilityMenuOpen||AimedAbility!=ESiegeAbility::None)CancelAbilityInput();
+        else ToggleMenu();
+        FinishNativeWeapons();return;
+    }
     if(MenuOpen)return;
     if(PC->WasInputKeyJustPressed(EKeys::P))SetPaused(!Paused);
     if(PC->WasInputKeyJustPressed(EKeys::F))SetSpeed();
@@ -1103,24 +1297,30 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::Eight))BeginPlacement(FlamethrowerTower);
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
-    if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;}
+    if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();CancelAbilityInput();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;}
     if(PC->WasInputKeyJustPressed(EKeys::F9)){Reset();Stress=true;SpawnHorde(8000,true);}
     const FVector PreviousViewLocation=Camera->GetComponentLocation();
     FinishNativeWeapons();UpdateCamera(*PC,Dt);
     if(PC->WasInputKeyJustPressed(EKeys::F8))SpawnTestCopters();
+    if(PC->WasInputKeyJustPressed(EKeys::F7))LaunchKronexAttack();
     const float SimDt=FMath::Min(Dt,.05f)*Speed;
     if(!Paused&&!Finished) {
         GameTime+=SimDt;
-        if(WaveRemaining>0)SpawnWaveUnits(SimDt);
+        if(WaveRemaining>0&&!EnemiesStopped())SpawnWaveUnits(SimDt);
         // Bounded substeps preserve collision constraints at 2x / 3x speed.
         int32 Steps=FMath::Max(1,FMath::CeilToInt(SimDt/.025f));
         for(int32 S=0;S<Steps;++S)Simulate(SimDt/Steps);
+        UpdateAbilities();
         UpdateTowers(SimDt);UpdateTowerHealth(SimDt);UpdateCrowd();
         DrawVehicleTrails();
         UpdateWeaponFX(SimDt);
         UpdateWaveProgress(FMath::Min(Dt,.25f));
         if(Finished) {
+            StopKronexBeamAudio();
             SetTowerCommand(ESiegeTowerCommand::None);
+            CancelAbilityInput();
+            AbilityProgress.Areas.Reset();
+            AbilityProgress.TimeStopUntil=0.f;
             Effects.RemoveAllSwap([](const FSiegeEffect& Effect){return Effect.Kind==FSiegeEffect::Flamethrower;});
             DrawFlamethrowers();
         }

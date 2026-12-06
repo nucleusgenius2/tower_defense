@@ -1,0 +1,10 @@
+Original TechFront interface PNGs from F:/game3/games/techfront.sdd. The infantry armor sprite is cropped from the 4x unit-menu atlas. Other PNGs are imported unchanged.
+
+LuaUI/images/ui/type_armor_attack/type_attack_normal.png
+LuaUI/images/ui/type_armor_attack/type_attack_artillery.png
+LuaUI/images/ui/type_armor_attack/type_attack_universal.png
+LuaUI/images/ui/type_armor_attack/type_attack_heavy.png
+type_defense_normal.png: type_defense_default from LuaUI/images/ui/scaled/4x/icons-0.png (x=416 y=784, 120x120 master; runtime mip levels 60x60 and 30x30)
+LuaUI/images/ui/type_armor_attack/type_defense_heavy.png
+LuaUI/images/ui/type_armor_attack/type_defense_experimental.png
+LuaUI/images/ui/upgrade/sources/symbols/shield.png

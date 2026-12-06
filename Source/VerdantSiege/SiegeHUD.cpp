@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeHUDStyle.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -8,20 +9,85 @@
 #include "GameFramework/PlayerInput.h"
 #include "CanvasItem.h"
 #include "Engine/Texture2D.h"
-#include "GeomTools.h"
 #include "RenderUtils.h"
 #include "SceneView.h"
 #include "Styling/CoreStyle.h"
 #include "Engine/Font.h"
 
+using namespace SiegeHUDStyle;
+
 namespace {
-const FLinearColor Ivory(.90f,.88f,.76f,1),Muted(.45f,.53f,.48f,1),Gold(.78f,.59f,.27f,1),Cyan(.25f,.76f,.78f,1);
-const FLinearColor Panel(.018f,.030f,.028f,.95f),EdgeColor(.19f,.25f,.21f,1);
 const FLinearColor CommandGreen(.39f,1.f,.48f,1);
 const FLinearColor RankGold(1,.73f,.12f),RankHighlight(1,.93f,.52f),RankOutline(.09f,.055f,.012f,.9f);
 constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
 constexpr float WeatherX=1390,WeatherY=28,WeatherW=90,WeatherH=34,WeatherGap=4;
-constexpr float WavesY=16,WavesH=44;
+constexpr float WavesY=16,WavesH=62;
+
+const FLinearColor& DamageInk(float Multiplier) {
+    static const FLinearColor ReducedDamage(FColor(166,166,166));
+    return Multiplier<1.f?ReducedDamage:Multiplier>1.f?Danger:Gold;
+}
+
+constexpr int32 ArmorIconOffset=int32(ESiegeDamageType::Count);
+
+struct FArmorLabel {
+    const TCHAR* Label;
+    FLinearColor Ink;
+};
+
+const TCHAR* DamageLabel(ESiegeDamageType Type) {
+    static constexpr const TCHAR* Labels[]={
+        TEXT("Лёгкий"),TEXT("Средний"),TEXT("Мощный"),TEXT("Электрический")
+    };
+    static_assert(UE_ARRAY_COUNT(Labels)==int32(ESiegeDamageType::Count));
+    return Labels[int32(Type)];
+}
+
+const FArmorLabel& ArmorLabel(ESiegeArmorType Type) {
+    static const FArmorLabel Labels[]={
+        {TEXT("Пехотная броня"),Ready},
+        {TEXT("Тяжёлая броня"),Ivory},
+        {TEXT("Экспериментальная броня"),FLinearColor(.77f,.53f,1.f)},
+        {TEXT("Защитное поле"),Teal}
+    };
+    static_assert(UE_ARRAY_COUNT(Labels)==int32(ESiegeArmorType::Count));
+    return Labels[int32(Type)];
+}
+
+void DrawPlate(UCanvas& Canvas,FVector2D Origin,FVector2D Size,float Cut,float Scale,
+               FLinearColor Top,FLinearColor Bottom,FLinearColor Edge) {
+    const double W=Size.X,H=Size.Y;
+    const float TopLeft=Origin.X>0.f?Cut:0.f;
+    const bool AtBottom=(Origin.Y+H)*Scale>=Canvas.ClipY-.5;
+    const float BottomRight=AtBottom?0.f:Cut;
+    const float BottomLeft=AtBottom?0.f:TopLeft;
+    const FVector2D Points[]={{TopLeft,0},{W-Cut,0},{W,Cut},{W,H-BottomRight},
+                              {W-BottomRight,H},{BottomLeft,H},{0,H-BottomLeft},{0,TopLeft}};
+    const FVector2D Center=(Origin+Size*.5)*Scale;
+    const FLinearColor Mid=FMath::Lerp(Top,Bottom,.64f);
+    FCanvasTriangleItem Plate(FCanvasUVTri{},GWhiteTexture);
+    Plate.BlendMode=SE_BLEND_Translucent;
+    Plate.TriangleList.Reset(UE_ARRAY_COUNT(Points));
+    for(int32 I=0;I<UE_ARRAY_COUNT(Points);++I) {
+        const FVector2D A=Points[I],B=Points[(I+1)%UE_ARRAY_COUNT(Points)];
+        FCanvasUVTri& Face=Plate.TriangleList.AddDefaulted_GetRef();
+        Face.V0_Pos=Center;
+        Face.V1_Pos=(Origin+A)*Scale;
+        Face.V2_Pos=(Origin+B)*Scale;
+        Face.V0_Color=Mid;
+        Face.V1_Color=FMath::Lerp(Top,Bottom,float(A.Y/H));
+        Face.V2_Color=FMath::Lerp(Top,Bottom,float(B.Y/H));
+    }
+    Canvas.DrawItem(Plate);
+    for(int32 I=0;I<UE_ARRAY_COUNT(Points);++I) {
+        const FVector2D A=(Origin+Points[I])*Scale,B=(Origin+Points[(I+1)%UE_ARRAY_COUNT(Points)])*Scale;
+        if(A==B)continue;
+        FCanvasLineItem Line(A,B);
+        Line.LineThickness=FMath::Max(1.f,Scale);
+        Line.SetColor(I==0||I==1||I==7?Edge:Edge*.72f);
+        Canvas.DrawItem(Line);
+    }
+}
 
 struct FPadMarkerStyle {
     FLinearColor Glow,Core;
@@ -204,64 +270,8 @@ void DrawRankChevron(UCanvas& Canvas, const FVector2D& Anchor, float Scale, floa
     DrawGoldBadge(Canvas,Center,Points,Scale,1.1f,Opacity);
 }
 
-struct FCommandGlyph {
-    explicit FCommandGlyph(std::initializer_list<FVector2D> Points) : Contour(Points) {
-        verify(FGeomTools2D::TriangulatePoly(Fill,Contour));
-    }
-
-    TArray<FVector2D> Contour,Fill;
-};
-
-void DrawCommandGlyph(UCanvas& Canvas,const FCommandGlyph& Glyph,const FVector2D& Center,float Size,
-                      float Angle,FLinearColor Light,FLinearColor Shade) {
-    constexpr float ArtSize=32.f;
-    const float Unit=Size/ArtSize;
-    const FVector2D Right=FVector2D(1,0).GetRotated(Angle),Down(-Right.Y,Right.X);
-    const auto Place=[&](const FVector2D& Point) {
-        return Center+(Right*(Point.X-ArtSize*.5f)+Down*(Point.Y-ArtSize*.5f))*Unit;
-    };
-    const auto Color=[&](const FVector2D& Point){return FMath::Lerp(Light,Shade,float(Point.Y/ArtSize));};
-    TArray<FCanvasUVTri> Triangles;
-    const int32 Count=Glyph.Contour.Num();
-    Triangles.Reserve(Glyph.Fill.Num()/3+4*Count);
-    const auto Triangle=[&](FVector2D A,FVector2D B,FVector2D C,FLinearColor CA,FLinearColor CB,FLinearColor CC) {
-        FCanvasUVTri& Item=Triangles.AddDefaulted_GetRef();
-        Item.V0_Pos=A;Item.V1_Pos=B;Item.V2_Pos=C;
-        Item.V0_Color=CA;Item.V1_Color=CB;Item.V2_Color=CC;
-    };
-    for(int32 I=0;I<Glyph.Fill.Num();I+=3) {
-        const FVector2D& A=Glyph.Fill[I];
-        const FVector2D& B=Glyph.Fill[I+1];
-        const FVector2D& C=Glyph.Fill[I+2];
-        Triangle(Place(A),Place(B),Place(C),Color(A),Color(B),Color(C));
-    }
-
-    // Use a feather in output pixels so the silhouettes stay readable at low resolution.
-    const FLinearColor Stroke(.007f,.015f,.012f),Transparent=Stroke.CopyWithNewOpacity(0.f);
-    const float StrokeWidth=FMath::Clamp(Unit,.7f,1.6f);
-    struct FIconVertex {FVector2D Face,Edge,Fringe;};
-    TArray<FIconVertex,TInlineAllocator<48>> Vertices;
-    for(int32 I=0;I<Count;++I) {
-        const FVector2D Face=Place(Glyph.Contour[I]);
-        const FVector2D A=(Face-Place(Glyph.Contour[(I+Count-1)%Count])).GetSafeNormal();
-        const FVector2D B=(Place(Glyph.Contour[(I+1)%Count])-Face).GetSafeNormal();
-        const FVector2D Miter=FVector2D(A.Y+B.Y,-A.X-B.X)/FMath::Max(.65,1.+FVector2D::DotProduct(A,B));
-        Vertices.Add({Face,Face+Miter*StrokeWidth,Face+Miter*(StrokeWidth+.75f)});
-    }
-    for(int32 I=0;I<Count;++I) {
-        const FIconVertex& A=Vertices[I];
-        const FIconVertex& B=Vertices[(I+1)%Count];
-        Triangle(A.Face,A.Edge,B.Edge,Stroke,Stroke,Stroke);
-        Triangle(A.Face,B.Edge,B.Face,Stroke,Stroke,Stroke);
-        Triangle(A.Edge,A.Fringe,B.Fringe,Stroke,Transparent,Transparent);
-        Triangle(A.Edge,B.Fringe,B.Edge,Stroke,Transparent,Stroke);
-    }
-    FCanvasTriangleItem Icon(Triangles,GWhiteTexture);
-    Icon.BlendMode=SE_BLEND_Translucent;
-    Canvas.DrawItem(Icon);
 }
-}
-void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,bool Center) {
+void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,bool Center,bool Bold) {
     // Rasterize vector glyphs at the final display size instead of enlarging
     // the engine's fixed bitmap font, including at 1440p/4K and fractional DPI.
     const float FontSize=FMath::Max(7.f,FMath::RoundToFloat(Size*Scale*.75f));
@@ -270,53 +280,40 @@ void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,
         UIFont->GetMutableInternalCompositeFont()=*FCoreStyle::GetDefaultFont();
     }
     FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(X*Scale),FMath::RoundToFloat(Y*Scale)),
-        FText::FromString(V),FSlateFontInfo(UIFont,FontSize,TEXT("Regular")),C);
+        FText::FromString(V),FSlateFontInfo(UIFont,FontSize,Bold?TEXT("Bold"):TEXT("Regular")),C);
     Item.bCentreX=Center;Item.EnableShadow(FLinearColor(0,0,0,.35f));Canvas->DrawItem(Item);
 }
 void ASiegeHUD::Rect(float X,float Y,float W,float H,FLinearColor C){DrawRect(C,X*Scale,Y*Scale,W*Scale,H*Scale);}
-void ASiegeHUD::Frame(float X,float Y,float W,float H) {
-    const FVector2D Points[]={{X+12,Y},{X+W-12,Y},{X+W,Y+12},{X+W,Y+H-12},
-        {X+W-12,Y+H},{X+12,Y+H},{X,Y+H-12},{X,Y+12}};
-    TArray<FCanvasUVTri> Triangles;
-    for(int32 I=0;I<UE_ARRAY_COUNT(Points);++I) {
-        FCanvasUVTri& Triangle=Triangles.AddDefaulted_GetRef();
-        Triangle.V0_Pos=FVector2D(X+W*.5f,Y+H*.5f)*Scale;
-        Triangle.V1_Pos=Points[I]*Scale;
-        Triangle.V2_Pos=Points[(I+1)%UE_ARRAY_COUNT(Points)]*Scale;
-        Triangle.V0_Color=Triangle.V1_Color=Triangle.V2_Color=FLinearColor(.020f,.027f,.029f,.98f);
-    }
-    FCanvasTriangleItem Fill(Triangles,GWhiteTexture);
-    Fill.BlendMode=SE_BLEND_Translucent;
-    Canvas->DrawItem(Fill);
-    for(int32 I=0;I<UE_ARRAY_COUNT(Points);++I) {
-        const FVector2D A=Points[I]*Scale,B=Points[(I+1)%UE_ARRAY_COUNT(Points)]*Scale;
-        DrawLine(A.X,A.Y,B.X,B.Y,FLinearColor(.10f,.12f,.12f),6*Scale);
-        DrawLine(A.X,A.Y,B.X,B.Y,I<4?FLinearColor(.42f,.40f,.30f):FLinearColor(.22f,.26f,.25f),2*Scale);
-    }
-    Rect(X+16,Y+6,W-32,1,FLinearColor(.60f,.54f,.34f));
-    Rect(X+16,Y+H-7,W-32,1,FLinearColor(.12f,.16f,.16f));
+void ASiegeHUD::Frame(float X,float Y,float W,float H,FLinearColor Accent,float Opacity) {
+    const float Cut=FMath::Min(9.f,H*.19f);
+    Rect(X+Cut,Y+H,W-2*Cut,3.f,Shadow);
+    DrawPlate(*Canvas,{X,Y},{W,H},Cut,Scale,
+        GlassLight.CopyWithNewOpacity(Opacity*.86f),GlassDark.CopyWithNewOpacity(Opacity),Bronze);
+    Rect(X+Cut+3,Y+3,W-2*Cut-6,1.f,EdgeColor.CopyWithNewOpacity(.42f));
+    const float Keyline=FMath::Min(W*.22f,104.f);
+    Rect(X+Cut,Y,Keyline,1.2f,Accent);
+    Rect(X+Cut,Y+1.2f,Keyline,2.f,Accent.CopyWithNewOpacity(.14f));
 }
 
-void ASiegeHUD::CommandIcon(ESiegeTowerCommand Command,const FVector2D& Center,float Size,bool Animated) {
-    static const FCommandGlyph Dollar{
-        {14,1},{18,1},{18,4},{21,4.5},{24,6},{26,9},{22,11},{20,8.7},{17,8},{14,8},
-        {11,9.2},{10.5,11},{12.3,12.7},{16.5,14},{20.8,15.3},{24,17.3},{25.8,20.6},{25.5,23.5},
-        {23.5,26.3},{20.4,27.8},{18,28.2},{18,31},{14,31},{14,28.1},{11,27.6},{7.8,26},{5.8,23},
-        {10,20.8},{12,23},{15,24},{18,24},{20.5,22.8},{20.9,21.3},{19.4,19.7},{15.4,18.6},
-        {11.6,17.4},{8,15.4},{6,12.5},{6.3,9.3},{8,6.5},{11,4.8},{14,4}
-    };
-    static const FCommandGlyph Wrench{
-        {17.2,7.8},{19.6,4.2},{23.6,2.3},{27.5,2.2},{23.4,6.6},{24,9.7},{27.2,10.2},{31,6.3},
-        {30.6,11.3},{28.3,14.7},{24.8,16.4},{20.7,16.3},{9.2,28.6},{6.4,30},{3.9,29},
-        {2.8,26.7},{3.9,24},{16.8,12.7}
-    };
-    if(Command==ESiegeTowerCommand::Sell) {
-        DrawCommandGlyph(*Canvas,Dollar,Center*Scale,Size*Scale,0.f,
-            FLinearColor(.75f,1.f,.62f),FLinearColor(.24f,.75f,.38f));
-    } else {
-        const float Angle=Animated?float(18.*FMath::Sin(GetWorld()->GetRealTimeSeconds()*2.*PI*1.6)):0.f;
-        DrawCommandGlyph(*Canvas,Wrench,Center*Scale,Size*Scale,Angle,
-            FLinearColor(1.f,.92f,.65f),FLinearColor(.72f,.49f,.21f));
+void ASiegeHUD::ControlSurface(float X,float Y,float W,float H,FLinearColor Accent,bool Hover,bool Active,bool Enabled) {
+    const float Mix=!Enabled?.04f:Active?.42f:Hover?.24f:.09f;
+    const FLinearColor Top=FMath::Lerp(GlassLight,Accent,Mix).CopyWithNewOpacity(.92f);
+    const FLinearColor Bottom=FMath::Lerp(GlassDark,Accent,Mix*.37f).CopyWithNewOpacity(.96f);
+    const FLinearColor Rim=Active||Hover?Accent:Bronze.CopyWithNewOpacity(Enabled?.66f:.37f);
+    DrawPlate(*Canvas,{X,Y},{W,H},4.f,Scale,Top,Bottom,Rim);
+    if(Active||Hover) {
+        Rect(X+5,Y+2,W-10,1.f,Accent.CopyWithNewOpacity(Active?.62f:.28f));
+        if(Active)Rect(X+8,Y+H-3,W-16,2.f,Accent);
+    }
+}
+
+void ASiegeHUD::Meter(float X,float Y,float W,float H,float Fraction,FLinearColor Fill) {
+    Rect(X,Y,W,H,EdgeColor);
+    Rect(X+1,Y+1,W-2,H-2,GlassDark);
+    const float Value=(W-2)*FMath::Clamp(Fraction,0.f,1.f);
+    if(Value>0) {
+        Rect(X+1,Y+1,Value,H-2,Fill.CopyWithNewOpacity(.83f));
+        Rect(X+1,Y+1,Value,1,Fill);
     }
 }
 
@@ -328,51 +325,85 @@ void ASiegeHUD::TowerStatusBars() {
         if(!PlayerOwner->ProjectWorldLocationToScreen(Game->TowerStatusAnchor(Tower),Screen))continue;
         Screen/=Scale;
         const float X=Screen.X-Width*.5f,Y=Screen.Y-Height;
-        const float Fraction=Tower.Health/FSiegePad::MaxHealth;
-        const float Fill=(Width-2)*Fraction;
-        Rect(X,Y,Width,Height,FLinearColor(.015f,.029f,.022f,.98f));
-        Rect(X+1,Y+1,Width-2,Height-2,FLinearColor(.047f,.16f,.09f,.94f));
-        Rect(X+1,Y+1,Fill,Height-2,FLinearColor(.12f,.52f,.23f));
-        Rect(X+1,Y+1,Fill,1,FLinearColor(.42f,.81f,.48f));
+        const float Fraction=FMath::Clamp(Tower.Health/FSiegePad::MaxHealth,0.f,1.f);
+        const FLinearColor Fill=Fraction<=.3f?Danger:Fraction<=.6f?Gold:Ready;
+        Rect(X,Y,Width,Height,GlassDark);
         Text(FString::Printf(TEXT("%d%%"),FMath::Clamp(FMath::FloorToInt(Fraction*100),1,99)),
-            Screen.X,Y+1,11,FLinearColor::White,true);
-        if(Tower.Repairing)CommandIcon(ESiegeTowerCommand::Repair,FVector2D(Screen.X,Y-14),27);
+            Screen.X,Y-1,10,Ivory,true);
+        Meter(X,Y+Height-4,Width,4,Fraction,Fill);
+        if(Tower.Repairing)CommandIcon(ESiegeTowerCommand::Repair,FVector2D(Screen.X,Y-14),27,Teal);
     }
 }
 
-void ASiegeHUD::TowerCommandCursor(int32 HoverPad) {
-    const ESiegeTowerCommand Command=Game->GetTowerCommand();
-    if(Command==ESiegeTowerCommand::Sell) {
-        // The tip sits at the actual click location, below the dollar sign.
-        const FVector2D Tip=Mouse*Scale;
-        FCanvasTriangleItem Arrow(Tip,Tip+FVector2D(1,14)*Scale,Tip+FVector2D(11,8)*Scale,GWhiteTexture);
-        Arrow.SetColor(Ivory);
-        Canvas->DrawItem(Arrow);
-        CommandIcon(Command,Mouse+FVector2D(5,-15),26);
-    } else {
-        CommandIcon(Command,Mouse,36,true);
-    }
-    if(!Game->Pads.IsValidIndex(HoverPad)||Game->Pads[HoverPad].Kind<0)return;
-    const FSiegePad& Tower=Game->Pads[HoverPad];
-    FString Label;
-    FLinearColor Color=Ivory;
-    if(Command==ESiegeTowerCommand::Sell) {
-        Label=FString::Printf(TEXT("Продать за $%d"),Game->SaleRefund(Tower));
-        Color=CommandGreen;
-    } else if(Tower.Repairing) {
-        Label=TEXT("Башня ремонтируется");
-    } else if(Tower.Health>=FSiegePad::MaxHealth) {
-        Label=TEXT("Ремонт не требуется");
-    } else {
-        const int32 Cost=Game->RepairCost(Tower);
-        if(!Game->CanAfford(Cost))Color=FLinearColor(1,.43f,.35f);
-        Label=FString::Printf(TEXT("Ремонт $%d · %.1f с"),Cost,FMath::Max(.1f,Game->RepairSeconds(Tower)));
-    }
-    const float X=FMath::Clamp(float(Mouse.X)+24,8.f,1390.f);
-    const float Y=FMath::Clamp(float(Mouse.Y)+20,8.f,Canvas->ClipY/Scale-30.f);
-    Rect(X,Y,196,25,Panel);
-    Text(Label,X+9,Y+5,12,Color);
+void ASiegeHUD::DrawCombatIcon(int32 Index,FVector2D Center,float Size) {
+    const FVector2D Origin=(Center-FVector2D(Size*.5f))*Scale;
+    DrawTexture(Game->CombatIcons[Index],Origin.X,Origin.Y,Size*Scale,Size*Scale,
+        0,0,1,1,FLinearColor::White,BLEND_Translucent);
 }
+
+void ASiegeHUD::EnemyStatus(float Height,bool InspectHoveredEnemy) {
+    const auto* LocalPlayer=PlayerOwner->GetLocalPlayer();
+    FSceneViewProjectionData Projection;
+    if(Game->Orcs.IsEmpty()||!LocalPlayer||!LocalPlayer->ViewportClient||
+       !LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport,Projection))return;
+    const FMatrix ViewProjection=Projection.ComputeViewProjectionMatrix();
+    const FIntRect ViewRect=Projection.GetConstrainedViewRect();
+    const auto Project=[&](FVector World,FVector2D& Screen) {
+        if(!FSceneView::ProjectWorldToScreen(World,ViewRect,ViewProjection,Screen))return false;
+        Screen/=Scale;
+        return true;
+    };
+    const auto StatusAnchor=[&](const FSiegeOrc& Unit,FVector2D& Screen) {
+        const float Offset=Unit.Kind==FSiegeOrc::KronexKind?190.f:60.f;
+        return Project(Game->EnemyLocation(Unit)+FVector(0,0,Offset),Screen);
+    };
+
+    const FSiegeOrc* Hovered=nullptr;
+    double Nearest=1.;
+    for(const FSiegeOrc& Unit:Game->Orcs) {
+        if(!Unit.Alive)continue;
+        if(InspectHoveredEnemy) {
+            FVector2D Center;
+            const float Radius=Unit.Kind==0?16.f:Unit.Kind==FSiegeOrc::KronexKind?42.f:25.f;
+            if(Project(Game->EnemyLocation(Unit),Center)) {
+                const double Distance=FVector2D::DistSquared(Mouse,Center)/FMath::Square(Radius);
+                if(Distance<Nearest){Nearest=Distance;Hovered=&Unit;}
+            }
+        }
+        if(Unit.ArmorType()!=ESiegeArmorType::Experimental)continue;
+        FVector2D Anchor;
+        if(!StatusAnchor(Unit,Anchor)||Anchor.X<0||Anchor.X>1600||Anchor.Y<0||Anchor.Y>Height)continue;
+        const float X=FMath::Clamp(float(Anchor.X),76.f,1524.f),Y=FMath::Clamp(float(Anchor.Y),50.f,Height-25.f);
+        const float StunLeft=Unit.StunTimeLeft(Game->GameTime),Cooldown=Unit.NextStunTime-Game->GameTime;
+        FString Label=FString::Printf(TEXT("Заряд %d / %d"),Unit.TeslaCharge,FSiegeOrc::TeslaHitsToStun);
+        float Fill=float(Unit.TeslaCharge)/FSiegeOrc::TeslaHitsToStun;
+        FLinearColor Ink=Teal;
+        if(StunLeft>0.f) {
+            Label=FString::Printf(TEXT("Оглушение %.1f с"),StunLeft);
+            Fill=StunLeft/FSiegeOrc::StunDuration;
+        } else if(Cooldown>0.f) {
+            Label=FString::Printf(TEXT("Защита от стана %.1f с"),Cooldown);
+            Fill=Cooldown/(FSiegeOrc::StunInterval-FSiegeOrc::StunDuration);
+            Ink=Muted;
+        }
+        Frame(X-75,Y-22,150,25,Ink,.94f);
+        DrawCombatIcon(int32(ESiegeDamageType::Electric),{X-62,Y-10},22);
+        Text(Label,X-49,Y-19,10,Ink);
+        Meter(X-49,Y-6,117,5,Fill,Ink);
+    }
+    if(Hovered) {
+        FVector2D Anchor;
+        if(!StatusAnchor(*Hovered,Anchor))return;
+        const ESiegeArmorType Armor=Hovered->ArmorType();
+        const auto& Style=ArmorLabel(Armor);
+        const float X=FMath::Clamp(float(Anchor.X),107.f,1493.f);
+        const float Y=FMath::Clamp(float(Anchor.Y),56.f,Height-25.f)-(Armor==ESiegeArmorType::Experimental?50.f:26.f);
+        Frame(X-106,Y,212,26,Style.Ink,.96f);
+        DrawCombatIcon(ArmorIconOffset+int32(Armor),{X-91,Y+13},24);
+        Text(Style.Label,X-74,Y+6,11,Style.Ink);
+    }
+}
+
 void ASiegeHUD::VeteranMarkers() {
     constexpr float RankAnimationDuration=1.1f;
     const double Now=GetWorld()->GetRealTimeSeconds();
@@ -402,35 +433,21 @@ void ASiegeHUD::VeteranMarkers() {
 }
 void ASiegeHUD::ResourceBar() {
     const float X=ResourceX,Y=ResourceY,W=ResourceW,H=ResourceH;
-    // Techfront resource_bar.rcss: a 280x110 frame with 16px nine-patch borders.
-    // Keep the corners intact when adapting its two rows for base HP and dollars.
-    if(Game->ResourceFrame) {
-        const float XS[]={X,X+16,X+W-16,X+W},YS[]={Y,Y+16,Y+H-16,Y+H};
-        const float U[]={0,16.f/280,264.f/280,1},V[]={0,16.f/110,94.f/110,1};
-        for(int32 Row=0;Row<3;++Row)for(int32 Col=0;Col<3;++Col)
-            DrawTexture(Game->ResourceFrame,XS[Col]*Scale,YS[Row]*Scale,(XS[Col+1]-XS[Col])*Scale,(YS[Row+1]-YS[Row])*Scale,
-                U[Col],V[Row],U[Col+1]-U[Col],V[Row+1]-V[Row],FLinearColor::White,BLEND_Translucent);
-    } else Rect(X,Y,W,H,Panel);
-
     const float Health=FMath::Clamp(Game->Lives/float(ASiegeGameMode::MaxLives),0.f,1.f);
-    const FLinearColor HP=Health<=.3f?FLinearColor(1,.28f,.28f):Health<=.6f?FLinearColor(.96f,.87f,.34f):FLinearColor(.40f,.89f,.40f);
-    const FLinearColor ResourceGold(1,.75f,.34f),Label(.60f,.69f,.74f);
-    Text(TEXT("HP БАЗЫ"),X+16,Y+12,11,Label);
-    Text(FString::Printf(TEXT("%d / %d"),Game->Lives,ASiegeGameMode::MaxLives),X+164,Y+10,15,HP);
-    Rect(X+16,Y+32,W-32,7,FLinearColor(.025f,.045f,.055f));
-    Rect(X+17,Y+33,(W-34)*Health,5,HP);
-    if(Health>0)Rect(X+17,Y+33,(W-34)*Health,1,FLinearColor(.8f,1,.85f,.55f));
-    Rect(X+16,Y+46,W-32,1,FLinearColor(.32f,.39f,.43f));
-    Text(TEXT("РЕСУРСЫ В ДОЛЛАРАХ"),X+16,Y+57,10,Label);
+    const FLinearColor HP=Health<=.3f?Danger:Health<=.6f?Gold:Ready;
+    Frame(X,Y,W,H,HP);
+    Rect(X+142,Y+12,1,H-24,EdgeColor);
+    Text(TEXT("ЗДОРОВЬЕ БАЗЫ"),X+16,Y+13,11,Muted);
+    Text(FString::Printf(TEXT("%d / %d"),Game->Lives,ASiegeGameMode::MaxLives),X+16,Y+30,20,HP,false,true);
+    Meter(X+16,Y+59,111,8,Health,HP);
+    Text(TEXT("РЕСУРСЫ"),X+156,Y+13,11,Muted);
     const FString Balance=Game->UsesTestRules()?TEXT("$∞"):FString::Printf(TEXT("$%d"),Game->Gold);
-    Text(Balance,X+164,Y+53,17,ResourceGold);
+    Text(Balance,X+156,Y+31,Balance.Len()>8?17.f:22.f,Gold,false,true);
 }
 bool ASiegeHUD::Button(const FString& Label,float X,float Y,float W,float H,bool Active) {
-    bool Hover=Mouse.X>=X&&Mouse.X<=X+W&&Mouse.Y>=Y&&Mouse.Y<=Y+H;
-    Rect(X,Y,W,H,Active?FLinearColor(.12f,.22f,.18f,.98f):Hover?FLinearColor(.08f,.13f,.11f,.98f):Panel);
-    Rect(X,Y,W,1,Active?Gold:EdgeColor);Rect(X,Y+H-1,W,1,Active?Gold:EdgeColor);
-    Rect(X,Y,1,H,Active?Gold:EdgeColor);Rect(X+W-1,Y,1,H,Active?Gold:EdgeColor);
-    Text(Label,X+14,Y+H*.5f-8,14,Active?Gold:Ivory);
+    const bool Hover=Mouse.X>=X&&Mouse.X<=X+W&&Mouse.Y>=Y&&Mouse.Y<=Y+H;
+    ControlSurface(X,Y,W,H,Gold,Hover,Active);
+    Text(Label,X+W*.5f,Y+H*.5f-8,14,Active?Gold:Ivory,true,Active);
     return Hover&&WasClick;
 }
 void ASiegeHUD::DrawTowerRange(FVector Position,float Radius,float Opacity) {
@@ -479,16 +496,24 @@ void ASiegeHUD::DrawHUD() {
     Game=Cast<ASiegeGameMode>(GetWorld()->GetAuthGameMode());if(!Game)return;
     Scale=Canvas->ClipX/1600.f;float H=Canvas->ClipY/Scale;
     if(!Game->ReadyToPlay) {
+        CommandIcon(ESiegeTowerCommand::Repair,{-64,-64},30,Ivory);
+        CommandIcon(ESiegeTowerCommand::Sell,{-64,-64},30,Ivory);
+        AbilityPlus({-64,-64},32,Ivory);
         // Populate the runtime font atlases behind the loading screen, so
         // opening a menu never reveals partially uploaded letters or digits.
         const FString Glyphs=TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя /+$%-×∞—·:.,[]()");
-        for(float Size:{8.f,9.f,10.f,11.f,12.f,13.f,14.f,15.f,16.f,17.f,18.f,21.f,22.f,29.f,30.f})
+        for(float Size:{8.f,9.f,10.f,11.f,12.f,13.f,14.f,15.f,16.f,17.f,18.f,20.f,21.f,22.f,29.f,30.f,31.f})
             Text(Glyphs,0,-100,Size,Ivory);
-        Rect(0,0,1600,H,FLinearColor(.012f,.020f,.025f,1));
-        Text(TEXT("VERDANT SIEGE"),800,H*.5f-55,30,Ivory,true);
-        Rect(680,H*.5f-8,240,1,EdgeColor);
-        Text(TEXT("Загрузка"),800,H*.5f+16,18,Ivory,true);
-        Text(Game->LoadingStatus,800,H*.5f+49,13,Muted,true);
+        for(float Size:{14.f,16.f,17.f,18.f,19.f,20.f,22.f,24.f,31.f,35.f})Text(Glyphs,0,-100,Size,Ivory,false,true);
+        Rect(0,0,1600,H,GlassDark);
+        const float Y=H*.5f-76;
+        Frame(524,Y,552,152,Gold,1.f);
+        Text(TEXT("VERDANT SIEGE"),800,Y+26,35,Ivory,true,true);
+        Rect(652,Y+80,296,3,EdgeColor);
+        const float Slide=.5f+.5f*FMath::Sin(float(GetWorld()->GetRealTimeSeconds()*3.0));
+        Rect(652+Slide*244,Y+80,52,3,Gold);
+        Text(TEXT("Загрузка"),800,Y+92,15,Gold,true);
+        Text(Game->LoadingStatus,800,Y+117,13,Muted,true);
         return;
     }
     if(Game->DesignPhoto){VeteranMarkers();return;}
@@ -497,42 +522,37 @@ void ASiegeHUD::DrawHUD() {
     const bool MenuClick=WasClick;
     if(Game->MenuOpen){WasClick=false;HasMouse=false;}
     const float Bottom=H-172;
-    constexpr float BuildX=24;
-    // Fit the strip to the reference height and keep it inside narrow viewports.
-    const float BuildScale=FMath::Min(1.f,H/900.f);
-    const float BuildY=H-172*BuildScale;
-    const float BuildW=(25+61*ASiegeGameMode::TowerTypes)*BuildScale,BuildH=148*BuildScale;
-    constexpr float CommandsX=24,CommandsW=124,CommandsH=80,CommandTileW=48,CommandTileH=45;
-    constexpr float CommandFooterH=13,CommandArtH=CommandTileH-CommandFooterH-1;
-    const float CommandsY=FMath::Max(ResourceY+ResourceH+18,FMath::Min(H*.45f,BuildY-308.f));
-    const float CommandTileY=CommandsY+25;
+    const float LearnSlide=FMath::SmoothStep(0.f,.18f,float(GetWorld()->GetRealTimeSeconds()-Game->AbilityLearnedAt));
+    const FEdgeDocks Docks(H,ASiegeGameMode::TowerTypes,Game->AbilityProgress.Learned.Num(),LearnSlide);
+    const float BuildY=Docks.Build.Min.Y,BuildScale=Docks.BuildScale;
     const ESiegeTowerCommand Commands[]={ESiegeTowerCommand::Sell,ESiegeTowerCommand::Repair};
     const TCHAR* CommandLabels[]={TEXT("Продать"),TEXT("Ремонт")};
-    const float CommandTileX[]={CommandsX+11,CommandsX+65};
-    const bool OverCommands=Mouse.X>=CommandsX&&Mouse.X<CommandsX+CommandsW&&Mouse.Y>=CommandsY&&Mouse.Y<CommandsY+CommandsH;
+    const bool ShowKronexAttack=Game->UsesTestRules()&&!Game->Stress;
     int32 HoverCommand=INDEX_NONE;
     for(int32 I=0;I<UE_ARRAY_COUNT(Commands);++I) {
-        if(Mouse.X>=CommandTileX[I]&&Mouse.X<CommandTileX[I]+CommandTileW&&
-           Mouse.Y>=CommandTileY&&Mouse.Y<CommandTileY+CommandTileH)HoverCommand=I;
+        if(FEdgeDocks::Contains(Docks.CommandTile(I),Mouse))HoverCommand=I;
     }
     const bool OverResources=Mouse.X>=ResourceX&&Mouse.X<=ResourceX+ResourceW&&Mouse.Y>=ResourceY&&Mouse.Y<=ResourceY+ResourceH;
     const bool OverWeather=Mouse.X>=WeatherX&&Mouse.X<=WeatherX+2*WeatherW+WeatherGap
         &&Mouse.Y>=WeatherY&&Mouse.Y<=WeatherY+WeatherH;
-    const bool OverBuild=Mouse.X>=BuildX&&Mouse.X<BuildX+BuildW&&Mouse.Y>=BuildY&&Mouse.Y<BuildY+BuildH;
-    const bool ShowWaveTimer=!Game->Stress&&!Game->Finished&&Game->Wave==0;
+    const bool ShowBossAttack=!Game->Stress&&!Game->Finished&&Game->HasActiveKronex();
+    const bool ShowWaveTimer=!ShowBossAttack&&!Game->Stress&&!Game->Finished&&Game->Wave==0;
     const float WavesW=ShowWaveTimer?478.f:(Game->Stress?216.f:374.f);
+    const float WavePanelH=WavesH+(ShowBossAttack?27.f:0.f);
     const float WavesX=(1600-WavesW)*.5f;
-    const bool OverWaves=Mouse.X>=WavesX&&Mouse.X<=WavesX+WavesW&&Mouse.Y>=WavesY&&Mouse.Y<=WavesY+WavesH;
+    const bool OverWaves=Mouse.X>=WavesX&&Mouse.X<=WavesX+WavesW&&Mouse.Y>=WavesY&&Mouse.Y<=WavesY+WavePanelH;
     constexpr float ControlsX=1252,ControlW=156,ControlH=34,ControlsGap=10;
     const float SpeedX=ControlsX+ControlW+ControlsGap,ControlsY=H-145;
-    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverBuild||OverWaves||OverCommands
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
         ||(Mouse.X>=ControlsX&&Mouse.X<=SpeedX+ControlW&&Mouse.Y>=ControlsY&&Mouse.Y<=ControlsY+ControlH);
     const bool bPointerInWorld=HasMouse&&!OverUI;
     Game->UpdatePlacement(FVector2D(MX,MY),bPointerInWorld);
-    const int32 HitPad=bPointerInWorld&&Game->BuildKind<0?Game->FindPadAtScreen(FVector2D(MX,MY),8):INDEX_NONE;
+    const int32 HitPad=bPointerInWorld&&Game->BuildKind<0&&Game->AimedAbility==ESiegeAbility::None&&!Game->AbilityMenuOpen?
+        Game->FindPadAtScreen(FVector2D(MX,MY),8):INDEX_NONE;
     const int32 HoverTower=Game->Pads.IsValidIndex(HitPad)&&Game->Pads[HitPad].Kind>=0?HitPad:INDEX_NONE;
     const FKeyState* LeftMouse=PlayerOwner->PlayerInput?PlayerOwner->PlayerInput->GetKeyState(EKeys::LeftMouseButton):nullptr;
     const bool DoubleClick=HasMouse&&Game->PreviewPointer.X<0&&LeftMouse&&!LeftMouse->EventCounts[IE_DoubleClick].IsEmpty();
+    if(WasClick&&HandleAbilityInput(Docks,bPointerInWorld,{MX,MY}))WasClick=false;
     if((WasClick||DoubleClick)&&HoverCommand!=INDEX_NONE&&!Game->Finished) {
         const ESiegeTowerCommand Command=Commands[HoverCommand];
         Game->SetTowerCommand(Game->GetTowerCommand()==Command?ESiegeTowerCommand::None:Command);
@@ -540,6 +560,7 @@ void ASiegeHUD::DrawHUD() {
         Game->ApplyTowerCommand(HoverTower);
         if(!OverUI)WasClick=false;
     }
+    AbilityWorldEffects(bPointerInWorld,{MX,MY});
     if(Game->Pads.IsValidIndex(Game->Selected)&&Game->Pads[Game->Selected].Kind>=0) {
         const auto& Pad=Game->Pads[Game->Selected];
         DrawTowerRange(Pad.Position,ASiegeGameMode::TowerRange(Pad.Kind,Pad.Level),1.f);
@@ -561,16 +582,19 @@ void ASiegeHUD::DrawHUD() {
         DrawTowerRange(Game->PlacementPosition,ASiegeGameMode::TowerRange(Game->BuildKind),.82f);
         const TCHAR* Hint=Game->PlacementValid?TEXT("ЛКМ — построить"):Game->PlacementPad<0?TEXT("Нужна свободная платформа"):Game->Pads[Game->PlacementPad].Kind>=0?TEXT("Платформа занята"):TEXT("Недостаточно долларов");
         float X=FMath::Clamp(float(Mouse.X+22),8.f,1310.f),Y=FMath::Clamp(float(Mouse.Y+26),8.f,H-70);
-        Rect(X-8,Y-5,280,28,FLinearColor(.02f,.03f,.025f,.9f));Text(Hint,X,Y,11,Color);
+        Frame(X-8,Y-5,280,28,Color,.96f);Text(Hint,X+2,Y+2,11,Color);
     }
     TowerStatusBars();
+    EnemyStatus(H,bPointerInWorld&&!Game->Stress&&!bPlacing&&HoverTower==INDEX_NONE&&
+        Game->AimedAbility==ESiegeAbility::None&&!Game->AbilityMenuOpen);
     for(const FSiegeNumber& Number:Game->Numbers) {
         FVector2D Screen;
         const bool bHitProjected=PlayerOwner->ProjectWorldLocationToScreen(Number.Position,Screen);
         const float Rise=Number.Age*32.f;
         if(Number.Damage>0&&bHitProjected&&Number.Age<FSiegeNumber::DamageDuration) {
             const float Opacity=FMath::Min(1.f,(FSiegeNumber::DamageDuration-Number.Age)*3.f);
-            Text(FString::FromInt(Number.Damage),Screen.X/Scale,Screen.Y/Scale-Rise,10,FLinearColor(1,.88f,.56f,Opacity),true);
+            Text(FString::FromInt(Number.Damage),Screen.X/Scale,Screen.Y/Scale-Rise,10,
+                DamageInk(Number.DamageMultiplier).CopyWithNewOpacity(Opacity),true);
         }
         if(Number.Reward<=0)continue;
 
@@ -594,42 +618,59 @@ void ASiegeHUD::DrawHUD() {
     if(Button(TEXT("ДЕНЬ"),WeatherX,WeatherY,WeatherW,WeatherH,!bRain))Game->SetRainyWeather(false);
     if(Button(TEXT("ДОЖДЬ"),WeatherX+WeatherW+WeatherGap,WeatherY,WeatherW,WeatherH,bRain))Game->SetRainyWeather(true);
 
-    FString WaveStats;
+    Frame(WavesX,WavesY,WavesW,WavePanelH,ShowBossAttack?Danger:Gold);
+    const float StatsY=WavesY+(ShowBossAttack?35.f:9.f);
+    const int32 WavesLeft=Game->WavesLeft();
+    if(ShowBossAttack) {
+        Rect(WavesX+13,WavesY+8,WavesW-26,21,Danger.CopyWithNewOpacity(.14f));
+        Text(TEXT("Атака босса"),800,WavesY+8,18,Danger,true,true);
+    }
+    const float ColumnW=WavesW/(Game->Stress?2.f:ShowWaveTimer?4.f:3.f);
+    int32 Column=0;
+    const auto Stat=[&](const TCHAR* Label,const FString& Value,FLinearColor Color) {
+        const float Left=WavesX+ColumnW*Column++;
+        if(Column>1)Rect(Left,StatsY+2,1,34,EdgeColor);
+        Text(Label,Left+ColumnW*.5f,StatsY,10,Muted,true);
+        Text(Value,Left+ColumnW*.5f,StatsY+13,18,Color,true,true);
+    };
+    if(!Game->Stress)Stat(TEXT("ВОЛН ОСТАЛОСЬ"),FString::FromInt(WavesLeft),Gold);
+    Stat(TEXT("ВРАГИ"),FString::FromInt(Game->Alive),ShowBossAttack?Danger:Ivory);
+    Stat(TEXT("УБИТО"),FString::FromInt(Game->Kills),Teal);
+    if(ShowWaveTimer)Stat(TEXT("ДО ВОЛНЫ"),FString::Printf(TEXT("%d с"),FMath::CeilToInt(Game->TimeUntilFirstWave())),Gold);
     if(!Game->Stress)
-        WaveStats=FString::Printf(TEXT("ОСТАЛОСЬ ВОЛН %d  ·  "),Game->WavesLeft());
-    WaveStats+=FString::Printf(TEXT("ВРАГИ %d  ·  УБИТО %d"),Game->Alive,Game->Kills);
-    if(ShowWaveTimer)
-        WaveStats+=FString::Printf(TEXT("  ·  ДО ВОЛНЫ %d с"),FMath::CeilToInt(Game->TimeUntilFirstWave()));
-    Frame(WavesX,WavesY,WavesW,WavesH);
-    Text(WaveStats,800,WavesY+14,14,Ivory,true);
-    Frame(BuildX,BuildY,BuildW,BuildH);
-    Rect(BuildX+17*BuildScale,BuildY+17*BuildScale,3*BuildScale,15*BuildScale,Gold);
-    Text(TEXT("СТРОИТЕЛЬСТВО"),BuildX+28*BuildScale,BuildY+17*BuildScale,13*BuildScale,Ivory);
-    Text(TEXT("ОБОРОНА"),BuildX+BuildW-104*BuildScale,BuildY+19*BuildScale,10*BuildScale,Muted);
-    Rect(BuildX+17*BuildScale,BuildY+40*BuildScale,BuildW-34*BuildScale,BuildScale,EdgeColor);
+        Meter(WavesX+14,WavesY+WavePanelH-11,WavesW-28,5,1.f-WavesLeft/float(ASiegeGameMode::TutorialWaveCount),Gold);
+
+    Frame(0,BuildY,Docks.Build.GetSize().X,Docks.Build.GetSize().Y,Gold,.78f);
+    const float BuildTitleX=8*BuildScale,BuildTitleY=BuildY+5*BuildScale;
+    DrawPlate(*Canvas,{BuildTitleX,BuildTitleY},{172*BuildScale,21*BuildScale},4*BuildScale,Scale,
+        GlassLight,GlassDark,Bronze);
+    Text(TEXT("СТРОИТЕЛЬСТВО"),BuildTitleX+86*BuildScale,BuildTitleY+2*BuildScale,13*BuildScale,Gold,true,true);
+    Rect(8*BuildScale,BuildY+28*BuildScale,Docks.Build.GetSize().X-16*BuildScale,BuildScale,EdgeColor);
     int32 HoverBuild=-1;
-    const float Tile=60*BuildScale,Footer=19*BuildScale,ArtSize=Tile-2*BuildScale;
-    const float CardY=BuildY+49*BuildScale;
+    const float Tile=FEdgeDocks::TileSize*BuildScale,Footer=FEdgeDocks::PriceHeight*BuildScale,ArtSize=Tile-2*BuildScale;
     for(int32 I=0;I<ASiegeGameMode::TowerTypes;++I) {
-        const float X=BuildX+(13+I*61)*BuildScale;
-        const bool Hover=Mouse.X>=X&&Mouse.X<X+Tile&&Mouse.Y>=CardY&&Mouse.Y<CardY+Tile+Footer;
+        const FBox2D Bounds=Docks.TowerTile(I);
+        const float X=Bounds.Min.X,CardY=Bounds.Min.Y;
+        const bool Hover=FEdgeDocks::Contains(Bounds,Mouse);
         if(Hover)HoverBuild=I;
         const bool Selected=Game->BuildKind==I;
-        const FLinearColor Border=Selected?Cyan:Hover?Ivory:FLinearColor(.34f,.38f,.36f);
+        const FLinearColor Border=Selected?Gold:Hover?Ivory:Bronze;
         Rect(X,CardY,Tile,Tile+Footer,Border);
+        // Keep the original portrait, including its background and full UV rectangle.
         DrawTexture(Game->BuildPortraits[I],(X+BuildScale)*Scale,(CardY+BuildScale)*Scale,
             ArtSize*Scale,ArtSize*Scale,0,0,1,1,FLinearColor::White,BLEND_Opaque);
         Rect(X+BuildScale,CardY+Tile,ArtSize,Footer-BuildScale,
-            Selected?FLinearColor(.035f,.10f,.10f):FLinearColor(.023f,.029f,.028f));
+            Selected?FMath::Lerp(GlassDark,Gold,.19f):GlassDark);
+        Rect(X+Tile-21*BuildScale,CardY+Tile+3*BuildScale,BuildScale,12*BuildScale,EdgeColor);
         const float LabelY=CardY+Tile+3*BuildScale;
         Text(FString::Printf(TEXT("$%d"),ASiegeGameMode::TowerCost(I)),X+5*BuildScale,LabelY,11*BuildScale,Gold);
-        Text(FString::FromInt(I+1),X+46*BuildScale,LabelY,11*BuildScale,Selected?Cyan:Muted,true);
+        Text(FString::FromInt(I+1),X+49*BuildScale,LabelY,11*BuildScale,Selected?Ivory:Muted,true);
         if(Hover&&WasClick)Game->BeginPlacement(I);
     }
     if(Game->Pads.IsValidIndex(Game->Selected)&&Game->Pads[Game->Selected].Kind>=0) {
         auto& P=Game->Pads[Game->Selected];const auto& Spec=ASiegeGameMode::TowerSpec(P.Kind);
-        const float X=620,Y=Bottom;Frame(X,Y,608,148);
-        Text(Spec.Name,X+18,Y+15,14,Ivory);
+        const float X=620,Y=Bottom;Frame(X,Y,608,148,Spec.Color);
+        Text(Spec.Name,X+18,Y+12,19,Ivory,false,true);
         const bool bFortress=P.Kind==ASiegeGameMode::FortressTower;
         const bool bViolet=bFortress&&ASiegeGameMode::IsVeteran(P);
         if(bFortress) {
@@ -640,12 +681,16 @@ void ASiegeHUD::DrawHUD() {
         const float Damage=ASiegeGameMode::TowerDamage(P),Reload=ASiegeGameMode::TowerReload(P.Kind,P.Level);
         const TCHAR* Bonus=ASiegeGameMode::IsVeteran(P)?TEXT(" (+30%)"):TEXT("");
         const bool bFlamethrower=P.Kind==ASiegeGameMode::FlamethrowerTower;
-        const FString DamageText=bFlamethrower?
-            FString::Printf(TEXT("Урон %.0f%s каждые %.2f с"),Damage,Bonus,Reload):bFortress?
-            FString::Printf(TEXT("Урон %.0f%s за 4 с   ·   Перезарядка %.2f с"),Damage,Bonus,Reload):
-            FString::Printf(TEXT("Урон %.0f%s   ·   %.2f с / выстрел"),Damage,Bonus,Reload);
-        Text(DamageText,X+18,Y+54,12,Ivory);
-        Text(FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),P.Kind==3?TEXT("Только воздух"):bFlamethrower?TEXT("Конус огня"):Spec.Splash>0?TEXT("По площади"):TEXT("Одна цель")),X+18,Y+78,11,Muted);
+        FString DamageText=FString::Printf(TEXT("%s урон %.0f%s"),DamageLabel(Spec.DamageType),Damage,Bonus);
+        DamageText+=bFlamethrower?FString::Printf(TEXT(" каждые %.2f с"),Reload):bFortress?
+            FString::Printf(TEXT(" за 4 с   ·   Перезарядка %.2f с"),Reload):FString::Printf(TEXT("   ·   %.2f с / выстрел"),Reload);
+        DrawCombatIcon(int32(Spec.DamageType),{X+30,Y+61},26);
+        Text(DamageText,X+51,Y+54,12,Ivory);
+        const TCHAR* Targeting=P.Kind==3?TEXT("Только воздух"):bFlamethrower?TEXT("Конус огня"):
+            Spec.Splash>0?TEXT("По площади"):P.Kind==ASiegeGameMode::TeslaTower?TEXT("Оглушает экспериментальные цели"):TEXT("Одна цель");
+        FString RangeText=FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),Targeting);
+        if(Spec.ScatterRadius>0.f)RangeText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
+        Text(RangeText,X+18,Y+78,11,Muted);
         if(P.Level<ASiegeGameMode::MaxTowerLevel) {
             const int32 Price=ASiegeGameMode::UpgradeCost(P.Level);
             if(Button(FString::Printf(TEXT("УЛУЧШИТЬ  [U]   $%d"),Price),X+330,Y+103,260,32,Game->CanAfford(Price)))Game->Upgrade(Game->Selected);
@@ -654,52 +699,82 @@ void ASiegeHUD::DrawHUD() {
     }
     if(Button(Game->Paused?TEXT("ПРОДОЛЖИТЬ"):TEXT("ПАУЗА  [P]"),ControlsX,ControlsY,ControlW,ControlH,Game->Paused))Game->SetPaused(!Game->Paused);
     if(Button(FString::Printf(TEXT("×%.0f  [F]"),Game->Speed),SpeedX,ControlsY,ControlW,ControlH))Game->SetSpeed();
-    Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),620,H-25,9,Muted);
-    if(Game->BuildKind>=0)Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ — ОТМЕНА    1—8 — БАШНЯ    ESC — МЕНЮ"),620,H-47,10,Ivory);
+    Rect(620,H-28,608,21,GlassDark.CopyWithNewOpacity(.88f));
+    if(Game->BuildKind>=0) {
+        Text(TEXT("ЛКМ — ПОСТРОИТЬ    ПКМ — ОТМЕНА    1—8 — БАШНЯ    ESC — МЕНЮ"),632,H-24,11,Gold);
+    } else if(Game->AimedAbility!=ESiegeAbility::None) {
+        Text(TEXT("ЛКМ — ПРИМЕНИТЬ    ПКМ / ESC — ОТМЕНА"),632,H-24,11,Gold);
+    } else {
+        Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),632,H-24,11,Muted);
+    }
     if(Game->PreviewTooltip>=0)HoverBuild=Game->PreviewTooltip;
     if(HoverBuild>=0&&HoverBuild<ASiegeGameMode::TowerTypes) {
         int32 I=HoverBuild;const auto& Spec=ASiegeGameMode::TowerSpec(I);
-        float X=BuildX+12,Y=BuildY-210;Frame(X,Y,470,198);
-        Text(Spec.Name,X+20,Y+17,15,Ivory);Rect(X+18,Y+44,434,1,EdgeColor);
-        Text(I==3?TEXT("Только воздушные цели"):TEXT("Наземные цели"),X+20,Y+57,11,Spec.Color);
-        Text(Spec.Description,X+20,Y+80,10,Ivory);
+        const float X=8,Y=BuildY-206;Frame(X,Y,470,198,Spec.Color,.96f);
+        Text(Spec.Name,X+20,Y+13,19,Ivory,false,true);Rect(X+18,Y+44,434,1,EdgeColor);
+        Text(I==3?TEXT("Только воздушные цели"):TEXT("Наземные цели"),X+20,Y+54,11,Spec.Color);
+        Text(Spec.Description,X+20,Y+75,10,Ivory);
+        DrawCombatIcon(int32(Spec.DamageType),{X+31,Y+105},26);
+        FString DamageText=FString::Printf(TEXT("%s урон %.0f"),DamageLabel(Spec.DamageType),Spec.Damage);
         if(I==ASiegeGameMode::FlamethrowerTower) {
-            Text(FString::Printf(TEXT("Урон %.0f каждые %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
-            Text(TEXT("Поражает несколько целей одной струёй"),X+20,Y+132,11,Muted);
+            DamageText+=FString::Printf(TEXT(" каждые %.2f с"),Spec.Reload);
+            Text(TEXT("Поражает несколько целей одной струёй"),X+20,Y+120,11,Muted);
         } else if(I==ASiegeGameMode::FortressTower) {
-            Text(FString::Printf(TEXT("Урон %.0f за 4 с   ·   Перезарядка %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
-            Text(TEXT("После гибели пехотинца луч переходит на следующего"),X+20,Y+132,11,Muted);
+            DamageText+=FString::Printf(TEXT(" за 4 с   ·   Перезарядка %.2f с"),Spec.Reload);
+            Text(TEXT("После гибели пехотинца луч переходит на следующего"),X+20,Y+120,11,Muted);
         } else {
-            Text(FString::Printf(TEXT("Урон: %.0f    ·    Выстрел: %.2f с"),Spec.Damage,Spec.Reload),X+20,Y+108,12,Ivory);
-            Text(Spec.Splash>0?FString::Printf(TEXT("Радиус поражения: %.0f"),Spec.Splash):TEXT("Без урона соседним целям"),X+20,Y+132,11,Muted);
+            DamageText+=FString::Printf(TEXT("   ·   %.2f с / выстрел"),Spec.Reload);
+            if(I==ASiegeGameMode::TeslaTower)
+                Text(FString::Printf(TEXT("Попаданий для стана %d   ·   Стан %.0f с   ·   Интервал %.0f с"),
+                    FSiegeOrc::TeslaHitsToStun,FSiegeOrc::StunDuration,FSiegeOrc::StunInterval),X+20,Y+120,11,Muted);
+            else if(Spec.Splash>0) {
+                FString AreaText=FString::Printf(TEXT("Радиус поражения %.0f"),Spec.Splash);
+                if(Spec.ScatterRadius>0.f)AreaText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
+                Text(AreaText,X+20,Y+120,11,Muted);
+            }
         }
-        Text(FString::Printf(TEXT("Дальность: %.0f    ·    Цена: $%d"),Spec.Range,Spec.Cost),X+20,Y+158,12,Gold);
-        Text(TEXT("Базовая башня + 3 улучшения через выбор и [U]"),X+20,Y+180,9,Muted);
+        Text(DamageText,X+52,Y+98,12,Ivory);
+        Text(FString::Printf(TEXT("Дальность %.0f    ·    Цена $%d"),Spec.Range,Spec.Cost),X+20,Y+144,12,Gold);
+        Rect(X+20,Y+166,430,1,EdgeColor);
+        for(int32 ArmorIndex=0;ArmorIndex<int32(ESiegeArmorType::Count);++ArmorIndex) {
+            const auto Armor=ESiegeArmorType(ArmorIndex);
+            const float IconX=X+31+ArmorIndex*106;
+            DrawCombatIcon(ArmorIconOffset+ArmorIndex,{IconX,Y+181},26);
+            const float Multiplier=ASiegeGameMode::DamageMultiplier(Spec.DamageType,Armor);
+            const int32 Percent=FMath::RoundToInt(100.f*Multiplier);
+            Text(FString::Printf(TEXT("%d%%"),Percent),IconX+17,Y+174,11,DamageInk(Multiplier));
+        }
     }
-    Frame(CommandsX,CommandsY,CommandsW,CommandsH);
-    Text(TEXT("КОМАНДЫ"),CommandsX+CommandsW*.5f,CommandsY+10,11,Ivory,true);
+    Frame(0,Docks.Commands.Min.Y,Docks.Commands.GetSize().X,Docks.Commands.GetSize().Y,Gold,.88f);
     for(int32 I=0;I<UE_ARRAY_COUNT(Commands);++I) {
-        const float X=CommandTileX[I],CenterX=X+CommandTileW*.5f;
-        const bool Active=Game->GetTowerCommand()==Commands[I];
-        const bool Hover=HoverCommand==I&&!Game->MenuOpen&&!Game->Finished;
-        Rect(X,CommandTileY,CommandTileW,CommandTileH,Active?Cyan:Hover?Ivory:EdgeColor);
-        Rect(X+1,CommandTileY+1,CommandTileW-2,CommandArtH,
-            Active?FLinearColor(.042f,.12f,.12f):FLinearColor(.033f,.046f,.043f));
-        const float FooterY=CommandTileY+1+CommandArtH;
-        Rect(X+1,FooterY,CommandTileW-2,CommandFooterH-1,FLinearColor(.020f,.026f,.025f));
-        Rect(X+1,FooterY,CommandTileW-2,1,EdgeColor);
-        CommandIcon(Commands[I],FVector2D(CenterX,CommandTileY+1+CommandArtH*.5f),CommandArtH-3);
-        Text(CommandLabels[I],CenterX,FooterY+1,10,Active?Cyan:Ivory,true);
+        const FBox2D Bounds=Docks.CommandTile(I);
+        const bool Active=Game->GetTowerCommand()==Commands[I],Enabled=!Game->Finished;
+        const bool Hover=HoverCommand==I&&!Game->MenuOpen&&Enabled;
+        const FLinearColor Face=Active?Ivory:Hover?FLinearColor(FColor(65,58,45)):FLinearColor(FColor(22,23,23));
+        const FLinearColor Ink=Active?GlassDark:Enabled?Ivory:Muted*.64f;
+        DrawPlate(*Canvas,Bounds.Min,Bounds.GetSize(),5.f,Scale,Face,
+            Active?FMath::Lerp(Ivory,Gold,.52f):GlassDark,Active||Hover?Gold:Bronze);
+        Rect(Bounds.Min.X+5,Bounds.Max.Y-14,Bounds.GetSize().X-10,1,Active?Bronze:EdgeColor);
+        CommandIcon(Commands[I],FVector2D(Bounds.GetCenter().X,Bounds.Min.Y+18),30,Ink);
+        Text(CommandLabels[I],Bounds.GetCenter().X,Bounds.Max.Y-13,10,Ink,true,Active);
+    }
+    AbilityDock(Docks);
+    if(ShowKronexAttack&&MenuButton(TEXT("Атака Кронекса"),0,Docks.Kronex.Min.Y,
+        Docks.Kronex.GetSize().X,Docks.Kronex.GetSize().Y,true,Game->CanLaunchKronexAttack())) {
+        Game->LaunchKronexAttack();
     }
     if(Game->NoticeTime>0) {
-        Rect(598,H-216,630,34,FLinearColor(.025f,.042f,.03f,.88f));Text(Game->Notice,610,H-206,10,Ivory);
+        Frame(598,H-216,630,34,Teal,.96f);Text(Game->Notice,612,H-207,12,Ivory);
     }
     if(Game->Stress)Text(TEXT("F9: ПРОВЕРКА 8000 СОЛДАТ  /  R: ВЕРНУТЬСЯ К ИГРЕ"),520,164,12,Gold);
     if(Game->Finished) {
-        Rect(460,H*.37f,680,168,Panel);Rect(460,H*.37f,680,2,Gold);
-        Text(Game->Lives>0?TEXT("ПРОХОД УДЕРЖАН"):TEXT("ОБОРОНА ПРОРВАНА"),500,H*.37f+30,29,Ivory);
-        Text(FString::Printf(TEXT("Побеждено солдат: %d"),Game->Kills),500,H*.37f+81,16,Gold);
-        if(Button(TEXT("НАЧАТЬ ЗАНОВО  [R]"),500,H*.37f+115,300,34))Game->Reset();
+        const float Y=H*.37f;
+        const FLinearColor Outcome=Game->Lives>0?Ready:Danger;
+        Frame(460,Y,680,168,Outcome,.98f);
+        Text(Game->Lives>0?TEXT("ПРОХОД УДЕРЖАН"):TEXT("ОБОРОНА ПРОРВАНА"),800,Y+25,31,Outcome,true,true);
+        Rect(494,Y+70,612,1,EdgeColor);
+        Text(FString::Printf(TEXT("Побеждено солдат: %d"),Game->Kills),800,Y+81,16,Ivory,true);
+        if(Button(TEXT("НАЧАТЬ ЗАНОВО  [R]"),650,Y+115,300,34,true))Game->Reset();
     }
     OverUI|=HoverBuild>=0;
     if(WasClick&&!OverUI&&!Game->Finished) {
@@ -707,6 +782,7 @@ void ASiegeHUD::DrawHUD() {
         else Game->Selected=HoverTower;
     }
     if(WasClick)Game->UpdatePlacement(FVector2D(MX,MY),HasMouse&&!OverUI);
+    if(Game->AbilityMenuOpen)AbilityMenu(Docks);
     if(HasMouse&&Game->GetTowerCommand()!=ESiegeTowerCommand::None)TowerCommandCursor(HoverTower);
     if(Game->MenuOpen){WasClick=MenuClick;EscapeMenu(H);}
 }

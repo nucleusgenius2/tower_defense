@@ -50,6 +50,12 @@
       "missile_hit": { "system": "NS_CopterMissileBurstNoRefraction", "source": "N_ExplosionAir_008", "scale": 0.075, "playback_rate": 4 },
       "adaptation": "Spark renderers are removed. Smoke retains its required source emitters. Ash and debris lifetimes are shortened and the runtime caps each burst. The refraction and chromatic distortion emitters are removed from these three systems."
     },
+    "tower_destruction": {
+      "system": "NS_TowerDeathPetals",
+      "material": "M_Explosion_Inst_029",
+      "atlas": "001",
+      "adaptation": "Uses the complete multi-lobed frame sequence and its heat atlas in a single fireball. The tower sets the size at the foundation."
+    },
     "preserved_full_effect": "N_ExplosionAir_004"
   },
   "files": [
@@ -1427,6 +1433,45 @@
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateDensity",
         "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateHeat"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Materials/M_Explosion_Inst_029.uasset",
+      "sha256": "3A80E9BEA619BC2DFB61864CE2666963052A236E4F5139354FCBAF01C08FD5BF",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
+        "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall2",
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_000_E",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001",
+        "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001_E"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Niagaras/Ground/NS_TowerDeathPetals.uasset",
+      "sha256": "70973FEE7291F1119564F9031A4CF16D1E0858595F086718F361ECA79EDB6742",
+      "registry_dependencies": [
+        "/Game/NiagaraExplosion01/Materials/M_Explosion_Inst_029",
+        "/Game/NiagaraExplosion01/Niagaras/NM/NM_initialLocationToVelocity"
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001.uasset",
+      "sha256": "15BE1711FFB5597B06ECE44EEB79475B8DE7754BF72B992D06C98097CB39A4C9",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_001_E.uasset",
+      "sha256": "3480D59CEE30E2879DF1FB6B4556B238779487A906745742E4B1ADF978D61680",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
       ]
     }
   ]

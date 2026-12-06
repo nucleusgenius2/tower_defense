@@ -2,6 +2,7 @@
 #include "ActiveSound.h"
 #include "Algo/AllOf.h"
 #include "Algo/Count.h"
+#include "Components/AudioComponent.h"
 #include "AudioDevice.h"
 #include "AudioThread.h"
 #include "Components/HeterogeneousVolumeComponent.h"
@@ -388,6 +389,33 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("all eight tower types build"),AllTypes);
     Check(TEXT("each tower has three paid upgrades with stronger stats and a cap"),AllTiers);
     Check(TEXT("invalid type cannot build or start placement"),!Build(8,TowerTypes));
+    Reset();SpawnHorde(4);SpawnKronex(TerrainCenterX);
+    Orcs[1].Kind=1;
+    Orcs[2].Kind=2;
+    Orcs[3].HasProtectiveField=true;
+    constexpr float ExpectedHits[][5]={
+        {100,50,0,100,40}, {100,100,0,100,80}, {100,100,0,100,80}, {0,0,100,0,0},
+        {120,120,0,120,100}, {100,100,0,200,80}, {100,50,0,100,40}, {100,50,0,100,40}
+    };
+    static_assert(UE_ARRAY_COUNT(ExpectedHits)==TowerTypes);
+    bool ArmorDamage=true,DamageNumbersMatch=true;
+    for(int32 Kind=0;Kind<TowerTypes;++Kind)for(int32 Target=0;Target<Orcs.Num();++Target) {
+        constexpr float InitialHealth=10000.f;
+        Orcs[Target].Health=InitialHealth;
+        if(Target==4)Orcs[Target].BossMaxHealth=InitialHealth;
+        const int32 PreviousNumberCount=Numbers.Num();
+        Damage(Target,100.f,Kind);
+        const float ExpectedHit=ExpectedHits[Kind][Target];
+        ArmorDamage&=Orcs[Target].Health==InitialHealth-ExpectedHit;
+        DamageNumbersMatch&=ExpectedHit>0.f?
+            Numbers.Num()==PreviousNumberCount+1&&Numbers.Last().Damage==FMath::RoundToInt(ExpectedHit)&&
+                FMath::IsNearlyEqual(Numbers.Last().DamageMultiplier,ExpectedHit/100.f):
+            Numbers.Num()==PreviousNumberCount;
+    }
+    Check(TEXT("each tower applies its armor multiplier through the damage entry point"),ArmorDamage);
+    Check(TEXT("floating damage numbers carry the actual armor multiplier of each hit"),DamageNumbersMatch);
+    Check(TEXT("only Tesla hits on experimental armor build stun charge"),Orcs[0].TeslaCharge==0&&Orcs[1].TeslaCharge==0&&
+        Orcs[2].TeslaCharge==0&&Orcs[3].TeslaCharge==0&&Orcs[4].TeslaCharge==1);
     const int32 ExpectedShotCounts[FlamethrowerTower]={6,3,1,2,1,1,6};
     TSet<const USoundWave*> LoadedShots;
     bool AllShotSounds=true,ShotSoundsCycle=true;
@@ -409,10 +437,11 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         const bool Delayed=bMachineGun||Kind==1||Kind==3;
         if(Delayed)Check(*FString::Printf(TEXT("type %d projectile does not deal early damage"),Kind),Orcs[0].Health==10000&&Orcs[1].Health==10000&&Orcs[2].Health==10000);
         UpdateWeaponFX(4);
-        const float Hit=10000-TowerDamage(Kind,1);
+        const float Hit=10000-TowerDamage(Kind,1)*(Kind==SiegeLaserTower?1.2f:1.f);
+        const float GroundHit=Kind==0||Kind==TracerTower?10000-TowerDamage(Kind,1)*.5f:Hit;
         const bool Splash=Kind==1||Kind==SiegeLaserTower;
         const bool OK=Kind==3?FMath::IsNearlyEqual(Orcs[2].Health,Hit)&&Orcs[0].Health==10000&&Orcs[1].Health==10000:
-            FMath::IsNearlyEqual(Orcs[1].Health,Hit)&&Orcs[2].Health==10000&&(Splash?FMath::IsNearlyEqual(Orcs[0].Health,Hit):Orcs[0].Health==10000);
+            FMath::IsNearlyEqual(Orcs[1].Health,GroundHit)&&Orcs[2].Health==10000&&(Splash?FMath::IsNearlyEqual(Orcs[0].Health,Hit):Orcs[0].Health==10000);
         Check(*FString::Printf(TEXT("type %d applies exact damage with correct ground air and splash isolation"),Kind),OK);
         if(ExpectedShots>1) {
             ShotSoundsCycle&=Pads[0].NextShotSound==1;
@@ -457,7 +486,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UpdateTowers(.11f);UpdateWeaponFX(0);
     const float Scorched=1000.f-TowerDamage(FlamePad);
     Check(TEXT("flamethrower hits ground units through both sides of its expanding jet and around the tip"),ShortRange&&
-        Orcs[0].Health==Scorched&&Orcs[1].Health==Scorched&&Orcs[2].Health==Scorched&&!Orcs[7].Alive);
+        Orcs[0].Health==Scorched&&Orcs[1].Health==1000.f-TowerDamage(FlamePad)*.5f&&Orcs[2].Health==Scorched&&!Orcs[7].Alive);
     Check(TEXT("flamethrower spares aircraft and ground units past the side, tip and back of the jet"),
         Orcs[3].Health==1000.f&&Orcs[4].Health==1000.f&&Orcs[5].Health==1000.f&&Orcs[6].Health==1000.f&&Orcs[3].BurnUntil==0.f);
     Damage(6,2000.f,0);
@@ -522,22 +551,393 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UpdateWaveProgress(9.f);
     bool Progression=Wave==0&&WavesLeft()==30&&TimeUntilFirstWave()==1.f;
     UpdateWaveProgress(1.f);
-    for(int32 Number=1;Number<=30;++Number) {
+    bool Composition=true;
+    bool InfantryGroups=true;
+    bool WavePace=true;
+    bool KronexFinale=true;
+    bool FifthWave=true;
+    bool TankWaves=true;
+    int32 PreviousTanks=0,PreviousInfantry=0,PreviousEscort=0,TankOnlyWaves=0;
+    float PreviousHealth=0.f,PreviousHealthPerSecond=0.f;
+    for(int32 Number=1;Number<=TutorialWaveCount;++Number) {
         const int32 Planned=WaveRemaining;
         Progression&=Wave==Number&&WavesLeft()==31-Number&&!CanStartWave()&&Planned>0;
-        for(int32 Step=0;Step<16&&WaveRemaining>0;++Step)SpawnWaveUnits(5.f);
+        const FWaveRank Rank=WaveRank(WaveFormation());
+        for(int32 Step=0;Step<40&&WaveRemaining>0;++Step)SpawnWaveUnits(5.f);
         int32 Tanks=0,Air=0,Infantry=0;
-        for(const auto& O:Orcs){Tanks+=IsTank(O.Kind);Air+=O.Kind==2;Infantry+=O.Kind==0;}
+        float TotalHealth=0.f;
+        for(const auto& O:Orcs) {
+            Tanks+=IsTank(O.Kind);Air+=O.Kind==2;Infantry+=O.Kind==0;
+            TotalHealth+=O.Health;
+        }
+        const int32 Walkers=Algo::CountIf(Orcs,[](const FSiegeOrc& Unit){return Unit.Kind==FSiegeOrc::KronexKind;});
+        KronexFinale&=Walkers==int32(Number==TutorialWaveCount)&&HasActiveKronex()==(Number==TutorialWaveCount);
+        if(Number==TutorialWaveCount&&!Orcs.IsEmpty()) {
+            const auto& Last=Orcs.Last();
+            KronexFinale&=Last.Kind==FSiegeOrc::KronexKind&&Last.Health==KronexHealth(Number)&&
+                FMath::IsNearlyEqual(Last.Position.Y,RoadCenter(Last.Position.X));
+        }
         Progression&=WaveRemaining==0&&Orcs.Num()==Planned&&WavesLeft()==31-Number&&!CanStartWave();
-        if(Number<FirstAirWave)Progression&=Infantry>0&&Tanks>0&&Air==0;
-        else Progression&=Air==Planned&&Air>=6&&Air<=12;
+        const int32 RankCount=FMath::DivideAndRoundUp(Orcs.Num()-Walkers,Rank.Size)+Walkers;
+        const float HealthPerSecond=TotalHealth/(FMath::Max(1,RankCount)*Rank.Interval());
+        Progression&=TotalHealth>PreviousHealth&&HealthPerSecond>PreviousHealthPerSecond;
+        if(Number>1) {
+            const float MaxIncrease=Number<=10?1.3f:1.35f;
+            WavePace&=HealthPerSecond<=MaxIncrease*PreviousHealthPerSecond;
+        }
+        PreviousHealth=TotalHealth;
+        PreviousHealthPerSecond=HealthPerSecond;
+        const bool bTankWave=Tanks>0&&Infantry==0&&Air==0&&Walkers==0;
+        TankOnlyWaves+=bTankWave;
+        TankWaves&=bTankWave==(Number==12||Number==20||Number==26);
+        if(bTankWave) {
+            TankWaves&=Tanks==Planned&&Rank.Size==2;
+        } else {
+            Composition&=Infantry>PreviousInfantry;
+            if(Number>=28)Composition&=Tanks>PreviousTanks&&Infantry>Tanks&&Air>0;
+            else if(Number<=3)Composition&=Infantry==Planned;
+            else Composition&=Tanks>PreviousTanks&&Air==0;
+            if(Number==4)Composition&=Tanks==1;
+            if(Number==5)FifthWave&=Tanks==4&&Infantry==74;
+            PreviousTanks=Tanks;
+            PreviousInfantry=Infantry;
+        }
+
+        int32 SmallestEscort=MAX_int32;
+        for(int32 First=0;!bTankWave&&First<Orcs.Num()-Walkers;First+=Rank.Size) {
+            int32 RankInfantry=0,RankTanks=0;
+            const int32 End=FMath::Min(First+Rank.Size,Orcs.Num()-Walkers);
+            for(int32 I=First;I<End;++I) {
+                RankInfantry+=Orcs[I].Kind==0;
+                RankTanks+=IsTank(Orcs[I].Kind);
+            }
+            InfantryGroups&=RankInfantry>=4&&RankTanks<=2;
+            if(Number==5)FifthWave&=RankTanks<=1;
+            if(RankTanks>0)SmallestEscort=FMath::Min(SmallestEscort,RankInfantry);
+        }
+        if(Tanks>0&&!bTankWave) {
+            InfantryGroups&=SmallestEscort>=6&&SmallestEscort>=PreviousEscort;
+            PreviousEscort=SmallestEscort;
+        }
         Alive=0;Orcs.Reset();Crowd->ClearInstances();
         UpdateWaveProgress(0.f);
         Progression&=WavesLeft()==30-Number&&Finished==(Number==30)&&Wave==FMath::Min(30,Number+1);
     }
     StartWave();
-    Check(TEXT("the tutorial starts 27 mixed waves automatically from wave one, then three small air waves"),
+    Check(TEXT("all 30 tutorial waves start automatically and increase total health and health spawned per second"),
         Progression&&Wave==30&&WaveRemaining==0&&Finished&&!CanStartWave());
+    Check(TEXT("spawned health per second rises by at most 30 percent per opening wave and 35 percent thereafter"),WavePace);
+    Check(TEXT("Hunter tanks start in wave four, and the infantry and Hunter counts increase across mixed waves"),Composition);
+    Check(TEXT("wave five sends four Hunters in separate groups with 74 infantry in total"),FifthWave);
+    Check(TEXT("waves 12, 20 and 26 send only Hunter pairs and tank-only waves stay within 30 percent"),
+        TankWaves&&TankOnlyWaves>0&&TankOnlyWaves*10<=TutorialWaveCount*3);
+    Check(TEXT("in mixed waves infantry attacks in groups of at least four and escorts every tank rank with at least six"),InfantryGroups);
+    Check(TEXT("one Kronex follows the last combined convoy without displacing its members"),KronexFinale);
+
+    Reset();StartWave();SpawnWaveUnits(.025f);
+    bool OpeningStream=Alive==8&&Orcs.Num()==8&&WaveRemaining==48;
+    for(int32 I=0;I<Orcs.Num();++I)Damage(I,Orcs[I].Health,FlamethrowerTower);
+    UpdateCrowd();UpdateWaveProgress(0.f);
+    SpawnWaveUnits(1.f);
+    OpeningStream&=Wave==1&&Alive==0&&WaveRemaining==48;
+    SpawnWaveUnits(3.f);
+    OpeningStream&=Wave==1&&Alive==8&&WaveRemaining==40;
+    Check(TEXT("the opening wave keeps sending groups after a flamethrower wipes out the first rank"),OpeningStream);
+
+    Reset();
+    SpawnKronex(TerrainCenterX);
+    UpdateCrowd();
+    const auto ReadKronexFeet=[&] {
+        TArray<FTransform> Feet;
+        for(int32 I=0;I<KronexPieces.Num();++I) if(KronexPieces[I].Finish==2) {
+            FTransform Foot;
+            if(KronexMeshes[I]->GetInstanceTransform(0,Foot)) Feet.Add(Foot);
+        }
+        return Feet;
+    };
+    const auto RestFeet=ReadKronexFeet();
+    for(int32 Step=0;Step<24;++Step) Simulate(1.f/30.f);
+    UpdateCrowd();
+    const auto MovingFeet=ReadKronexFeet();
+    bool AllFeetAnimated=RestFeet.Num()==6&&MovingFeet.Num()==6;
+    for(int32 I=0;AllFeetAnimated&&I<RestFeet.Num();++I)
+        AllFeetAnimated&=!RestFeet[I].GetRotation().Equals(MovingFeet[I].GetRotation(),.01);
+    Check(TEXT("six Kronex feet articulate while it advances and no tank treads appear"),
+        AllFeetAnimated&&Orcs[0].Position.X>TerrainCenterX+60.f&&TankTrackMesh->GetNumSections()==0);
+    SetPaused(true);
+    RefreshCombatMeshes();
+    const auto PausedFeet=ReadKronexFeet();
+    bool HoldsPose=PausedFeet.Num()==MovingFeet.Num();
+    for(int32 I=0;HoldsPose&&I<MovingFeet.Num();++I) HoldsPose&=MovingFeet[I].Equals(PausedFeet[I]);
+    Check(TEXT("Kronex keeps the same pose and clears its motion history on pause"),HoldsPose&&!bTankRenderTransformsMoved);
+    const float BossHealth=Orcs[0].Health;
+    Damage(0,BossHealth,3);
+    const bool RejectsAA=Orcs[0].Health==BossHealth&&Orcs[0].Alive;
+    Damage(0,BossHealth,SiegeLaserTower);
+    UpdateCrowd();
+    Check(TEXT("Kronex is a ground target and is removed when defeated"),RejectsAA&&Alive==0&&!HasActiveKronex()&&
+        ReadKronexFeet().IsEmpty()&&Gold==1800);
+    Check(TEXT("a lethal first hit leaves the complete Kronex wreck burning"),
+        TankWrecks.Num()==1&&TankWrecks[0].KronexDamageStage==0&&TankDamageFire->GetInstanceCount()>=2&&
+        Algo::AllOf(KronexWreckMeshes,[](const auto& Mesh){return Mesh->GetInstanceCount()==1;}));
+    int32 BossDeathSystems=0;
+    for(const auto& Entry:ActiveCombatExplosions) {
+        if(!IsValid(Entry.Key.Get()))continue;
+        const auto* System=Entry.Key->GetAsset();
+        if(System&&System->GetEmitterHandles().Num()>2&&
+            (System==KronexExplosionSystems[0]||System==KronexExplosionSystems[1]))++BossDeathSystems;
+    }
+    Check(TEXT("Kronex death launches two full archived Niagara explosions"),BossDeathSystems==2);
+
+    const auto AdvanceToKronexBeam=[&] {
+        for(int32 Step=0;Step<280&&!Orcs[0].KronexFiring;++Step)Simulate(.025f);
+        return Orcs[0].KronexFiring&&KronexTargetPad(Orcs[0])!=INDEX_NONE;
+    };
+    Reset();Gold=100000;Wave=30;
+    const float AttackX=Pads[0].Position.X-500.f;
+    SpawnKronex(AttackX);
+    const bool BuiltTarget=Build(0,0);
+    for(int32 Step=0;Step<40;++Step)Simulate(.025f);
+    UpdateCrowd();UpdateWeaponFX(0.f);
+    Check(TEXT("Kronex walks before scanning or damaging towers and has the health of twenty Hunters"),
+        BuiltTarget&&Orcs[0].BossMaxHealth==20*TankMaxHealth(Wave)&&Orcs[0].Position.X>AttackX+80.f&&
+        Orcs[0].KronexScanElapsed==0.f&&Pads[0].Health==1000.f&&WeaponFX->GetInstanceCount()==0);
+    for(int32 Step=0;Step<160&&Orcs[0].KronexScanElapsed==0.f;++Step)Simulate(.025f);
+    const float ScanX=Orcs[0].Position.X;
+    Simulate(.75f);
+    UpdateCrowd();UpdateWeaponFX(0.f);
+    Check(TEXT("Kronex holds position and casts three separate radar rays without attacking during the scan"),
+        Orcs[0].Position.X==ScanX&&Orcs[0].KronexScanElapsed>.75f&&Orcs[0].KronexTargetTowerId==0&&
+        LaserImpactFX->GetInstanceCount()==7&&Pads[0].Health==1000.f&&KronexBeamAudio.IsEmpty());
+    for(int32 Step=0;Step<60&&KronexTargetPad(Orcs[0])==INDEX_NONE;++Step)Simulate(.025f);
+    const float InitialYaw=Orcs[0].KronexAimYaw;
+    Simulate(.15f);
+    const float YawDelta=FMath::Abs(FMath::FindDeltaAngleDegrees(InitialYaw,Orcs[0].KronexAimYaw));
+    UpdateCrowd();UpdateWeaponFX(0.f);
+    Check(TEXT("Kronex keeps scanning as it turns at a limited speed toward the selected tower"),
+        KronexTargetPad(Orcs[0])==0&&!Orcs[0].KronexFiring&&Pads[0].Health==1000.f&&
+        LaserImpactFX->GetInstanceCount()==7&&WeaponFX->GetInstanceCount()==0&&KronexBeamAudio.IsEmpty()&&
+        FMath::Abs(InitialYaw)<=FKronexBoss::TurretYawSpeed*.025f+.01f&&
+        YawDelta>0.f&&YawDelta<=FKronexBoss::TurretYawSpeed*.15f+.01f);
+    for(int32 Step=0;Step<120&&Orcs[0].KronexScanElapsed<.15f&&!Orcs[0].KronexFiring;++Step) {
+        Simulate(.025f);
+        UpdateCrowd();
+    }
+    UpdateWeaponFX(0.f);
+    FTransform LowScanSpot,HighScanSpot;
+    constexpr int32 CenterScanSpot=4;
+    const bool LowSpotFound=LaserImpactFX->GetInstanceTransform(CenterScanSpot,LowScanSpot,true);
+    for(int32 Step=0;Step<12;++Step) {Simulate(.025f);UpdateCrowd();}
+    UpdateWeaponFX(0.f);
+    Check(TEXT("Kronex sweeps the selected tower from low to high before starting its beam or dealing damage"),
+        LowSpotFound&&LaserImpactFX->GetInstanceTransform(CenterScanSpot,HighScanSpot,true)&&
+        FVector::Dist2D(HighScanSpot.GetLocation(),Pads[0].Position)<1.&&
+        HighScanSpot.GetLocation().Z>LowScanSpot.GetLocation().Z+10.&&
+        Orcs[0].KronexScanElapsed<FKronexBoss::TargetScanSeconds&&Orcs[0].Position.X==ScanX&&
+        !Orcs[0].KronexFiring&&Pads[0].Health==1000.f&&KronexBeamAudio.IsEmpty());
+    const bool HasTarget=AdvanceToKronexBeam();
+    UpdateCrowd();UpdateWeaponFX(0.f);
+    const int32 FiringId=Orcs[0].Id;
+    const auto* Loop=KronexBeamAudio.FindRef(FiringId).Get();
+    const auto InitialImpactFrame=LaserImpactFX->PerInstanceSMCustomData.IsValidIndex(2)?
+        LaserImpactFX->PerInstanceSMCustomData[2]:-1.f;
+    GameTime+=.15f;
+    UpdateWeaponFX(.15f);
+    Check(TEXT("Kronex sustains the original Mentaris loop and animates the cyan hit atlas on the tower"),
+        HasTarget&&Loop&&Loop==KronexBeamAudio.FindRef(FiringId)&&KronexBeamLoop&&KronexBeamLoop->bLooping&&
+        Loop->Sound==KronexBeamLoop&&LaserImpactFX->GetInstanceCount()==1&&
+        LaserImpactFX->PerInstanceSMCustomData.IsValidIndex(2)&&LaserImpactFX->PerInstanceSMCustomData[0]==17.f&&
+        LaserImpactFX->PerInstanceSMCustomData[2]!=InitialImpactFrame);
+    SetPaused(true);
+    const bool AudioPauses=Loop&&Loop->GetPlayState()==EAudioComponentPlayState::Paused;
+    SetPaused(false);
+    Check(TEXT("pausing a live Kronex beam pauses its audio and continuing reuses the same component"),
+        AudioPauses&&Loop==KronexBeamAudio.FindRef(FiringId));
+    const float BeforeBurn=Pads[0].Health;
+    Simulate(1.f);
+    Check(TEXT("the steady Kronex beam deals 120 tower damage per second"),HasTarget&&
+        FMath::IsNearlyEqual(BeforeBurn-Pads[0].Health,120.f,.025f)&&Orcs[0].Position.X==ScanX);
+    const float TimeToBurn=Pads[0].Health/FKronexBoss::TowerDamagePerSecond;
+    const FVector TowerBase=Pads[0].Position;
+    Simulate(TimeToBurn-.025f);
+    const bool TowerStillStanding=Pads[0].Kind==0&&FMath::IsNearlyEqual(Pads[0].Health,3.f,.025f);
+    const bool NoEarlyTowerExplosion=ActiveCombatExplosions.IsEmpty();
+    Simulate(.025f);
+    UpdateCrowd();UpdateWeaponFX(0.f);
+    Check(TEXT("Kronex releases its beam, impact and audio when the tower burns through"),
+        TowerStillStanding&&Pads[0].Kind==INDEX_NONE&&Orcs[0].KronexTowersBurned==1&&
+        KronexBeamAudio.IsEmpty()&&LaserImpactFX->GetInstanceCount()==0);
+    const UNiagaraComponent* TowerBurst=ActiveCombatExplosions.Num()==1?
+        ActiveCombatExplosions.CreateConstIterator().Key().Get():nullptr;
+    const bool TowerFireballOnly=TowerExplosion&&TowerExplosion->GetNumEmitters()==1&&
+        TowerExplosion->GetEmitterHandle(0).GetIsEnabled()&&
+        TowerExplosion->GetEmitterHandle(0).GetName()==TEXT("NE_Fireball01001");
+    Check(TEXT("tower destruction launches one multi-lobed fireball at the foundation"),
+        NoEarlyTowerExplosion&&TowerBurst&&TowerBurst->GetAsset()==TowerExplosion&&
+        TowerBurst->GetComponentLocation().Equals(TowerBase+FVector(0,0,16))&&
+        TowerFireballOnly);
+
+    Reset();Gold=100000;Build(0,0);SpawnKronex(AttackX);
+    const bool AttackingBeforeStun=AdvanceToKronexBeam();
+    const float StunStart=GameTime;
+    constexpr int32 ExpectedTeslaHits=12;
+    for(int32 Hit=0;Hit<ExpectedTeslaHits-1;++Hit)Damage(0,1.f,TeslaTower);
+    const bool Charges=Orcs[0].TeslaCharge==ExpectedTeslaHits-1&&Orcs[0].StunTimeLeft(GameTime)==0.f;
+    Damage(0,1.f,TeslaTower);
+    const bool Stuns=Orcs[0].TeslaCharge==0&&FMath::IsNearlyEqual(Orcs[0].StunTimeLeft(GameTime),5.f,.001f)&&
+        FMath::IsNearlyEqual(Orcs[0].NextStunTime,StunStart+10.f,.001f);
+    const float ProtectedHealth=Pads[0].Health;
+    const FVector2f StunnedPosition=Orcs[0].Position;
+    GameTime=StunStart+4.99f;Simulate(.025f);UpdateCrowd();UpdateWeaponFX(0.f);
+    Check(TEXT("the twelfth Tesla hit stops the boss movement and interrupts its attack for five seconds"),
+        AttackingBeforeStun&&Charges&&Stuns&&Orcs[0].Position==StunnedPosition&&Pads[0].Health==ProtectedHealth&&
+        KronexBeamAudio.IsEmpty()&&LaserImpactFX->GetInstanceCount()==0);
+    GameTime=StunStart+5.001f;Simulate(.025f);
+    Check(TEXT("Kronex resumes attacking once its five-second stun expires"),Pads[0].Health<ProtectedHealth);
+    GameTime=StunStart+9.99f;
+    for(int32 Hit=0;Hit<ExpectedTeslaHits;++Hit)Damage(0,1.f,TeslaTower);
+    Check(TEXT("Tesla hits cannot recharge the stun before ten seconds"),
+        Orcs[0].TeslaCharge==0&&Orcs[0].StunTimeLeft(GameTime)==0.f);
+    GameTime=StunStart+10.f;
+    for(int32 Hit=0;Hit<ExpectedTeslaHits;++Hit)Damage(0,1.f,TeslaTower);
+    Check(TEXT("Tesla can stun Kronex again after the ten-second interval"),
+        FMath::IsNearlyEqual(Orcs[0].StunTimeLeft(GameTime),5.f,.001f));
+    GameTime=StunStart;
+
+    Reset();Gold=100000;Build(0,0);SpawnKronex(AttackX);
+    const bool RepairTarget=AdvanceToKronexBeam();
+    for(int32 Step=0;Step<160;++Step)Simulate(.025f);
+    const bool Repaired=Repair(0);
+    for(int32 Step=0;Step<180;++Step) {Simulate(.025f);UpdateTowerHealth(.025f);}
+    Check(TEXT("repair keeps a tower alive longer than the unrepaired burn duration"),
+        RepairTarget&&Repaired&&Pads[0].Kind==0&&Pads[0].Health>300.f&&Orcs[0].KronexTowersBurned==0);
+
+    Reset();Gold=100000;
+    for(int32 Pad=0;Pad<6;++Pad)Build(Pad,0);
+    SpawnKronex(AttackX);
+    for(int32 Step=0;Step<950&&Orcs[0].KronexTowersBurned<5;++Step)Simulate(.1f);
+    const float PositionAfterFifth=Orcs[0].Position.X;
+    for(int32 Step=0;Step<65;++Step)Simulate(.1f);
+    Check(TEXT("Kronex walks on after five towers and leaves the sixth standing"),
+        Orcs[0].KronexTowersBurned==5&&Orcs[0].Position.X>PositionAfterFifth+650.f&&Pads[5].Kind==0);
+
+    Reset();Wave=30;SpawnKronex(TerrainCenterX);UpdateCrowd();
+    const float MaxBossHealth=Orcs[0].BossMaxHealth;
+    Damage(0,MaxBossHealth*.29f/.8f,1);
+    UpdateCrowd();
+    const bool CleanBeforeThreshold=TankDamageFire->GetInstanceCount()==0;
+    Damage(0,MaxBossHealth*.01f/.8f,1);
+    UpdateCrowd();
+    const bool StartsBurning=TankDamageFire->GetInstanceCount()==1&&ActiveCombatExplosions.IsEmpty();
+    const auto& FirstScorch=KronexMeshes[2]->PerInstanceSMCustomData;
+    const auto& FirstSite=FKronexBoss::DamageSites[0];
+    const bool FirstScorchLocal=FirstScorch.Num()==8&&FirstScorch[3]>0.f&&FirstScorch[7]==0.f&&
+        FVector(FirstScorch[0],FirstScorch[1],FirstScorch[2]).Equals(FirstSite.Offset);
+    const bool GunClean=Algo::AllOf(KronexMeshes[FKronexBoss::GunPiece]->PerInstanceSMCustomData,
+        [](float Value){return Value==0.f;});
+    const FVector FirstJoint=KronexLastPose.FindChecked(Orcs[0].Id)[5].GetLocation();
+    Damage(0,MaxBossHealth*.20f/.8f,1);
+    UpdateCrowd();
+    const bool FirstLegDetached=KronexDebris.Num()==4&&TankDamageFire->GetInstanceCount()==3;
+    const auto* FirstBlast=ActiveCombatExplosions.Num()==1?ActiveCombatExplosions.CreateConstIterator().Key().Get():nullptr;
+    const bool FirstBlastAtJoint=FirstBlast&&FirstBlast->GetComponentLocation().Equals(FirstJoint,1.)&&
+        FirstBlast->GetComponentScale().Equals(FVector(.36));
+    Damage(0,MaxBossHealth*.30f/.8f,1);
+    UpdateCrowd();
+    Check(TEXT("boss damage starts at thirty percent and adds fires and detachable parts at later thresholds"),
+        CleanBeforeThreshold&&StartsBurning&&FirstLegDetached&&KronexDebris.Num()==9&&
+        TankDamageFire->GetInstanceCount()==6&&FKronexBoss::DamageStage(Orcs[0].Health,MaxBossHealth)==6);
+    TSet<const UNiagaraSystem*> DetachmentVariants;
+    for(const auto& Entry:ActiveCombatExplosions) {
+        const auto* System=Entry.Key->GetAsset();
+        if(System==TankExplosionSystems[0]||System==TankExplosionSystems[1])DetachmentVariants.Add(System);
+    }
+    Check(TEXT("each detached Kronex part gets one reduced Hunter explosion at the joint"),
+        FirstBlastAtJoint&&ActiveCombatExplosions.Num()==3&&DetachmentVariants.Num()==2);
+    const auto& BodyScorch=KronexMeshes[2]->PerInstanceSMCustomData;
+    const auto& DetachedFinish=KronexMeshes[5]->PerInstanceSMCustomData;
+    auto* DebrisMaterial=Cast<UMaterialInstanceDynamic>(KronexMeshes[5]->GetMaterial(0));
+    auto* HunterWreckMaterial=Cast<UMaterialInstanceDynamic>(HunterWrecks->GetMaterial(0));
+    const bool DebrisUsesHunterWreck=DetachedFinish.Num()==8&&DetachedFinish[3]<0.f&&
+        DebrisMaterial&&HunterWreckMaterial&&DebrisMaterial->K2_GetTextureParameterValue(TEXT("WreckMap"))==
+            HunterWreckMaterial->K2_GetTextureParameterValue(TEXT("Color"));
+    Check(TEXT("Kronex scorch follows fire anchors and detached parts use Hunter wreck texture"),
+        FirstScorchLocal&&GunClean&&DebrisUsesHunterWreck&&BodyScorch.Num()==8&&BodyScorch[3]>0.f&&BodyScorch[7]>0.f);
+    const auto& LatestSite=FKronexBoss::DamageSites[5];
+    const auto& DamagePose=KronexLastPose.FindChecked(Orcs[0].Id)[LatestSite.Piece];
+    const FVector LastDamagePoint=DamagePose.TransformPosition(LatestSite.Offset);
+    Check(TEXT("each damaging hit adds one compact spark burst at its latest damaged part"),
+        BossSparkBursts.Num()==3&&FVector::Dist(LastDamagePoint,BossSparkBursts.Last().Origin)<12.f);
+    GameTime+=.25f;
+    UpdateWeaponFX(0.f);
+    Check(TEXT("local boss sparks expire within a quarter second"),BossSparkBursts.IsEmpty());
+
+    Damage(0,Orcs[0].Health,SiegeLaserTower);
+    UpdateCrowd();
+    const float KronexExpiry=GameTime+TankWreckBurnSeconds;
+    const auto WreckPartCount=[&] {
+        int32 Count=0;
+        for(const auto& Mesh:KronexWreckMeshes) Count+=Mesh->GetInstanceCount();
+        return Count;
+    };
+    Check(TEXT("Kronex leaves a burning wreck without the two legs and deck plate lost before death"),
+        TankWrecks.Num()==1&&TankWrecks[0].KronexDamageStage==6&&WreckPartCount()==1&&
+        KronexWreckMeshes[0]->GetInstanceCount()==1&&KronexDebris.Num()==9&&TankDamageFire->GetInstanceCount()>=2);
+    GameTime+=1.f;
+    SpawnHorde(1,true);
+    Orcs[0].Kind=1;
+    Orcs[0].Position={TerrainCenterX,0};
+    Damage(0,Orcs[0].Health,1);
+    GameTime=KronexExpiry-TankWreckFadeSeconds;
+    UpdateCrowd();
+    Check(TEXT("both wreck models keep full opacity through the Hunter burn interval"),
+        KronexWreckMeshes[0]->PerInstanceSMCustomData==TArray<float>{1.f}&&
+        HunterWrecks->PerInstanceSMCustomData==TArray<float>{1.f});
+    GameTime=KronexExpiry-1.f;
+    UpdateCrowd();
+    Check(TEXT("the Kronex wreck fades with the Hunter timing while the newer Hunter stays visible"),
+        KronexWreckMeshes[0]->PerInstanceSMCustomData==TArray<float>{.5f}&&
+        HunterWrecks->PerInstanceSMCustomData==TArray<float>{1.f});
+    GameTime=KronexExpiry;
+    UpdateCrowd();
+    Check(TEXT("Kronex expires independently of a newer Hunter wreck"),
+        WreckPartCount()==0&&TankWrecks.Num()==1&&TankWrecks[0].KronexDamageStage==INDEX_NONE&&
+        HunterWrecks->GetInstanceCount()==1&&TankDamageFire->GetInstanceCount()>=2);
+
+    Reset();Wave=29;StartWave();
+    const float CombinedInterval=WaveRank(WaveFormation()).Interval();
+    const int32 CombinedRankSize=WaveRank(WaveFormation()).Size;
+    bool ContinuousConvoy=true;
+    float Elapsed=0.f;
+    for(int32 Frame=0;Frame<520;++Frame) {
+        constexpr float Dt=.025f;
+        SpawnWaveUnits(Dt);Simulate(Dt);
+        Elapsed+=Dt;
+        ContinuousConvoy&=Orcs.Num()==(1+FMath::FloorToInt(Elapsed/CombinedInterval))*CombinedRankSize;
+    }
+    for(int32 First=0;First+CombinedRankSize<=Orcs.Num();First+=CombinedRankSize) {
+        const auto& Tank=Orcs[First];
+        const auto& Infantry=Orcs[First+2];
+        const auto& Copter=Orcs[First+CombinedRankSize-1];
+        ContinuousConvoy&=IsTank(Tank.Kind)&&Infantry.Kind==0&&Copter.Kind==2&&
+            FMath::IsNearlyEqual(Tank.Velocity.X,InfantryMarchSpeed,.05f)&&
+            FMath::IsNearlyEqual(Infantry.Velocity.X,InfantryMarchSpeed,.05f)&&
+            FMath::IsNearlyEqual(Copter.Velocity.X,InfantryMarchSpeed,.05f)&&
+            FMath::Abs(Tank.Position.X-Copter.Position.X)<120.f;
+        if(First>0)ContinuousConvoy&=FMath::IsNearlyEqual(Orcs[First-CombinedRankSize].Position.X-Tank.Position.X,
+            InfantryMarchSpeed*CombinedInterval,.05f);
+    }
+    Check(TEXT("the final convoy keeps spawning tanks, infantry and helicopters together at a steady cadence"),
+        ContinuousConvoy&&Orcs.Num()==4*CombinedRankSize&&WaveRemaining>0);
+    for(int32 Step=0;Step<24&&WaveRemaining>0;++Step) {
+        SpawnWaveUnits(CombinedInterval);
+        Simulate(CombinedInterval);
+    }
+    const bool BossHasClearance=WaveRemaining==0&&!Orcs.IsEmpty()&&Orcs.Last().Kind==FSiegeOrc::KronexKind&&
+        Algo::AllOf(MakeArrayView(Orcs).Left(Orcs.Num()-1),[&](const FSiegeOrc& Unit) {
+            return Unit.Position.X-Orcs.Last().Position.X>210.f;
+        });
+    Check(TEXT("Kronex has road clearance behind the moving final convoy"),BossHasClearance);
 
     const FTransform SpawnView=Camera->GetComponentTransform();
     auto* Player=GetWorld()->GetFirstPlayerController();
@@ -557,7 +957,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         FVector(TerrainCenterX-900.,0.,0.)+FRotator(30.,0.,0.).Vector()*9200.)}) {
         Camera->SetWorldTransform(View);
         Player->PlayerCameraManager->UpdateCamera(0);
-        for(int32 WaveBefore:{0,FirstExpandedWave-1,FirstAirWave-1}) {
+        for(int32 WaveBefore:{0,3,5,11,25,27}) {
             Reset();Wave=WaveBefore;StartWave();
             SpawnWaveUnits(.15f);Simulate(.15f);
             HiddenSpawns&=!Orcs.IsEmpty()&&Algo::AllOf(Orcs,SpawnIsOffScreen);
@@ -572,7 +972,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("waves enter sooner in the opening view and still spawn off screen at the far camera limits"),
         HiddenSpawns&&NearViewShortensApproach&&FarViewMovesEntry);
 
-    Reset();StartWave();
+    Reset();Wave=21;StartWave();
     const FTransform ConvoyCamera=Camera->GetComponentTransform();
     Camera->SetWorldLocation(FVector(800,400,900));
     SpawnWaveUnits(.025f);Simulate(.025f);UpdateCrowd();
@@ -644,29 +1044,31 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("infantry overtaking a legacy convoy Hunter clears the enlarged hull"),
         ClearWhilePassing&&Orcs[1].Position.X>Orcs[0].Position.X+135.f);
 
-    Reset();StartWave();
-    InfantryOnlyWave=true;
-    SpawnClock=WaveRankInterval();
+    Reset();Wave=1;StartWave();
     const int32 WaveSize=WaveRemaining;
     const float FrameTimes[]={.025f,.075f,.125f};
-    for(int32 Frame=0;Frame<150;++Frame) {
+    float StreamTime=0.f;
+    for(int32 Frame=0;Frame<360;++Frame) {
         const float Dt=FrameTimes[Frame%UE_ARRAY_COUNT(FrameTimes)];
+        StreamTime+=Dt;
         if(WaveRemaining>0)SpawnWaveUnits(Dt);
         const int32 Steps=FMath::CeilToInt(Dt/.025f);
         for(int32 Step=0;Step<Steps;++Step)Simulate(Dt/Steps);
     }
     int32 InfantrySlot=0;
     bool InfantryGrid=Orcs.Num()==WaveSize&&WaveRemaining==0;
-    const float FrontRankX=WaveEntryX+InfantryMarchSpeed*11.25f;
+    const float FrontRankX=WaveEntryX+InfantryMarchSpeed*StreamTime;
     for(const auto& O:Orcs) {
-        InfantryGrid&=O.Kind==0&&FMath::IsNearlyEqual(O.Position.X,FrontRankX-(InfantrySlot/InfantryColumns)*InfantrySpacing,.05f)&&
+        InfantryGrid&=O.Kind==0&&FMath::IsNearlyEqual(O.Position.X,FrontRankX-(InfantrySlot/InfantryColumns)*360.f,.12f)&&
             FMath::IsNearlyEqual(O.Position.Y-RoadCenter(O.Position.X),InfantryFileOffset(InfantrySlot%InfantryColumns),.01f)&&
             O.InfantryHeading.X>0.f;
         ++InfantrySlot;
     }
-    Check(TEXT("infantry-only ranks from older saves keep their spacing along the road across variable simulation steps"),
+    Check(TEXT("infantry-only ranks keep their spacing along the road across variable simulation steps"),
         InfantryGrid&&InfantrySlot>InfantryColumns);
-    Reset();Wave=27;StartWave();
+    Reset();Wave=FirstPreviousAirWave;PreviousWavePlan=true;
+    WaveRemaining=TutorialWaveSize(Wave,true);
+    SpawnClock=WaveRank(WaveFormation()).Interval();
     for(int32 Frame=0;Frame<75;++Frame) {
         SpawnWaveUnits(.025f);Simulate(.025f);
     }
@@ -860,6 +1262,11 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         UsesAtlas(Round, TEXT("Density"), TEXT("T_Explosion_SubUV_8x8_015")) &&
         UsesAtlas(Alternate, TEXT("Heat"), TEXT("T_HunterAlternateHeat")) &&
         UsesAtlas(Alternate, TEXT("Density"), TEXT("T_HunterAlternateDensity")));
+    const auto* TowerFireball=SpriteMaterial(TowerExplosion, TEXT("NE_Fireball01001"));
+    Check(TEXT("tower destruction uses the complete archived 001 fireball and its heat atlas"),
+        TowerFireball&&TowerFireball->GetFName()==TEXT("M_Explosion_Inst_029")&&
+        UsesAtlas(TowerFireball, TEXT("01_MainTexPack"), TEXT("T_Explosion_SubUV_8x8_001"))&&
+        UsesAtlas(TowerFireball, TEXT("02_EmissionTexPack"), TEXT("T_Explosion_SubUV_8x8_001_E")));
     Check(TEXT("tank kills rotate among four original Tech Front sound samples"), DeathSoundsRotate);
     Reset();
     TankExplosionRandom = SavedExplosionRandom;
@@ -991,6 +1398,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         IsSparkFreeAirBurst(CopterFireballAlternate) && IsSparkFreeAirBurst(CopterMissileFireball));
     SpawnCombatExplosion(TankExplosionSystems[0], Impact + FVector(0, 240, 0));
     SpawnCombatExplosion(TankExplosionSystems[1], Impact - FVector(0, 240, 0));
+    SpawnTowerExplosion(Pads[0]);
     SpawnArtilleryExplosion(Impact, false, .18f);
     const FVector VeteranImpact = Impact + FVector(420, 0, 0);
     Effects.Add({VeteranImpact + FVector(0,0,100), VeteranImpact, .1f, .1f, 1});
@@ -998,9 +1406,10 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     UpdateWeaponFX(.18f);
     UsedExplosionSystems.Reset();
     for (const auto& Entry : ActiveCombatExplosions) UsedExplosionSystems.Add(Entry.Key->GetAsset());
-    Check(TEXT("both Hunter variants, the copter and both artillery impacts run together"),
-        ActiveCombatExplosions.Num() == 6 && UsedExplosionSystems.Num() == 6 && ActiveArtilleryDust.Num() == 2 &&
+    Check(TEXT("both Hunter variants, the tower explosion, the copter and both artillery impacts run together"),
+        ActiveCombatExplosions.Num() == 7 && UsedExplosionSystems.Num() == 7 && ActiveArtilleryDust.Num() == 2 &&
         UsedExplosionSystems.Contains(TankExplosionSystems[0]) && UsedExplosionSystems.Contains(TankExplosionSystems[1]) &&
+        UsedExplosionSystems.Contains(TowerExplosion) &&
         UsedExplosionSystems.Contains(ArtilleryExplosion) && UsedExplosionSystems.Contains(VeteranArtilleryExplosion) &&
         UsedExplosionSystems.Contains(ArtilleryGroundWave) && UsedExplosionSystems.Contains(CopterFireball));
     const auto* BlueMesh = ArtilleryWaveMesh->GetProcMeshSection(0);
@@ -1341,14 +1750,82 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
             SavedLegacyTank&&LoadedLegacyTank&&BonusTankWave&&Alive==12&&Orcs[0].Kind==1&&
             Orcs[0].TankLane==0&&TankBodies->GetInstanceCount()==12);
         IFileManager::Get().Delete(*SaveSlotPath(3));
-        Reset();Wave=12;StartWave();SpawnWaveUnits(.025f);Simulate(.025f);
+        Reset();Wave=12;PreviousWaveBalance=true;
+        WaveRemaining=TutorialWaveSize(Wave,false,true);
+        SpawnClock=WaveRank(WaveFormation()).Interval();
+        SpawnWaveUnits(.025f);
+        const bool PreviousBalanceLoaded=SaveSlot(3)&&LoadSlot(3)&&Wave==12&&PreviousWaveBalance&&
+            WaveFormation()==EWaveFormation::GroundConvoy&&WaveRemaining==107&&Orcs.Num()==10;
+        SpawnWaveUnits(WaveRank(WaveFormation()).Interval());
+        Check(TEXT("a saved mixed wave 12 resumes the old formation and keeps spawning infantry"),
+            PreviousBalanceLoaded&&WaveRemaining==97&&Orcs.Num()==20&&Orcs.Last().Kind==0);
+        IFileManager::Get().Delete(*SaveSlotPath(3));
+        Reset();Wave=28;StartWave();SpawnWaveUnits(.025f);Simulate(.025f);
         bool ConvoyLoaded=SaveSlot(3);
         const TArray<FSiegeOrc> SavedConvoy=Orcs;
         const int32 SavedRemaining=WaveRemaining;
-        ConvoyLoaded&=LoadSlot(3)&&IsMixedFormation()&&Wave==13&&WaveRemaining==SavedRemaining&&Orcs.Num()==SavedConvoy.Num();
+        ConvoyLoaded&=LoadSlot(3)&&WaveFormation()==EWaveFormation::CombinedConvoy&&Wave==29&&
+            WaveRemaining==SavedRemaining&&Orcs.Num()==SavedConvoy.Num();
         for(int32 I=0;ConvoyLoaded&&I<Orcs.Num();++I)
             ConvoyLoaded&=Orcs[I].Kind==SavedConvoy[I].Kind&&Orcs[I].Position.Equals(SavedConvoy[I].Position);
-        Check(TEXT("saving a later mixed wave preserves the ground formation through the entrance and its pending groups"),ConvoyLoaded);
+        SpawnWaveUnits(WaveRank(WaveFormation()).Interval());
+        ConvoyLoaded&=Orcs.Num()==2*SavedConvoy.Num()&&WaveRemaining==SavedRemaining-SavedConvoy.Num()&&
+            !Orcs.IsEmpty()&&Orcs.Last().Kind==2;
+        Check(TEXT("saving and loading the final convoy preserves its current formation and spawns the next mixed group"),ConvoyLoaded);
+        IFileManager::Get().Delete(*SaveSlotPath(3));
+        Reset();
+        SpawnKronex(TerrainCenterX);
+        for(int32 Step=0;Step<90;++Step) Simulate(1.f/30.f);
+        UpdateCrowd();
+        const auto Walker=Orcs[0];
+        const auto SavedFeet=ReadKronexFeet();
+        bool WalkerLoaded=SaveSlot(3)&&LoadSlot(3)&&Orcs.Num()==1&&Orcs[0].Kind==FSiegeOrc::KronexKind&&
+            Orcs[0].Id==Walker.Id&&Orcs[0].TravelDistance==Walker.TravelDistance&&Orcs[0].BossMaxHealth==Walker.BossMaxHealth;
+        const auto LoadedFeet=ReadKronexFeet();
+        WalkerLoaded&=SavedFeet.Num()==6&&LoadedFeet.Num()==6;
+        for(int32 I=0;WalkerLoaded&&I<SavedFeet.Num();++I) WalkerLoaded&=SavedFeet[I].Equals(LoadedFeet[I]);
+        Check(TEXT("saving and loading Kronex preserves all six articulated foot transforms"),WalkerLoaded);
+        IFileManager::Get().Delete(*SaveSlotPath(3));
+        Reset();Gold=100000;Build(0,0);SpawnKronex(AttackX);UpdateCrowd();
+        for(int32 Step=0;Step<160&&Orcs[0].KronexScanElapsed==0.f;++Step)Simulate(.025f);
+        Simulate(.5f);
+        const auto SavedScan=Orcs[0];
+        const bool ScanLoaded=SaveSlot(3)&&LoadSlot(3)&&Orcs.Num()==1;
+        Check(TEXT("Kronex keeps its remaining scan and stops without firing after reloading"),
+            ScanLoaded&&SavedScan.KronexScanElapsed>.5f&&Orcs[0].KronexScanElapsed==SavedScan.KronexScanElapsed&&
+            Orcs[0].KronexHoldingPosition&&Orcs[0].KronexTargetTowerId==0&&KronexBeamAudio.IsEmpty()&&Pads[0].Health==1000.f);
+        IFileManager::Get().Delete(*SaveSlotPath(3));
+        for(int32 Step=0;Step<120&&!Orcs[0].KronexFiring&&
+            (KronexTargetPad(Orcs[0])==INDEX_NONE||Orcs[0].KronexScanElapsed<.20f);++Step) {
+            Simulate(.025f);
+            UpdateCrowd();
+        }
+        const auto SavedTargetScan=Orcs[0];
+        const bool TargetScanLoaded=SaveSlot(3)&&LoadSlot(3)&&Orcs.Num()==1;
+        Check(TEXT("Kronex resumes scanning the same tower after reloading"),TargetScanLoaded&&
+            SavedTargetScan.KronexScanElapsed>=.20f&&Orcs[0].KronexScanElapsed==SavedTargetScan.KronexScanElapsed&&
+            KronexTargetPad(Orcs[0])==0&&Orcs[0].KronexHoldingPosition&&!Orcs[0].KronexFiring&&Pads[0].Health==1000.f);
+        IFileManager::Get().Delete(*SaveSlotPath(3));
+        const bool BurnTargetReady=AdvanceToKronexBeam();
+        Simulate(2.f);
+        Damage(0,Orcs[0].BossMaxHealth*.63f/.8f,1);
+        UpdateCrowd();
+        Orcs[0].KronexTowersBurned=2;
+        const int32 LockedTower=Orcs[0].KronexTargetTowerId;
+        const float TowerHealth=Pads[0].Health;
+        const bool BossSaved=SaveSlot(3);
+        const bool BossLoaded=BossSaved&&LoadSlot(3)&&Orcs.Num()==1;
+        Check(TEXT("Kronex reload keeps damage stages, target lock and its remaining tower budget"),BossLoaded&&BurnTargetReady&&
+            Orcs[0].KronexFiring&&Orcs[0].KronexTargetTowerId==LockedTower&&LockedTower==Pads[0].TowerId&&Pads[0].Health==TowerHealth&&
+            Orcs[0].KronexTowersBurned==2&&TankDamageFire->GetInstanceCount()==4);
+        for(int32 Hit=0;Hit<ExpectedTeslaHits-1;++Hit)Damage(0,1.f,TeslaTower);
+        const bool ChargeLoaded=SaveSlot(3)&&LoadSlot(3)&&Orcs.Num()==1&&Orcs[0].TeslaCharge==ExpectedTeslaHits-1;
+        Damage(0,1.f,TeslaTower);
+        GameTime+=2.f;
+        const bool StunLoaded=SaveSlot(3)&&LoadSlot(3)&&Orcs.Num()==1&&
+            FMath::IsNearlyEqual(Orcs[0].StunTimeLeft(GameTime),3.f,.001f)&&
+            FMath::IsNearlyEqual(Orcs[0].NextStunTime-GameTime,8.f,.001f);
+        Check(TEXT("save and load preserve partial stun charge, time stunned and time until recharging"),ChargeLoaded&&StunLoaded);
         IFileManager::Get().Delete(*SaveSlotPath(3));
     }
     Reset();VerifyVeterancy(Check);
@@ -1370,6 +1847,116 @@ void ASiegeGameMode::ReviewCombat() {
         VerifyCombat(Check);
         WriteChecks();
         Shot=0;
+    }
+    constexpr int32 KronexWarmup=40,KronexPreviewEnd=166;
+    static int32 KronexPreviewFrame=-KronexWarmup;
+    static double KronexPreviewStart=0.;
+    if(KronexPreviewFrame<KronexPreviewEnd) {
+        const auto SetView=[&](const FVector& Offset) {
+            const FVector Focus=EnemyLocation(Orcs[0]);
+            Camera->SetWorldLocationAndRotation(Focus+Offset,(-Offset).Rotation());
+        };
+        if(KronexPreviewFrame==-KronexWarmup) {
+            Reset();
+            DesignPhoto=true;
+            SpawnKronex(TerrainCenterX-240.f);
+            SetView({825.,-725.,475.});
+            UpdateCrowd();
+            UpdateWeaponFX(0.f);
+            KronexPreviewStart=Now;
+        }
+        if(KronexPreviewFrame==-1&&Now-KronexPreviewStart<1.15) return;
+        if(KronexPreviewFrame>=0&&KronexPreviewFrame<36) {
+            GameTime+=1.f/30.f;
+            Simulate(1.f/30.f);
+            UpdateCrowd();
+            UpdateWeaponFX(1.f/30.f);
+            if(KronexPreviewFrame%8==0)
+                FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("KronexWalk_%02d.png"),KronexPreviewFrame),false,false);
+        }
+        if(KronexPreviewFrame==36) {
+            SetPaused(true);
+            RefreshCombatMeshes();
+        }
+        if(KronexPreviewFrame==38)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexPaused.png"),false,false);
+        if(KronexPreviewFrame==39) {
+            SetRainyWeather(true);
+            UpdateWeather(SurfaceSoakSeconds);
+            SetView({-830.,725.,490.});
+        }
+        if(KronexPreviewFrame==43)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexWet.png"),false,false);
+        if(KronexPreviewFrame==44) {
+            SetPaused(false);
+            SetRainyWeather(false);
+            UpdateWeather(SurfaceSoakSeconds);
+            for(int32 Step=0;Step<160&&Orcs[0].KronexScanElapsed<.30f;++Step) {
+                GameTime+=.025f;
+                Simulate(.025f);
+            }
+            SetView({1050.,-950.,650.});
+            UpdateCrowd();
+        }
+        if(KronexPreviewFrame>=44&&KronexPreviewFrame<=47)
+            UpdateWeaponFX(0.f);
+        if(KronexPreviewFrame==47) {
+            Check(TEXT("the Kronex radar capture submits all three rays before acquiring a target"),
+                Orcs[0].KronexScanElapsed>0.f&&LaserImpactFX->GetInstanceCount()==7);
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexRadar.png"),false,false);
+        }
+        if(KronexPreviewFrame==48) {
+            Gold=100000;
+            const int32 Pad=Pads.IndexOfByPredicate([&](const FSiegePad& Entry) {
+                return Entry.Position.X>Orcs[0].Position.X+120.f&&Entry.Position.Y<0.;
+            });
+            if(Pad!=INDEX_NONE) {
+                Build(Pad,SiegeLaserTower);
+                for(int32 Step=0;Step<150&&!Orcs[0].KronexFiring&&
+                    (KronexTargetPad(Orcs[0])==INDEX_NONE||Orcs[0].KronexScanElapsed<.22f);++Step) {
+                    GameTime+=.025f;
+                    Simulate(.025f);
+                    UpdateCrowd();
+                }
+                const FVector Focus=FMath::Lerp(EnemyLocation(Orcs[0]),KronexTowerContact(Pads[Pad]),.54);
+                const FVector Offset(1360.,-225.,1360.);
+                Camera->SetWorldLocationAndRotation(Focus+Offset,(-Offset).Rotation());
+            }
+        }
+        if(KronexPreviewFrame==50)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexTargetScan.png"),false,false);
+        if(KronexPreviewFrame==52) {
+            for(int32 Step=0;Step<40&&!Orcs[0].KronexFiring;++Step) {
+                GameTime+=.025f;
+                Simulate(.025f);
+            }
+        }
+        if(KronexPreviewFrame>=48) {
+            GameTime+=1.f/30.f;
+            Simulate(1.f/30.f);
+            UpdateCrowd();
+            UpdateWeaponFX(1.f/30.f);
+        }
+        if(KronexPreviewFrame==59)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexLaser.png"),false,false);
+        if(KronexPreviewFrame==62) {
+            Damage(0,Orcs[0].BossMaxHealth*.51f/.8f,1);
+            SetView({940.,1030.,650.});
+        }
+        if(KronexPreviewFrame==67)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexDamage.png"),false,false);
+        if(KronexPreviewFrame==72)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexDetachment.png"),false,false);
+        if(KronexPreviewFrame==77) {
+            SetView({1450.,1450.,970.});
+            Damage(0,Orcs[0].Health,SiegeLaserTower);
+        }
+        if(KronexPreviewFrame==92||KronexPreviewFrame==105)
+            FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("KronexDeath_%02d.png"),KronexPreviewFrame),false,false);
+        if(KronexPreviewFrame==161)
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexWreck.png"),false,false);
+        ++KronexPreviewFrame;
+        return;
     }
     constexpr int32 HunterWarmupFrames=32, HunterMotionFrames=24, HunterPausedFrames=24;
     constexpr float HunterStartX=TerrainCenterX-240.f;

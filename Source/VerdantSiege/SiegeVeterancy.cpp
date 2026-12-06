@@ -63,7 +63,8 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
         Pads[0].Experience=VeteranKills;SpawnHorde(1);Orcs[0].Kind=Kind==3?2:0;
         Orcs[0].Position=FVector2f(Pads[0].Position.X+400,Pads[0].Position.Y);Orcs[0].Health=2000;
         UpdateTowers(.11f);UpdateWeaponFX(4);
-        AllDamage&=FMath::IsNearlyEqual(2000-Orcs[0].Health,TowerDamage(Kind,4)*1.3f,.002f);
+        const float BaseHit=TowerDamage(Kind,4)*(Kind==SiegeLaserTower?1.2f:1.f);
+        AllDamage&=FMath::IsNearlyEqual(2000-Orcs[0].Health,BaseHit*1.3f,.002f);
     }
     Check(TEXT("all turrets credit real hits including delayed bullets missiles and area kills"),AllKills);
     Check(TEXT("all veteran turrets deliver exactly 30 percent extra damage at tier four"),AllDamage);

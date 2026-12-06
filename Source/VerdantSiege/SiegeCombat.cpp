@@ -10,6 +10,8 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Misc/SecureHash.h"
+#include "Serialization/BufferArchive.h"
+#include "Serialization/MemoryReader.h"
 #include "StaticMeshResources.h"
 #include "Camera/CameraComponent.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
@@ -26,23 +28,37 @@
 
 const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
     static const FSiegeTowerSpec Specs[]={
-        {TEXT("ПРОТИВОПЕХОТНАЯ"),TEXT("Малые пули Guardian II. Одна наземная цель."),1500,.14f,18,0,120,FLinearColor(1,.74f,.25f)},
-        {TEXT("АРТИЛЛЕРИЯ EDF"),TEXT("Снаряд линкора. Взрыв по площади."),2050,1.35f,95,210,220,FLinearColor(1,.55f,.15f)},
-        {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("При получении звезды синий луч сменяется фиолетовым."),1900,2.1f,215,0,320,FLinearColor(.3f,.7f,1)},
-        {TEXT("ПВО EDF"),TEXT("Ракета крейсера EDF. Только воздушные цели."),1650,.85f,100,0,200,FLinearColor(1,.65f,.24f)},
-        {TEXT("ОСАДНЫЙ ЛАЗЕР EDF"),TEXT("Красный луч командира. Удар по площади."),1750,2.4f,100,225,360,FLinearColor(1,.2f,.2f)},
-        {TEXT("ЭЛЕКТРИЧЕСКАЯ"),TEXT("Электрический луч M5. Одна наземная цель."),1650,1.15f,115,0,240,FLinearColor(.25f,.65f,1)},
-        {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Новые пули. Для сравнения с Guardian II."),1500,.14f,18,0,120,FLinearColor(1,.42f,.08f)},
-        {TEXT("ОГНЕМЁТНАЯ"),TEXT("Короткая струя накрывает наземные цели в конусе."),1250,.22f,18,0,180,FLinearColor(1,.46f,.12f)}
+        {TEXT("ПРОТИВОПЕХОТНАЯ"),TEXT("Малые пули Guardian II. Одна наземная цель."),1800,.14f,18,0,120,FLinearColor(1,.74f,.25f),ESiegeDamageType::Light},
+        {TEXT("АРТИЛЛЕРИЯ EDF"),TEXT("Снаряд линкора. Попадания с разбросом."),2500,1.35f,95,210,220,FLinearColor(1,.55f,.15f),ESiegeDamageType::Medium,250.f},
+        {TEXT("ЛАЗЕР «КРЕПОСТЬ»"),TEXT("При получении звезды синий луч сменяется фиолетовым."),2300,2.1f,215,0,320,FLinearColor(.3f,.7f,1),ESiegeDamageType::Medium},
+        {TEXT("ПВО EDF"),TEXT("Ракета крейсера EDF. Только воздушные цели."),2000,.85f,100,0,200,FLinearColor(1,.65f,.24f),ESiegeDamageType::Medium},
+        {TEXT("ОСАДНЫЙ ЛАЗЕР EDF"),TEXT("Красный луч командира. Удар по площади."),2100,2.4f,100,225,360,FLinearColor(1,.2f,.2f),ESiegeDamageType::Powerful},
+        {TEXT("ЭЛЕКТРИЧЕСКАЯ"),TEXT("Луч M5 накапливает заряд на экспериментальной броне."),1650,1.15f,115,0,240,FLinearColor(.25f,.65f,1),ESiegeDamageType::Electric},
+        {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Трассирующие пули. Одна наземная цель."),1800,.14f,18,0,120,FLinearColor(1,.42f,.08f),ESiegeDamageType::Light},
+        {TEXT("ОГНЕМЁТНАЯ"),TEXT("Короткая струя накрывает наземные цели в конусе."),1250,.22f,18,0,180,FLinearColor(1,.46f,.12f),ESiegeDamageType::Light}
     };
     static_assert(UE_ARRAY_COUNT(Specs)==TowerTypes);
     return Specs[FMath::Clamp(Kind,0,TowerTypes-1)];
+}
+
+float ASiegeGameMode::DamageMultiplier(ESiegeDamageType DamageType,ESiegeArmorType ArmorType) {
+    // Rows follow armor types. Columns are light, medium, powerful and electric.
+    static constexpr float Multipliers[][int32(ESiegeDamageType::Count)]={
+        {1.f, 1.f, 1.2f, 1.f},
+        {.5f, 1.f, 1.2f, 1.f},
+        {.4f, .8f, 1.f, .8f},
+        {1.f, 1.f, 1.2f, 2.f}
+    };
+    static_assert(UE_ARRAY_COUNT(Multipliers)==int32(ESiegeArmorType::Count));
+    return Multipliers[int32(ArmorType)][int32(DamageType)];
 }
 
 namespace {
 struct FCombatVertex {FVector3f Position,Normal;FVector2f UV;};
 static_assert(sizeof(FCombatVertex)==32);
 const FName FortressAccentSlotName(TEXT("FortressAccent"));
+constexpr int32 KronexScorchDataFloats=8; // Two piece-local positions and radii.
+constexpr float KronexScorchRadius=17.f;
 
 void LoadVehiclePivots(const TCHAR* Name, TArrayView<FVector> Pivots) {
     const FString Path=FPaths::ProjectContentDir()/TEXT("Art/TechFront")/Name;
@@ -78,9 +94,7 @@ struct FVehicleMeshPoses {
     }
 };
 
-void LoadCombatDescription(const FString& Path,FMeshDescription& Description,bool bSplitFortressAccent=false) {
-    TArray<uint8> Bytes;
-    if(!FFileHelper::LoadFileToArray(Bytes,*Path)) UE_LOG(LogTemp,Fatal,TEXT("Missing combat mesh %s"),*Path);
+void DecodeCombatDescription(TConstArrayView<uint8> Bytes,FMeshDescription& Description,bool bSplitFortressAccent=false) {
     check(Bytes.Num()>=12);uint32 Counts[3];FMemory::Memcpy(Counts,Bytes.GetData(),12);
     check(Counts[0]>0&&Counts[0]<1000000&&Counts[1]>0&&Counts[1]%3==0);
     check(uint64(Bytes.Num())==12+uint64(Counts[0])*32+uint64(Counts[1])*4);
@@ -113,6 +127,12 @@ void LoadCombatDescription(const FString& Path,FMeshDescription& Description,boo
     }
     FStaticMeshOperations::ComputeTriangleTangentsAndNormals(Description);
     FStaticMeshOperations::ComputeTangentsAndNormals(Description,EComputeNTBsFlags::Tangents|EComputeNTBsFlags::UseMikkTSpace|EComputeNTBsFlags::IgnoreDegenerateTriangles);
+}
+
+void LoadCombatDescription(const FString& Path,FMeshDescription& Description,bool bSplitFortressAccent=false) {
+    TArray<uint8> Bytes;
+    if(!FFileHelper::LoadFileToArray(Bytes,*Path)) UE_LOG(LogTemp,Fatal,TEXT("Missing combat mesh %s"),*Path);
+    DecodeCombatDescription(Bytes,Description,bSplitFortressAccent);
 }
 #if WITH_EDITOR
 void SplitHunterDetails(const FMeshDescription& Source, TConstArrayView<FVector> Headlamps,
@@ -179,7 +199,7 @@ void ReduceCombatMesh(const FMeshDescription& Source, FMeshDescription& Output, 
     Reducer->ReduceMeshDescription(Output,Deviation,Source,Corners,Settings);
 }
 
-void SaveCombatDescription(const FString& Path,const FMeshDescription& Description) {
+TArray<uint8> EncodeCombatDescription(const FMeshDescription& Description) {
     FStaticMeshConstAttributes A(Description);TArray<FCombatVertex> Vertices;TArray<uint32> Indices;
     for(auto Triangle:Description.Triangles().GetElementIDs())for(auto VI:Description.GetTriangleVertexInstances(Triangle)) {
         FCombatVertex V;V.Position=A.GetVertexPositions()[Description.GetVertexInstanceVertex(VI)];
@@ -190,7 +210,11 @@ void SaveCombatDescription(const FString& Path,const FMeshDescription& Descripti
     Bytes.Append(reinterpret_cast<const uint8*>(Header),12);
     Bytes.Append(reinterpret_cast<const uint8*>(Vertices.GetData()),Vertices.Num()*32);
     Bytes.Append(reinterpret_cast<const uint8*>(Indices.GetData()),Indices.Num()*4);
-    check(FFileHelper::SaveArrayToFile(Bytes,*Path));
+    return Bytes;
+}
+
+void SaveCombatDescription(const FString& Path,const FMeshDescription& Description) {
+    check(FFileHelper::SaveArrayToFile(EncodeCombatDescription(Description),*Path));
 }
 #endif
 UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* Material,
@@ -253,6 +277,266 @@ UStaticMesh* LoadCombatMesh(AActor* Owner,const TCHAR* Name,UMaterialInterface* 
     Mesh->GetRenderData()->ScreenSize[2].Default=bHunter?.027f:.055f;
     return Mesh;
 }
+
+void ReadKronexMesh(FMemoryReader& Reader,int32 ByteCount,FMeshDescription& Description) {
+    checkf(ByteCount>=12&&ByteCount<=Reader.TotalSize()-Reader.Tell(),TEXT("Invalid Kronex mesh size"));
+    TArray<uint8> MeshBytes;
+    MeshBytes.SetNumUninitialized(ByteCount);
+    Reader.Serialize(MeshBytes.GetData(),ByteCount);
+    DecodeCombatDescription(MeshBytes,Description);
+}
+
+class FKronexMeshLODs {
+    FString Path;
+    TArray<uint8> ReducedData;
+    FMemoryReader BakedLODs;
+    bool bHasBakedLODs=false;
+#if WITH_EDITOR
+    FBufferArchive GeneratedLODs;
+#endif
+
+public:
+    FKronexMeshLODs(const FString& InPath,TConstArrayView<uint8> Source)
+        : Path(InPath),BakedLODs(ReducedData,true) {
+        uint8 Hash[20];
+        FSHA1::HashBuffer(Source.GetData(),Source.Num(),Hash);
+        bHasBakedLODs=FFileHelper::LoadFileToArray(ReducedData,*Path)&&ReducedData.Num()>24&&
+            FMemory::Memcmp(ReducedData.GetData(),"KRL1",4)==0&&FMemory::Memcmp(ReducedData.GetData()+4,Hash,sizeof(Hash))==0;
+        if(bHasBakedLODs) BakedLODs.Seek(24);
+#if WITH_EDITOR
+        else {
+            ANSICHAR LODMagic[]="KRL1";
+            GeneratedLODs.Serialize(LODMagic,4);
+            GeneratedLODs.Serialize(Hash,sizeof(Hash));
+        }
+#else
+        if(!bHasBakedLODs) UE_LOG(LogTemp,Fatal,TEXT("Prepare %s in an editor build before packaging"),*Path);
+#endif
+    }
+
+    UStaticMesh* Build(AActor* Owner,FMemoryReader& Source,int32 NearBytes,UMaterialInterface* Material) {
+        FMeshDescription LODs[3];
+        ReadKronexMesh(Source,NearBytes,LODs[0]);
+        for(int32 Level=1;Level<=2;++Level) {
+            if(bHasBakedLODs) {
+                int32 LODBytes=0;
+                BakedLODs<<LODBytes;
+                ReadKronexMesh(BakedLODs,LODBytes,LODs[Level]);
+            }
+#if WITH_EDITOR
+            else {
+                float Deviation=0.f;
+                ReduceCombatMesh(LODs[0],LODs[Level],Level==1?.32f:.12f,Deviation);
+                TArray<uint8> Bytes=EncodeCombatDescription(LODs[Level]);
+                int32 LODBytes=Bytes.Num();
+                GeneratedLODs<<LODBytes;
+                GeneratedLODs.Serialize(Bytes.GetData(),LODBytes);
+            }
+#endif
+        }
+        auto* Mesh=NewObject<UStaticMesh>(Owner);
+        Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bFastBuild=true;
+        Params.bBuildSimpleCollision=false;
+        Params.bCommitMeshDescription=false;
+        if(!Mesh->BuildFromMeshDescriptions({&LODs[0],&LODs[1],&LODs[2]},Params))
+            UE_LOG(LogTemp,Fatal,TEXT("Could not build Kronex mesh for %s"),*Path);
+        Mesh->GetRenderData()->ScreenSize[0].Default=1.f;
+        Mesh->GetRenderData()->ScreenSize[1].Default=.07f;
+        Mesh->GetRenderData()->ScreenSize[2].Default=.031f;
+        return Mesh;
+    }
+
+    void Finish() {
+        check(!bHasBakedLODs||(!BakedLODs.IsError()&&BakedLODs.AtEnd()));
+#if WITH_EDITOR
+        if(!bHasBakedLODs) check(FFileHelper::SaveArrayToFile(GeneratedLODs,*Path));
+#endif
+    }
+};
+}
+
+void ASiegeGameMode::LoadKronex() {
+    const FString Root=FPaths::ProjectContentDir()/TEXT("Art/TechFront");
+    const FString RigPath=Root/TEXT("KronexRig.bin");
+    TArray<uint8> Data;
+    if(!FFileHelper::LoadFileToArray(Data,*RigPath)) UE_LOG(LogTemp,Fatal,TEXT("Missing Kronex rig: %s"),*RigPath);
+    FMemoryReader Rig(Data,true);
+    ANSICHAR Magic[4];
+    Rig.Serialize(Magic,sizeof(Magic));
+    int32 PieceCount=0;
+    Rig<<PieceCount<<KronexFrameCount<<KronexLoopStart<<KronexSampleRate;
+    check(!Rig.IsError()&&FMemory::Memcmp(Magic,"KRN1",4)==0&&PieceCount>0&&PieceCount<=64&&
+        KronexFrameCount>KronexLoopStart&&KronexFrameCount<=512&&KronexLoopStart>=0&&KronexSampleRate>0);
+    FKronexMeshLODs LODs(Root/TEXT("KronexRigLODs.bin"),Data);
+    KronexPieces.SetNum(PieceCount);
+    KronexMeshes.SetNum(PieceCount);
+    for(int32 Index=0;Index<PieceCount;++Index) {
+        FKronexPiece& Piece=KronexPieces[Index];
+        FVector3f Pivot,Sole;
+        int32 NearBytes=0;
+        Rig<<Piece.Parent<<Piece.Finish<<Pivot<<Sole<<NearBytes;
+        check(!Rig.IsError()&&Piece.Parent>=INDEX_NONE&&Piece.Parent<Index&&KronexMaterials.IsValidIndex(Piece.Finish));
+        Piece.Pivot=FVector(Pivot);
+        Piece.Sole=FVector(Sole);
+        if(NearBytes==0) continue;
+        auto* Mesh=LODs.Build(this,Rig,NearBytes,KronexMaterials[Piece.Finish]);
+        auto* Component=NewObject<UInstancedStaticMeshComponent>(this);
+        KronexMeshes[Index]=Component;
+        Component->SetMobility(EComponentMobility::Movable);
+        Component->SetLightingChannels(true,false,true);
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetCanEverAffectNavigation(false);
+        Component->SetHasPerInstancePrevTransforms(true);
+        Component->NumCustomDataFloats=KronexScorchDataFloats;
+        Component->SetStaticMesh(Mesh);
+        Component->RegisterComponent();
+    }
+    KronexWalk.Reserve(PieceCount*KronexFrameCount);
+    for(int32 Index=0;Index<PieceCount*KronexFrameCount;++Index) {
+        FVector3f Position;
+        FQuat4f Rotation;
+        Rig<<Position<<Rotation;
+        KronexWalk.Emplace(FQuat(Rotation.GetNormalized()),FVector(Position));
+    }
+    check(!Rig.IsError()&&Rig.AtEnd());
+    LODs.Finish();
+}
+
+void ASiegeGameMode::LoadKronexWreck() {
+    const FString Root=FPaths::ProjectContentDir()/TEXT("Art/TechFront");
+    const FString Path=Root/TEXT("KronexWreck.bin");
+    TArray<uint8> Data;
+    if(!FFileHelper::LoadFileToArray(Data,*Path)) UE_LOG(LogTemp,Fatal,TEXT("Missing Kronex wreck: %s"),*Path);
+    FMemoryReader Source(Data,true);
+    ANSICHAR Magic[4];
+    Source.Serialize(Magic,sizeof(Magic));
+    int32 PartCount=0;
+    Source<<PartCount;
+    check(!Source.IsError()&&FMemory::Memcmp(Magic,"KWR1",4)==0&&PartCount==UE_ARRAY_COUNT(FKronexBoss::WreckPartMasks));
+    FKronexMeshLODs LODs(Root/TEXT("KronexWreckLODs.bin"),Data);
+    KronexWreckMeshes.Reserve(PartCount);
+    for(int32 Part=0;Part<PartCount;++Part) {
+        int32 Bytes=0;
+        Source<<Bytes;
+        auto* Mesh=LODs.Build(this,Source,Bytes,KronexWreckMaterial);
+        auto* Component=NewObject<UInstancedStaticMeshComponent>(this);
+        KronexWreckMeshes.Add(Component);
+        Component->SetMobility(EComponentMobility::Movable);
+        Component->SetLightingChannels(true,false,true);
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetCanEverAffectNavigation(false);
+        Component->NumCustomDataFloats=1;
+        Component->SetStaticMesh(Mesh);
+        Component->RegisterComponent();
+    }
+    check(!Source.IsError()&&Source.AtEnd());
+    LODs.Finish();
+}
+
+void ASiegeGameMode::RefreshKronex() {
+    const bool bHasKronex=Orcs.ContainsByPredicate([](const FSiegeOrc& Unit){return Unit.Alive&&Unit.Kind==FSiegeOrc::KronexKind;});
+    if(!bHasKronex&&KronexDebris.IsEmpty()&&KronexLastPose.IsEmpty()) {
+        for(const auto& Mesh:KronexMeshes) if(Mesh&&Mesh->GetInstanceCount()>0) Mesh->ClearInstances();
+        return;
+    }
+    TArray<FVehicleMeshPoses,TInlineAllocator<32>> Parts;
+    Parts.SetNum(KronexPieces.Num());
+    TArray<TArray<float,TInlineAllocator<KronexScorchDataFloats>>,TInlineAllocator<32>> DamageData;
+    DamageData.SetNum(KronexPieces.Num());
+    TMap<int32,TArray<FTransform>> CurrentPoses;
+    for(const auto& Unit:Orcs) {
+        if(!Unit.Alive||Unit.Kind!=FSiegeOrc::KronexKind) continue;
+        const int32 Stage=FKronexBoss::DamageStage(Unit.Health,Unit.BossMaxHealth);
+        const uint64 Detached=FKronexBoss::DetachedParts(Stage);
+        // TechFront's max speed is 2.8 model units per 30 Hz frame.
+        constexpr double StrideSpeed=2.8*30.*KronexScale;
+        double Frame=Unit.TravelDistance*KronexSampleRate/StrideSpeed;
+        if(Frame>=KronexFrameCount)
+            Frame=KronexLoopStart+FMath::Fmod(Frame-KronexLoopStart,double(KronexFrameCount-KronexLoopStart));
+        const int32 A=FMath::FloorToInt(Frame);
+        const int32 B=A+1==KronexFrameCount?KronexLoopStart:A+1;
+        const float Alpha=Frame-A;
+        const auto P=Unit.Position;
+        const FRotator Road=KronexRoadHeading(P.X);
+        const FTransform Body(Road,WorldAt(P.X,P.Y,0),FVector(KronexScale));
+        auto& Pose=CurrentPoses.Add(Unit.Id);
+        Pose.SetNumUninitialized(KronexPieces.Num());
+        double Rise=-TNumericLimits<double>::Max();
+        for(int32 I=0;I<KronexPieces.Num();++I) {
+            const FKronexPiece& Piece=KronexPieces[I];
+            const FTransform& From=KronexWalk[A*KronexPieces.Num()+I];
+            const FTransform& To=KronexWalk[B*KronexPieces.Num()+I];
+            const FQuat Step=FQuat::Slerp(From.GetRotation(),To.GetRotation(),Alpha);
+            const FTransform Local(FQuat::Slerp(FQuat::Identity,Step,Unit.KronexWalkBlend),
+                Piece.Pivot+FMath::Lerp(From.GetTranslation(),To.GetTranslation(),Alpha)*Unit.KronexWalkBlend);
+            Pose[I]=Local*(Piece.Parent==INDEX_NONE?Body:Pose[Piece.Parent]);
+            if(Piece.Finish==2&&!(Detached&(1ull<<I))) {
+                const FVector Sole=Pose[I].TransformPosition(Piece.Sole);
+                Rise=FMath::Max(Rise,Height(Sole.X,Sole.Y)-Sole.Z);
+            }
+        }
+        for(FTransform& Part:Pose) Part.AddToTranslation(FVector(0,0,Rise));
+        auto& Turret=Pose[FKronexBoss::TurretPiece];
+        auto& Gun=Pose[FKronexBoss::GunPiece];
+        const double TurretYaw=Road.Yaw+Unit.KronexAimYaw;
+        Turret.SetRotation(FRotator(0,TurretYaw,0).Quaternion());
+        Gun.SetLocation(Turret.TransformPosition(KronexPieces[FKronexBoss::GunPiece].Pivot));
+        Gun.SetRotation(FRotator(Unit.KronexAimPitch,TurretYaw,0).Quaternion());
+        const auto* Prior=KronexLastPose.Find(Unit.Id);
+        for(int32 I=0;I<Pose.Num();++I) {
+            if(!KronexMeshes[I]||(Detached&(1ull<<I))) continue;
+            auto& Scorch=DamageData[I];
+            int32 At=Scorch.AddZeroed(KronexScorchDataFloats);
+            for(int32 Step=0;Step<Stage;++Step) {
+                const auto& Site=FKronexBoss::DamageSites[Step];
+                if(Site.Piece!=I)continue;
+                check(At+3<Scorch.Num());
+                Scorch[At++]=Site.Offset.X;
+                Scorch[At++]=Site.Offset.Y;
+                Scorch[At++]=Site.Offset.Z;
+                Scorch[At++]=KronexScorchRadius;
+            }
+            Parts[I].Current.Add(Pose[I]);
+            const FTransform& Previous=Prior?(*Prior)[I]:Pose[I];
+            Parts[I].Previous.Add(Previous);
+            bTankRenderTransformsMoved|=!Pose[I].Equals(Previous);
+        }
+    }
+    KronexDebris.RemoveAllSwap([this](const FKronexDebris& Part){return GameTime-Part.SpawnTime>23.f;});
+    for(auto& Debris:KronexDebris) {
+        const FTransform Previous=Debris.Pose;
+        const float Dt=FMath::Clamp(GameTime-Debris.LastTime,0.f,.1f);
+        Debris.LastTime=GameTime;
+        if(!Debris.Settled&&Dt>0.f) {
+            const FBoxSphereBounds Bounds=KronexMeshes[Debris.Piece]->GetStaticMesh()->GetBounds();
+            const FQuat Rotation=FQuat(Debris.SpinAxis,Dt*3.75)*Previous.GetRotation();
+            FVector Center=Previous.TransformPosition(Bounds.Origin)+Debris.Velocity*Dt;
+            Debris.Velocity.Z-=800.f*Dt;
+            const FVector ZAxis=Rotation.UnrotateVector(FVector::UpVector).GetAbs();
+            const double Floor=Height(Center.X,Center.Y)+FVector::DotProduct(ZAxis,Bounds.BoxExtent)*KronexScale;
+            if(Center.Z<=Floor&&Debris.Velocity.Z<=0.) {
+                Center.Z=Floor;
+                Debris.Settled=true;
+            }
+            Debris.Pose=FTransform(Rotation,Center-Rotation.RotateVector(Bounds.Origin*KronexScale),FVector(KronexScale));
+        }
+        Parts[Debris.Piece].Current.Add(Debris.Pose);
+        Parts[Debris.Piece].Previous.Add(Previous);
+        auto& Damage=DamageData[Debris.Piece];
+        const int32 FirstSlot=Damage.AddZeroed(KronexScorchDataFloats);
+        Damage[FirstSlot+3]=-1.f; // A negative radius selects the detached-part finish.
+        bTankRenderTransformsMoved|=!Debris.Pose.Equals(Previous);
+    }
+    for(int32 I=0;I<KronexMeshes.Num();++I) if(KronexMeshes[I]) Parts[I].Upload(KronexMeshes[I],DamageData[I]);
+    KronexLastPose=MoveTemp(CurrentPoses);
+}
+
+void ASiegeGameMode::ResetKronexRender() {
+    for(const auto& Component:KronexMeshes) if(Component) Component->ClearInstances();
+    KronexLastPose.Reset();
+    KronexDebris.Reset();
 }
 
 void ASiegeGameMode::LoadTowerModels() {
@@ -364,13 +648,16 @@ void ASiegeGameMode::CreateCombatMeshes() {
     SetModel(CopterUpperRotors,TEXT("CopterUpperRotor"),1,{.029f,.014f});
     SetModel(CopterLowerRotors,TEXT("CopterLowerRotor"),1,{.029f,.014f});
     SetModel(Missiles,TEXT("AAMissile"),2);
+    LoadKronex();
     auto* WreckMesh=LoadCombatMesh(this,TEXT("HunterWreck"),HunterWrecks->GetMaterial(0),{});
     Resources.Add(WreckMesh);
     HunterWrecks->SetStaticMesh(WreckMesh);
+    LoadKronexWreck();
 }
 
 FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
     if(O.Kind==2)return FVector(O.Position.X,O.Position.Y,CopterAltitude);
+    if(O.Kind==FSiegeOrc::KronexKind)return WorldAt(O.Position.X,O.Position.Y,60.f*KronexScale);
     return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?5.f+48.f*VehicleScaleMultiplier:40.f);
 }
 
@@ -412,11 +699,39 @@ FVector ASiegeGameMode::LaserContact(const FSiegeOrc& Enemy,const FVector& Origi
     return Hull.TransformPosition(HullCenter);
 }
 
-void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Tank) {
-    const FTransform Transform=TankTransform(Tank);
-    TankWrecks.Add({Transform,GameTime+TankWreckBurnSeconds,Tank.Id});
-    const int32 Index=HunterWrecks->AddInstance(Transform);
-    HunterWrecks->SetCustomDataValue(Index,0,1.f);
+ASiegeGameMode::FWreckMeshes ASiegeGameMode::GetWreckMeshes(const FSiegeTankWreck& Wreck) const {
+    FWreckMeshes Meshes;
+    if(Wreck.KronexDamageStage==INDEX_NONE) {
+        Meshes.Add(HunterWrecks);
+    } else {
+        const uint64 Detached=FKronexBoss::DetachedParts(Wreck.KronexDamageStage);
+        for(int32 Part=0;Part<KronexWreckMeshes.Num();++Part) {
+            if(!(Detached&FKronexBoss::WreckPartMasks[Part])) Meshes.Add(KronexWreckMeshes[Part]);
+        }
+    }
+    return Meshes;
+}
+
+void ASiegeGameMode::AddWreckInstances(const FSiegeTankWreck& Wreck) {
+    for(auto* Mesh:GetWreckMeshes(Wreck)) {
+        const int32 Index=Mesh->AddInstance(Wreck.Transform);
+        Mesh->SetCustomDataValue(Index,0,1.f);
+    }
+}
+
+void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Unit,float PreviousHealth) {
+    FSiegeTankWreck& Wreck=TankWrecks.AddDefaulted_GetRef();
+    Wreck.ExpiresAt=GameTime+TankWreckBurnSeconds;
+    Wreck.TankId=Unit.Id;
+    if(Unit.Kind==FSiegeOrc::KronexKind) {
+        const auto P=Unit.Position;
+        Wreck.Transform=FTransform(KronexRoadHeading(P.X),WorldAt(P.X,P.Y,0),FVector(KronexScale));
+        // Only damage applied before the lethal hit has detached pieces from the live rig.
+        Wreck.KronexDamageStage=FKronexBoss::DamageStage(PreviousHealth,Unit.BossMaxHealth);
+    } else {
+        Wreck.Transform=TankTransform(Unit);
+    }
+    AddWreckInstances(Wreck);
 }
 
 void ASiegeGameMode::RefreshCombatMeshes() {
@@ -426,6 +741,7 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     const double WheelRadii[]={HunterRoadWheels->GetStaticMesh()->GetBounds().BoxExtent.X,
         HunterSprockets->GetStaticMesh()->GetBounds().BoxExtent.X};
     bTankRenderTransformsMoved=false;
+    RefreshKronex();
     TArray<FSiegeTankBurnSprite> Fire;
     const FVector Eye=Camera->GetComponentLocation();
     const FVector ViewForward=Camera->GetForwardVector();
@@ -496,6 +812,8 @@ void ASiegeGameMode::RefreshCombatMeshes() {
             if (bBurning) {
                 AddBurnAt(Tank,TankBodies->GetStaticMesh(),HunterBurnPoints,O.Id,O.Velocity,O.NextBurnSmokeTime,1.f);
             }
+        } else if(O.Kind==FSiegeOrc::KronexKind) {
+            AddKronexBurn(O,Billboard,Fire);
         } else if (O.Kind==2) {
             CopterCustomData.Add(0.f);
             CopterCustomData.Add(O.Health*10.f<CopterDamageHealth?1.f:0.f);
@@ -503,7 +821,7 @@ void ASiegeGameMode::RefreshCombatMeshes() {
             const FTransform& Previous=Air.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Copter));
             O.LastVehicleRenderTransform=Copter;
             // TechFront spins each pair of coaxial blades in opposite directions at 650 degrees/s.
-            const double Spin=FMath::DegreesToRadians(650.)/CopterSpeed;
+            const double Spin=FMath::DegreesToRadians(650.)/CopterFlightSpeed();
             const FQuat Rotor(FVector::UpVector,FMath::Fmod(O.TravelDistance*Spin,2.*PI));
             const FQuat PreviousRotor(FVector::UpVector,FMath::Fmod(PreviousTravel*Spin,2.*PI));
             UpperRotors.AddPart(Copter,Previous,CopterRotorHubs[0],Rotor,PreviousRotor);
@@ -514,32 +832,44 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         O.LastRenderedTravelDistance=O.TravelDistance;
         if (!bBurning) O.NextBurnSmokeTime=0;
     }
-    // Wrecks are appended in simulation-time order, so expired entries form a prefix.
+    // Expired wrecks form a prefix both in simulation order and in each mesh's instances.
+    TMap<UInstancedStaticMeshComponent*,int32,TInlineSetAllocator<8>> WreckIndices;
     int32 Expired=0;
-    while (Expired<TankWrecks.Num() && GameTime>=TankWrecks[Expired].ExpiresAt) ++Expired;
+    while(Expired<TankWrecks.Num()&&GameTime>=TankWrecks[Expired].ExpiresAt) {
+        for(auto* Mesh:GetWreckMeshes(TankWrecks[Expired])) ++WreckIndices.FindOrAdd(Mesh);
+        ++Expired;
+    }
     if (Expired>0) {
         TArray<int32> Removed;
-        Removed.Reserve(Expired);
-        for (int32 Index=Expired-1; Index>=0; --Index) Removed.Add(Index);
-        HunterWrecks->RemoveInstances(Removed,true);
+        for(const auto& Entry:WreckIndices) {
+            Removed.Reset(Entry.Value);
+            for(int32 Index=Entry.Value-1;Index>=0;--Index) Removed.Add(Index);
+            Entry.Key->RemoveInstances(Removed,true);
+        }
         TankWrecks.RemoveAt(0,Expired,EAllowShrinking::No);
+        WreckIndices.Reset();
     }
-    // Positions on the wreck's engine deck and hull roof, in mesh space.
-    static const FVector WreckBurnPoints[TankBurnPointCount]={{-15,-5,17},{2,5,22},{15,-3,17}};
-    bool bWreckOpacityChanged=false;
-    for (int32 Index=0; Index<TankWrecks.Num(); ++Index) {
-        FSiegeTankWreck& Wreck=TankWrecks[Index];
+    // Mesh-local anchors on surviving armor, including when the optional parts are absent.
+    static const FVector HunterWreckBurnPoints[TankBurnPointCount]={{-15,-5,17},{2,5,22},{15,-3,17}};
+    static const FVector KronexWreckBurnPoints[TankBurnPointCount]={{-32,-14,43},{0,12,64},{33,2,59}};
+    TSet<UInstancedStaticMeshComponent*,DefaultKeyFuncs<UInstancedStaticMeshComponent*>,TInlineSetAllocator<8>> DirtyWreckMeshes;
+    for(FSiegeTankWreck& Wreck:TankWrecks) {
         const float Remaining=Wreck.ExpiresAt-GameTime;
         const float Opacity=FMath::SmoothStep(0.f,TankWreckFadeSeconds,Remaining);
-        if (HunterWrecks->PerInstanceSMCustomData[Index]!=Opacity) {
-            HunterWrecks->SetCustomDataValue(Index,0,Opacity);
-            bWreckOpacityChanged=true;
+        for(auto* Mesh:GetWreckMeshes(Wreck)) {
+            const int32 Index=WreckIndices.FindOrAdd(Mesh)++;
+            if(Mesh->PerInstanceSMCustomData[Index]!=Opacity) {
+                Mesh->SetCustomDataValue(Index,0,Opacity,false);
+                DirtyWreckMeshes.Add(Mesh);
+            }
         }
+        const bool bKronex=Wreck.KronexDamageStage!=INDEX_NONE;
+        const auto* Body=bKronex?KronexWreckMeshes[0].Get():HunterWrecks.Get();
         const float Strength=FMath::SmoothStep(0.f,3.f,Remaining);
-        AddBurnAt(Wreck.Transform,HunterWrecks->GetStaticMesh(),WreckBurnPoints,Wreck.TankId,
+        AddBurnAt(Wreck.Transform,Body->GetStaticMesh(),bKronex?KronexWreckBurnPoints:HunterWreckBurnPoints,Wreck.TankId,
             FVector2f::ZeroVector,Wreck.NextSmokeTime,Strength);
     }
-    if (bWreckOpacityChanged) HunterWrecks->MarkRenderInstancesDirty();
+    for(auto* Mesh:DirtyWreckMeshes) Mesh->MarkRenderInstancesDirty();
     // Keep motion history with the unit when the CPU array compacts after a death.
     Tanks.Upload(TankBodies,TankCustomData);
     RoadWheels.Upload(HunterRoadWheels);

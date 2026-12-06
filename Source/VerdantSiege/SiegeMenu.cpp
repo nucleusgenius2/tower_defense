@@ -20,11 +20,20 @@ constexpr int32 LastLegacyLaserTankImpact=22;
 constexpr int32 LegacyGiantTower=2;
 constexpr int32 LegacyFortressTower=4;
 
+bool UsesPreviousWavePlan(const USiegeSaveGame& Save) {
+    return Save.Version<USiegeSaveGame::TutorialWavePlanVersion||Save.PreviousWavePlan;
+}
+
+bool UsesPreviousWaveBalance(const USiegeSaveGame& Save) {
+    return Save.Version<USiegeSaveGame::WaveBalanceVersion||Save.PreviousWaveBalance;
+}
+
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     if(!Save||Save->Version<1||Save->Version>USiegeSaveGame::CurrentVersion||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
         Save->Effects.Num()>32000||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
-        Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?10000:ASiegeGameMode::TutorialWaveSize(Save->Wave))||
+        Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?
+            10000:ASiegeGameMode::TutorialWaveSize(Save->Wave,UsesPreviousWavePlan(*Save),UsesPreviousWaveBalance(*Save)))||
         Save->LastCopterColumn<INDEX_NONE||Save->LastCopterColumn>=ASiegeGameMode::CopterColumns||
         !FMath::IsFinite(Save->LastCopterRowX)||
         Save->Kills<0||Save->TotalSpawned<0||Save->Leaks<0||
@@ -35,6 +44,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
+    if(Save->Version>=USiegeSaveGame::AbilityVersion&&!Save->AbilityProgress.IsValid(Save->GameTime,Save->Kills))return false;
     const int32 TowerCount=ASiegeGameMode::TowerTypes+int32(Save->Version<USiegeSaveGame::UnifiedLaserVersion);
     for(const auto& P:Save->Pads)if(P.Kind< -1||P.Kind>=TowerCount||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
         !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim)||P.BarrelAim.ContainsNaN()||P.NextMuzzle<0||P.NextMuzzle>3)return false;
@@ -56,12 +66,37 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         }
         for(const auto& E:Save->Effects)if(E.SourceTowerId<0||E.SourceTowerId>=Save->NextTowerId||(E.VeteranBeam&&E.Kind!=13))return false;
     }
+    const int32 MaxKind=Save->Version>=USiegeSaveGame::KronexVersion?FSiegeOrc::KronexKind:LegacyTankKind;
     for(const auto& O:Save->Orcs)if(O.Position.ContainsNaN()||O.Velocity.ContainsNaN()||
         FMath::Abs(O.Position.X)>30000||FMath::Abs(O.Position.Y)>30000||
         !FMath::IsFinite(O.Health)||!FMath::IsFinite(O.Phase)||!FMath::IsFinite(O.Slow)||
-        (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>LegacyTankKind||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0))return false;
+        (O.Alive&&O.Health<=0)||O.Kind<0||O.Kind>MaxKind||O.TankLane< -1||O.TankLane>2||(Save->Version>=2&&O.Id<=0)||
+        (O.Kind==FSiegeOrc::KronexKind&&(!FMath::IsFinite(O.KronexTravelDistance)||O.KronexTravelDistance<0.)))return false;
+    if(Save->Version>=USiegeSaveGame::KronexWeaponVersion)for(const auto& O:Save->Orcs) {
+        if(O.Kind!=FSiegeOrc::KronexKind)continue;
+        if(!FMath::IsFinite(O.KronexResumeDistance)||O.KronexResumeDistance<0.||
+            !FMath::IsFinite(O.BossMaxHealth)||O.BossMaxHealth<=0.f||O.Health>O.BossMaxHealth||
+            O.KronexTargetTowerId<0||O.KronexTargetTowerId>=Save->NextTowerId||
+            O.KronexTowersBurned<0||O.KronexTowersBurned>ASiegeGameMode::KronexTowerLimit||
+            (O.KronexTowersBurned==ASiegeGameMode::KronexTowerLimit&&O.KronexTargetTowerId>0)||
+            !FMath::IsFinite(O.KronexWalkBlend)||O.KronexWalkBlend<0.f||O.KronexWalkBlend>1.f)return false;
+        if(Save->Version>=USiegeSaveGame::KronexScanVersion) {
+            const float MaxScanTime=O.KronexTargetTowerId==0?FKronexBoss::ScanSeconds:
+                (Save->Version>=USiegeSaveGame::KronexTargetScanVersion?FKronexBoss::TargetScanSeconds:0.f);
+            if(!FMath::IsFinite(O.KronexScanElapsed)||O.KronexScanElapsed<0.f||O.KronexScanElapsed>MaxScanTime||
+                !FMath::IsFinite(O.KronexAimYaw)||FMath::Abs(O.KronexAimYaw)>180.01f||
+                !FMath::IsFinite(O.KronexAimPitch)||FMath::Abs(O.KronexAimPitch)>90.01f||
+                (O.KronexFiring&&(O.KronexTargetTowerId==0||O.KronexScanElapsed>0.f)))return false;
+        }
+    }
     if(Save->Version>=13)for(const auto& O:Save->Orcs) {
         if(!FMath::IsFinite(O.BurnUntil)||O.BurnUntil<0.f||(O.Kind!=0&&O.BurnUntil!=0.f))return false;
+    }
+    if(Save->Version>=USiegeSaveGame::ArmorVersion)for(const auto& O:Save->Orcs) {
+        if(!FMath::IsFinite(O.NextStunTime)||O.NextStunTime<0.f||O.NextStunTime>Save->GameTime+FSiegeOrc::StunInterval||
+            O.TeslaCharge>=FSiegeOrc::TeslaHitsToStun||
+            (O.Kind!=FSiegeOrc::KronexKind&&(O.TeslaCharge!=0||O.NextStunTime!=0.f))||
+            (O.TeslaCharge!=0&&O.NextStunTime>Save->GameTime))return false;
     }
     for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::VeteranElectricImpact||
         !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
@@ -88,6 +123,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     float PreviousExpiry=0.f;
     for(const auto& Wreck:Save->TankWrecks) {
         if(Wreck.Transform.ContainsNaN()||Wreck.TankId<=0||
+            Wreck.KronexDamageStage<INDEX_NONE||Wreck.KronexDamageStage>FKronexBoss::DamageStageCount||
             !FMath::IsFinite(Wreck.ExpiresAt)||Wreck.ExpiresAt<PreviousExpiry)return false;
         PreviousExpiry=Wreck.ExpiresAt;
     }
@@ -120,7 +156,7 @@ void ASiegeGameMode::ToggleMenu() {
     MenuOpen=!MenuOpen;MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();
     UpdateCombatExplosionClock();
     CameraDragging=false;
-    if(MenuOpen){CancelPlacement();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;if(bTankRenderTransformsMoved)RefreshCombatMeshes();}
+    if(MenuOpen){CancelPlacement();CancelAbilityInput();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;if(bTankRenderTransformsMoved)RefreshCombatMeshes();}
 }
 
 void ASiegeGameMode::OpenSaveMenu(bool Loading) {
@@ -159,11 +195,14 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
     Save->LastCopterColumn=LastCopterColumn;Save->LastCopterRowX=LastCopterRowX;
     Save->GameTime=GameTime;Save->Speed=Speed;Save->SpawnClock=SpawnClock;Save->Intermission=Intermission;
+    Save->AbilityProgress=AbilityProgress;
     Save->WaveEntryX=WaveEntryX;
     Save->WeatherCycleElapsed=WeatherCycleElapsed;
     Save->RainAmount=RainAmount;Save->SurfaceWetness=SurfaceWetness;
     Save->Paused=Paused;Save->Finished=Finished;Save->Stress=Stress;Save->BonusTankWave=BonusTankWave;
     Save->LegacyWaveSpawns=LegacyWaveSpawns;
+    Save->PreviousWavePlan=PreviousWavePlan;
+    Save->PreviousWaveBalance=PreviousWaveBalance;
     Save->InfantryOnlyWave=InfantryOnlyWave;
     Save->CameraFocus=CameraFocus;Save->CameraOrbit=CameraOrbit;Save->CameraZoom=CameraZoom;
     for(const auto& P:Pads) {
@@ -175,6 +214,21 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     for(const auto& O:Orcs) {
         FSiegeSavedOrc S;S.Position=FVector2D(O.Position);S.Velocity=FVector2D(O.Velocity);
         S.BurnUntil=O.BurnUntil;
+        S.HasProtectiveField=O.HasProtectiveField;
+        S.TeslaCharge=O.TeslaCharge;
+        S.NextStunTime=O.NextStunTime;
+        if(O.Kind==FSiegeOrc::KronexKind) {
+            S.KronexTravelDistance=O.TravelDistance;
+            S.KronexResumeDistance=O.KronexResumeDistance;
+            S.KronexTargetTowerId=O.KronexTargetTowerId;
+            S.KronexTowersBurned=O.KronexTowersBurned;
+            S.KronexWalkBlend=O.KronexWalkBlend;
+            S.KronexScanElapsed=O.KronexScanElapsed;
+            S.KronexAimYaw=O.KronexAimYaw;
+            S.KronexAimPitch=O.KronexAimPitch;
+            S.KronexFiring=O.KronexFiring;
+            S.BossMaxHealth=O.BossMaxHealth;
+        }
         S.Health=O.Health;S.Phase=O.Phase;S.Slow=O.Slow;S.Alive=O.Alive;S.Kind=O.Kind;S.Id=O.Id;S.TankLane=O.TankLane;Save->Orcs.Add(S);
     }
     for(const auto& E:Effects) {
@@ -208,6 +262,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     // Validate the complete snapshot before changing the current match.
     Reset();
     Gold=Save->Gold;Wave=Save->Wave;Kills=Save->Kills;
+    if(Save->Version>=USiegeSaveGame::AbilityVersion)AbilityProgress=MoveTemp(Save->AbilityProgress);
     WaveRemaining=Save->WaveRemaining;TotalSpawned=Save->TotalSpawned;Leaks=Save->Leaks;
     LastCopterColumn=Save->LastCopterColumn;LastCopterRowX=Save->LastCopterRowX;
     GameTime=Save->GameTime;Speed=Save->Speed;SpawnClock=Save->SpawnClock;Intermission=Save->Intermission;
@@ -215,7 +270,13 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     WeatherCycleElapsed=Save->WeatherCycleElapsed;
     Stress=Save->Stress;
     LegacyWaveSpawns=Save->Version<7?Wave>0&&!Stress:Save->LegacyWaveSpawns;
-    InfantryOnlyWave=Save->Version>=11?Save->InfantryOnlyWave:Wave>0&&Wave<FirstExpandedWave&&!LegacyWaveSpawns;
+    PreviousWavePlan=Wave>0&&UsesPreviousWavePlan(*Save);
+    PreviousWaveBalance=WaveRemaining>0&&UsesPreviousWaveBalance(*Save);
+    // An in-progress final convoy from version 15 has no reserved boss slot.
+    if(Save->Version<USiegeSaveGame::KronexVersion&&Wave==TutorialWaveCount&&
+        WaveRemaining>0&&!PreviousWavePlan&&!LegacyWaveSpawns&&!Stress&&!Save->BonusTankWave)
+        ++WaveRemaining;
+    InfantryOnlyWave=Save->Version>=11?Save->InfantryOnlyWave:Wave>0&&Wave<FirstPreviousExpandedWave&&!LegacyWaveSpawns;
     Lives=UsesTestRules()?MaxLives:Save->Lives;
     // A previous defeat can be resumed when base healing is enabled.
     Paused=Save->Paused;Finished=Save->Finished&&(!UsesTestRules()||Save->Lives>0);BonusTankWave=Save->BonusTankWave;
@@ -238,13 +299,40 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         CreateTower(I);
     }
     // Current wave formations can move along the road outside the navigation grid.
-    const bool UsesRoadFormation=IsMixedFormation()||(Save->Version>=10&&Wave>0&&!Stress);
+    const bool UsesRoadFormation=IsRoadConvoy()||(Save->Version>=10&&Wave>0&&!Stress);
     for(const auto& S:Save->Orcs) {
         const bool bLegacyTank=S.Kind==LegacyTankKind;
         BonusTankWave|=bLegacyTank&&S.Alive;
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
         O.BurnUntil=Save->Version>=13?S.BurnUntil:0.f;
         O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
+        if(Save->Version>=USiegeSaveGame::ArmorVersion) {
+            O.HasProtectiveField=S.HasProtectiveField;
+            O.TeslaCharge=S.TeslaCharge;
+            O.NextStunTime=S.NextStunTime;
+        }
+        if(O.Kind==FSiegeOrc::KronexKind) {
+            O.TravelDistance=S.KronexTravelDistance;
+            if(Save->Version>=USiegeSaveGame::KronexWeaponVersion) {
+                O.BossMaxHealth=S.BossMaxHealth;
+                O.KronexResumeDistance=S.KronexResumeDistance;
+                O.KronexTargetTowerId=S.KronexTargetTowerId;
+                O.KronexTowersBurned=S.KronexTowersBurned;
+                O.KronexWalkBlend=S.KronexWalkBlend;
+            } else {
+                O.BossMaxHealth=KronexHealth(Wave);
+                O.Health=FMath::Min(1.f,O.Health/9000.f)*O.BossMaxHealth;
+            }
+            if(Save->Version>=USiegeSaveGame::KronexScanVersion) {
+                O.KronexScanElapsed=S.KronexScanElapsed;
+                O.KronexAimYaw=S.KronexAimYaw;
+                O.KronexAimPitch=S.KronexAimPitch;
+                O.KronexFiring=S.KronexFiring;
+            } else if(O.KronexTargetTowerId==0) {
+                O.KronexResumeDistance=O.TravelDistance+FKronexBoss::WalkBetweenScans;
+            }
+            O.KronexHoldingPosition=O.KronexScanElapsed>0.f||O.KronexTargetTowerId>0||O.StunTimeLeft(GameTime)>0.f;
+        }
         if(!UsesRoadFormation&&O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
             const float LaneOffset=FMath::Clamp(O.Position.Y-RoadCenter(O.Position.X),-105.f,105.f);
             O.Position.X=MapEntranceX+65.f;
@@ -287,13 +375,10 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         Corpses->SetCustomDataValue(I,1,CorpseBurnExpirations[I]>0.f?1.f:0.f);
     }
     TankWrecks=MoveTemp(Save->TankWrecks);
-    TArray<FTransform> WreckTransforms;
-    WreckTransforms.Reserve(TankWrecks.Num());
     for(auto& Wreck:TankWrecks) {
-        Wreck.Transform.SetScale3D(FVector(TankScale));
-        WreckTransforms.Add(Wreck.Transform);
+        Wreck.Transform.SetScale3D(FVector(Wreck.KronexDamageStage==INDEX_NONE?TankScale:KronexScale));
+        AddWreckInstances(Wreck);
     }
-    HunterWrecks->AddInstances(WreckTransforms,false,false,false);
     CameraFocus=Save->CameraFocus;CameraOrbit=Save->CameraOrbit;CameraZoom=Save->CameraZoom;
     ClampCameraFocus();
     const FVector Offset=CameraOrbit.Vector()*CameraZoom;

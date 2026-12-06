@@ -413,6 +413,8 @@ void ASiegeGameMode::ApplyWeather(double NewRainAmount, double NewSurfaceWetness
         const float Wetness = static_cast<float>(SurfaceWetness);
         for (auto* Material : {GroundMaterial.Get(), RockMaterial.Get(), ConcreteMaterial.Get(), CombatModelMaterials[0].Get()})
             Material->SetScalarParameterValue(TEXT("Wetness"), Wetness);
+        for (const auto& Material : KronexMaterials)
+            Material->SetScalarParameterValue(TEXT("Wetness"), Wetness);
         const float Fill = FMath::SmoothStep(.2f, .96f, Wetness);
         PuddleMaterial->SetScalarParameterValue(TEXT("Fill"), Fill);
         PuddleMesh->SetVisibility(Fill > 0.f);

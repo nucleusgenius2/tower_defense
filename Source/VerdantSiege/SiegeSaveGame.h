@@ -13,10 +13,23 @@ struct FSiegeSavedOrc {
     UPROPERTY() float Phase=0;
     UPROPERTY() float Slow=0;
     UPROPERTY() float BurnUntil=0.f;
+    UPROPERTY() double KronexTravelDistance=0.;
+    UPROPERTY() double KronexResumeDistance=0.;
+    UPROPERTY() int32 KronexTargetTowerId=0;
+    UPROPERTY() int32 KronexTowersBurned=0;
+    UPROPERTY() float KronexWalkBlend=1.f;
+    UPROPERTY() float KronexScanElapsed=0.f;
+    UPROPERTY() float KronexAimYaw=0.f;
+    UPROPERTY() float KronexAimPitch=0.f;
+    UPROPERTY() bool KronexFiring=false;
+    UPROPERTY() float BossMaxHealth=0.f;
     UPROPERTY() bool Alive=false;
     UPROPERTY() int32 Kind=0;
     UPROPERTY() int32 Id=0;
     UPROPERTY() int32 TankLane=-1;
+    UPROPERTY() bool HasProtectiveField=false;
+    UPROPERTY() uint8 TeslaCharge=0;
+    UPROPERTY() float NextStunTime=0.f;
 };
 
 USTRUCT()
@@ -56,13 +69,22 @@ class USiegeSaveGame : public USaveGame {
     GENERATED_BODY()
 public:
     static constexpr int32 UnifiedLaserVersion=14;
-    static constexpr int32 CurrentVersion=UnifiedLaserVersion;
+    static constexpr int32 TutorialWavePlanVersion=15;
+    static constexpr int32 KronexVersion=16;
+    static constexpr int32 KronexWeaponVersion=17;
+    static constexpr int32 KronexScanVersion=18;
+    static constexpr int32 KronexTargetScanVersion=19;
+    static constexpr int32 ArmorVersion=20;
+    static constexpr int32 AbilityVersion=21;
+    static constexpr int32 WaveBalanceVersion=22;
+    static constexpr int32 CurrentVersion=WaveBalanceVersion;
     UPROPERTY() int32 Version=CurrentVersion;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
     UPROPERTY() int32 Lives=100;
     UPROPERTY() int32 Wave=0;
     UPROPERTY() int32 Kills=0;
+    UPROPERTY() FSiegeAbilityProgress AbilityProgress;
     UPROPERTY() int32 WaveRemaining=0;
     UPROPERTY() int32 LastCopterColumn=INDEX_NONE;
     UPROPERTY() float LastCopterRowX=0.f;
@@ -81,6 +103,8 @@ public:
     UPROPERTY() bool Stress=false;
     UPROPERTY() bool BonusTankWave=false;
     UPROPERTY() bool LegacyWaveSpawns=false;
+    UPROPERTY() bool PreviousWavePlan=false;
+    UPROPERTY() bool PreviousWaveBalance=false;
     UPROPERTY() bool InfantryOnlyWave=false;
     UPROPERTY() FVector CameraFocus=FVector::ZeroVector;
     UPROPERTY() FRotator CameraOrbit=FRotator::ZeroRotator;

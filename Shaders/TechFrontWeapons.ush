@@ -102,6 +102,25 @@ struct FTechFrontWeapons {
             float3 Emission=float3(.16,.45,1.6)*Halo+float3(.28,1.25,3.1)*MiddleGlow;
             return float4(Emission*(1-Age),1);
         }
+        if(Kind<36.5&&Kind>35.5) {
+            float y2=D.y*D.y;
+            float pulse=.86+.14*sin(UV.x*67-Time*23);
+            float3 halo=float3(.02,.17,1)*exp2(-7*y2)*2.4;
+            float3 body=float3(.025,.72,1)*exp2(-36*y2)*4.1;
+            float3 core=float3(.25,1,.94)*exp2(-270*y2)*5.2*pulse;
+            return float4((halo+body+core)*BeamEnvelope,1);
+        }
+        if(Kind>38.5&&Kind<39.5) {
+            float radius=dot(D,D);
+            float profile=exp2(-7*radius)+1.9*exp2(-45*radius);
+            return float4(float3(.09,.82,1)*profile*Age*(1-smoothstep(.57,1,radius)),1);
+        }
+        if(Kind>39.5&&Kind<40.5) {
+            float profile=exp2(-7*D.y*D.y);
+            float tip=smoothstep(.18,.92,UV.x);
+            float3 tint=lerp(float3(1,.24,.026),float3(1,.73,.22),tip);
+            return float4(tint*profile*tip*(1-Age)*9.5,1);
+        }
         return float4(0,0,0,0);
     }
 };

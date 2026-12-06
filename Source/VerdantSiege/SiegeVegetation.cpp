@@ -10,6 +10,10 @@
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
+#if WITH_EDITOR
+#include "Misc/PackageName.h"
+#include "UObject/SavePackage.h"
+#endif
 
 
 
@@ -71,6 +75,29 @@ bool HighlandFootprint(FVector2f At,float Radius) {
 
 float Fields(FVector2f At, float Period, FVector2D Offset) {
     return FMath::PerlinNoise2D(FVector2D(At) / Period + Offset);
+}
+
+struct FWoodlandSite {
+    FVector2f Center;
+    FVector2f Extent;
+    float Slant;
+};
+
+const FWoodlandSite WoodlandSites[] = {
+    {{-650, 2240}, {830, 620}, -.28f},
+    {{1690, 2530}, {910, 655},  .36f},
+    {{4030, 2670}, {1100, 720}, -.25f},
+    {{560, -2480}, {1050, 770}, -.38f},
+    {{3530, -2490}, {1120, 750}, .26f},
+};
+
+float WoodlandDensity(FVector2f At, const FWoodlandSite& Site) {
+    FVector2f Local = At - Site.Center;
+    Local.Y -= Local.X * Site.Slant;
+    const float Radius = (Local / Site.Extent).SizeSquared();
+    if (Radius > 1.42f) return 0.f;
+    const float Boundary = Fields(At, 410.f, FVector2D(41.2, 17.9)) * .44f;
+    return 1.f - FMath::SmoothStep(.38f, 1.14f, Radius + Boundary);
 }
 
 bool RealGrassPatchAt(FVector2f At) {
@@ -160,7 +187,8 @@ struct FPlantGeometry {
         Group = Mesh.CreatePolygonGroup();
     }
 
-    FVertexInstanceID Vertex(FVector3f Position, FVector3f Normal, float Height, float Light, float Leaf) {
+    FVertexInstanceID Vertex(FVector3f Position, FVector3f Normal, float Height, float Light, float Leaf,
+        FVector2f UV = FVector2f::ZeroVector) {
         const FVertexID ID = Mesh.CreateVertex();
         Attributes.GetVertexPositions()[ID] = Position;
         const FVertexInstanceID Instance = Mesh.CreateVertexInstance(ID);
@@ -168,7 +196,7 @@ struct FPlantGeometry {
         Attributes.GetVertexInstanceTangents()[Instance] =
             FVector3f::CrossProduct(FVector3f(0, 1, 0), Normal).GetSafeNormal();
         Attributes.GetVertexInstanceBinormalSigns()[Instance] = 1;
-        Attributes.GetVertexInstanceUVs().Set(Instance, 0, FVector2f::ZeroVector);
+        Attributes.GetVertexInstanceUVs().Set(Instance, 0, UV);
         // The fast static-mesh builder encodes this attribute as sRGB. These
         // channels carry height, shade and species tags, so preserve their bytes.
         const FColor Data(FMath::RoundToInt(FMath::Clamp(Height,0.f,1.f)*255),
@@ -187,35 +215,47 @@ struct FPlantGeometry {
 // Curved blades retain open spaces within each tuft, so the real meadow's
 // clover, flowers and seed heads stay visible. Preserve the footprint at LODs.
 void Flower(FPlantGeometry& Geometry,FVector3f Center,float Size,float Height,float Tag);
+bool KeepFoliagePart(int32 Index,int32 SourceCount,int32 LODCount) {
+    return (Index+1)*LODCount/SourceCount!=Index*LODCount/SourceCount;
+}
+
 void GrassMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int32 LOD) {
     const bool Tall = Plant == Fescue || Plant == SeedGrass;
     const bool Meadow = Plant == DryGrass;
     const bool Turf = Plant == MeadowTurf;
-    constexpr int32 Count[]={42,28,16};
-    constexpr int32 TurfCount[]={108,68,36};
-    // Wider blades hold their coverage at tactical zoom as the mesh loses detail.
-    constexpr float BladeWidth[]={1.14f,1.25f,1.42f};
-    constexpr float TurfWidth[]={1.32f,1.92f,3.28f};
+    const bool Lawn = Plant != SeedGrass;
+    constexpr int32 Count[]={42,34,25};
+    constexpr int32 TurfCount[]={108,86,68};
+    constexpr float BladeWidth[]={.93f,1.05f,1.18f};
+    constexpr float TurfWidth[]={1.17f,1.32f,1.51f};
     const float SpreadRadius = Turf ? 43.f : Tall ? 39.f : Meadow ? 40.f : 33.f;
-    for (int32 I = 0; I < (Turf?TurfCount[LOD]:Count[LOD]); ++I) {
-        const float Angle = Random.FRandRange(0, 2 * PI);
+    const int32 SourceCount = Turf ? TurfCount[0] : Count[0];
+    const int32 RenderCount = Turf ? TurfCount[LOD] : Count[LOD];
+    FRandomStream Blades(Random.GetUnsignedInt());
+    for (int32 I = 0; I < SourceCount; ++I) {
+        const float Angle = Blades.FRandRange(0, 2 * PI);
         const FVector3f Along(FMath::Cos(Angle), FMath::Sin(Angle), 0);
         const FVector3f Across(-Along.Y, Along.X, 0);
-        const float Spread = FMath::Sqrt(Random.FRand())*SpreadRadius;
-        const float RootAngle=Random.FRandRange(0,2*PI);
+        const float Spread = FMath::Sqrt(Blades.FRand())*SpreadRadius;
+        const float RootAngle=Blades.FRandRange(0,2*PI);
         const FVector3f Root(FMath::Cos(RootAngle)*Spread,FMath::Sin(RootAngle)*Spread,0);
-        const float Z = Turf?Random.FRandRange(19.f,40.f):Random.FRandRange(23.f, 42.f) - Spread * .42f + (Tall ? 8.f : Meadow ? -3.f : 0.f);
-        const float Width = Turf ? Random.FRandRange(.75f,1.25f)*TurfWidth[LOD] :
-            Random.FRandRange(1.2f,2.1f)*BladeWidth[LOD];
-        const float Lean=Random.FRandRange(.58f,.94f)*(Tall?.56f:1.f);
+        const float Z = Turf?Blades.FRandRange(14.f,28.f):Blades.FRandRange(19.f, 39.f) - Spread * .42f + (Tall ? 8.f : Meadow ? -3.f : 0.f);
+        const float Width = Turf ? Blades.FRandRange(.75f,1.25f)*TurfWidth[LOD] :
+            Blades.FRandRange(1.0f,1.65f)*BladeWidth[LOD];
+        const float Lean=Blades.FRandRange(.58f,.94f)*(Tall?.56f:1.f);
         const FVector3f Mid = Root + Along * (Z * Lean * .16f) + FVector3f(0, 0, Z * .55f);
         const FVector3f Crown = Root + Along * (Z * Lean * .49f) + FVector3f(0,0,Z*.89f);
         const FVector3f Tip = Root + Along * (Z * Lean)
-            + FVector3f(0, 0, Z*(Tall?1.f:Random.FRandRange(.78f,.91f)));
-        const FVector3f RootNormal=(FVector3f::UpVector*.65f+Along*.76f).GetSafeNormal();
-        const FVector3f MidNormal=(FVector3f::UpVector*.84f+Along*.54f).GetSafeNormal();
-        const FVector3f TipNormal=(FVector3f::UpVector*.96f+Along*.28f).GetSafeNormal();
-        const float Light = Random.FRandRange(.62f, .90f);
+            + FVector3f(0, 0, Z*(Tall?1.f:Blades.FRandRange(.78f,.91f)));
+        // Light the lawn with the slope of the tuft. Facing each blade toward
+        // its own light direction puts dark streaks through the cover.
+        const FVector3f RootNormal = Lawn ? FVector3f::UpVector : (FVector3f::UpVector*.65f+Along*.76f).GetSafeNormal();
+        const FVector3f MidNormal = Lawn ? FVector3f::UpVector : (FVector3f::UpVector*.84f+Along*.54f).GetSafeNormal();
+        const FVector3f TipNormal = Lawn ? FVector3f::UpVector : (FVector3f::UpVector*.96f+Along*.28f).GetSafeNormal();
+        const float Light = Blades.FRandRange(.62f, .90f);
+        // Every LOD samples the same rooted blades, so the tuft holds together
+        // when the geometry and its temporal coverage change.
+        if (!KeepFoliagePart(I, SourceCount, RenderCount)) continue;
         const auto A = Geometry.Vertex(Root - Across * Width, RootNormal, 0, Light, 1);
         const auto B = Geometry.Vertex(Root + Across * Width, RootNormal, 0, Light, 1);
         const float HeightScale=Turf?40.f:30.f;
@@ -403,10 +443,6 @@ void TreeStem(FPlantGeometry& Geometry,FVector3f Root,FVector3f Tip,float Radius
     }
 }
 
-bool KeepFoliagePart(int32 Index,int32 SourceCount,int32 LODCount) {
-    return (Index+1)*LODCount/SourceCount!=Index*LODCount/SourceCount;
-}
-
 void YoungPineMesh(FMeshDescription& Description,int32 LOD) {
     FPlantGeometry Geometry(Description);FRandomStream Random(97431);
     constexpr float Height=290.f;
@@ -497,6 +533,198 @@ void MeadowTreeMesh(FMeshDescription& Description,int32 Variant,int32 LOD) {
             }
         }
     }
+}
+
+struct FWoodlandTreeForm {
+    const TCHAR* Name;
+    float Height;
+    float Spread;
+    float CrownDepth;
+    float Oval;
+    float LeafSize;
+};
+
+constexpr FWoodlandTreeForm WoodlandForms[] = {
+    {TEXT("SM_WoodlandOak"), 368.f, 128.f, .36f, .88f, 1.03f},
+    {TEXT("SM_WoodlandLinden"), 425.f, 111.f, .47f, .97f, .92f},
+    {TEXT("SM_WoodlandHazel"), 247.f, 114.f, .44f, .83f, .86f},
+};
+
+#if WITH_EDITOR
+void WoodlandLeaf(FPlantGeometry& Geometry, FVector3f Base, FVector3f Direction, float Length,
+    float Width, float Twist, float Height, float Tone, int32 Form, int32 LOD) {
+    const FVector3f Along = Direction.GetSafeNormal();
+    const FVector3f Across = FVector3f::CrossProduct(FVector3f::UpVector, Along).GetSafeNormal();
+    const FVector3f Up = FVector3f::CrossProduct(Along, Across);
+    const float Arch = Length * .13f;
+    const auto RibPoint = [&](float T) {
+        return Base + Along*(Length*T) + Up*(Arch*FMath::Sin(T*PI));
+    };
+    const auto LeafVertex = [&](float T, float U, float Band) {
+        const FVector3f Point = RibPoint(T) + Across*(U*Width) + Up*(Width*(Twist*U - .29f*FMath::Abs(U)));
+        const float Slope = Twist - Band*.29f;
+        const FVector3f Normal = (Up - Along*(.13f*PI*FMath::Cos(T*PI)) - Across*Slope).GetSafeNormal();
+        return Geometry.Vertex(Point, Normal, Point.Z/Height, Tone, 1.f, FVector2f(U*.5f+.5f, T));
+    };
+    constexpr float Profile[][5] = {
+        {.53f,.91f,.78f,1.f,.66f},
+        {.90f,1.f,.83f,.61f,.26f},
+        {.51f,.88f,1.f,.81f,.43f}
+    };
+    constexpr float Stations[] = {.14f,.31f,.49f,.67f,.83f};
+    const auto Root = LeafVertex(0.f, 0.f, 0.f);
+    const auto Tip = LeafVertex(1.f, 0.f, 0.f);
+    const auto Ridge = LeafVertex(.48f, 0.f, 0.f);
+    TArray<FVertexInstanceID,TInlineAllocator<12>> Outline;
+    Outline.Add(Root);
+    const int32 Start = LOD==2 ? 1 : 0;
+    const int32 Stop = LOD==2 ? 4 : 5;
+    const int32 Step = LOD==0 ? 1 : 2;
+    for (int32 I = Start; I < Stop; I += Step) {
+        Outline.Add(LeafVertex(Stations[I], Profile[Form][I], 1.f));
+    }
+    Outline.Add(Tip);
+    for (int32 I = Start + ((Stop-1-Start)/Step)*Step; I >= Start; I -= Step) {
+        Outline.Add(LeafVertex(Stations[I], -Profile[Form][I], -1.f));
+    }
+    for (int32 I = 0; I < Outline.Num(); ++I) {
+        Geometry.Triangle(Outline[I], Outline[(I+1)%Outline.Num()], Ridge);
+    }
+}
+
+void WoodlandTreeMesh(FMeshDescription& Description, int32 Variant, int32 LOD) {
+    const FWoodlandTreeForm& Form = WoodlandForms[Variant];
+    FRandomStream Layout(78193 + Variant * 9109);
+    FPlantGeometry Geometry(Description);
+    const float Height = Form.Height;
+    const FVector3f Lean(Layout.FRandRange(-24.f, 24.f), Layout.FRandRange(-20.f, 20.f), 0.f);
+    FVector3f Last(0, 0, -12.f);
+    for (int32 Segment = 1; Segment <= 5; ++Segment) {
+        const float T = Segment / 5.f;
+        const FVector3f End = Lean * (T*T) + FVector3f(0, 0, Height * .82f * T);
+        const float BaseRadius = Variant == 2 ? 7.f : 12.f;
+        TreeStem(Geometry, Last, End, FMath::Lerp(BaseRadius, 1.3f, T-.2f),
+            FMath::Lerp(BaseRadius, 1.3f, T), Height, LOD);
+        Last = End;
+    }
+
+    constexpr int32 Leaves[] = {10, 7, 5};
+    constexpr float LeafScale[] = {1.f, 1.045f, 1.09f};
+    for (int32 Cluster = 0; Cluster < 23; ++Cluster) {
+        const bool Core = Cluster >= 14;
+        const float Angle = Cluster * 2.399963f + Layout.FRandRange(-.39f, .39f);
+        const FVector3f Along(FMath::Cos(Angle), FMath::Sin(Angle), 0);
+        const FVector3f Across(-Along.Y, Along.X, 0);
+        const float Reach = Form.Spread * (Core ? Layout.FRandRange(.03f,.56f) : Layout.FRandRange(.55f,1.02f));
+        const float Top = Core ? Layout.FRandRange(.77f,.96f) : Layout.FRandRange(.50f,.82f);
+        const float Depth = Form.CrownDepth * Height;
+        const FVector3f Center = Lean * .66f + FVector3f(Along.X*Reach, Along.Y*Reach*Form.Oval, Height*Top);
+        const float LongRadius = Layout.FRandRange(Core?37.f:33.f,Core?65.f:57.f);
+        const float ShortRadius = LongRadius * Layout.FRandRange(.62f,.98f);
+        const float VerticalRadius = Depth * Layout.FRandRange(.13f,.28f);
+        const float Tone = Layout.FRandRange(.71f,.98f);
+        const FVector3f Start = Lean * .28f + FVector3f(0,0,Height*(Top-.24f));
+        const FVector3f Elbow = FMath::Lerp(Start, Center, .49f) - FVector3f(0,0,Depth*.06f);
+        if (!Core) {
+            TreeStem(Geometry, Start, Elbow, 3.8f, 1.7f, Height, LOD);
+            TreeStem(Geometry, Elbow, Center, 1.7f, .5f, Height, LOD);
+        }
+        FRandomStream Sprays(Layout.GetUnsignedInt());
+        for (int32 Spray = 0; Spray < 17; ++Spray) {
+            const FVector3f Offset = FVector3f(Sprays.VRand()) * (FMath::Pow(Sprays.FRand(), 1.f/3.f)*.91f);
+            const FVector3f CenterOfSpray = Center + Along*(Offset.X*LongRadius) + Across*(Offset.Y*ShortRadius)
+                + FVector3f(0,0,Offset.Z*VerticalRadius-Offset.X*VerticalRadius*.28f);
+            const float Bearing = Angle+Sprays.FRandRange(-1.70f,1.70f);
+            const FVector3f Shoot(FMath::Cos(Bearing), FMath::Sin(Bearing), Sprays.FRandRange(-.38f,.38f));
+            const FVector3f Side(-Shoot.Y, Shoot.X, 0);
+            const float ReachOfSpray = Sprays.FRandRange(20.f,42.f);
+            const float ShadeOfSpray = Tone * Sprays.FRandRange(.74f,1.08f)
+                * FMath::Lerp(.81f,1.04f,Offset.Z*.5f+.5f);
+            if (LOD<2 && Spray%3==0) {
+                TreeStem(Geometry, FMath::Lerp(CenterOfSpray, Center, .54f), CenterOfSpray+Shoot*12.f,
+                    .65f, .18f, Height, 1);
+            }
+            for (int32 Leaf = 0; Leaf < Leaves[0]; ++Leaf) {
+                const float T = Leaf/float(Leaves[0]-1);
+                const float Wing = Leaf%2 ? -1.f : 1.f;
+                const FVector3f Base = CenterOfSpray + Shoot*((T-.55f)*ReachOfSpray)
+                    + Side*Sprays.FRandRange(-6.f,6.f) + FVector3f(0,0,Sprays.FRandRange(-5.f,5.f));
+                const float LeafBearing = Bearing + Wing*Sprays.FRandRange(.42f,1.46f);
+                const float Length = Sprays.FRandRange(7.5f,17.f) * Form.LeafSize * (1.03f-.16f*T);
+                const float Width = Length * Sprays.FRandRange(.26f,.40f);
+                const float Twist = Sprays.FRandRange(-.52f,.52f);
+                const float Light = ShadeOfSpray * Sprays.FRandRange(.77f,1.10f);
+                const FVector3f Direction(FMath::Cos(LeafBearing),FMath::Sin(LeafBearing),
+                    Sprays.FRandRange(-.65f,.55f));
+                if (!KeepFoliagePart(Leaf, Leaves[0], Leaves[LOD])) continue;
+                WoodlandLeaf(Geometry, Base, Direction, Length*LeafScale[LOD],
+                    Width*LeafScale[LOD], Twist, Height, Light, Variant, LOD);
+            }
+        }
+    }
+}
+#endif
+
+UStaticMesh* WoodlandTreeAsset(int32 Variant, UMaterialInterface* Material) {
+    const FString Name = WoodlandForms[Variant].Name;
+    const FString PackageName = TEXT("/Game/Vegetation/") + Name;
+    constexpr float ScreenSizes[] = {1.f, .116f, .052f};
+    auto* Mesh = LoadObject<UStaticMesh>(nullptr, *(PackageName + TEXT(".") + Name), nullptr, LOAD_NoWarn);
+#if WITH_EDITOR
+    if (!Mesh || Mesh->GetMaterial(0) != Material) {
+        auto* Package = Mesh ? Mesh->GetOutermost() : CreatePackage(*PackageName);
+        if (!Mesh) Mesh = NewObject<UStaticMesh>(Package, *Name, RF_Public | RF_Standalone);
+        Mesh->GetStaticMaterials() = {FStaticMaterial(Material)};
+        Mesh->bAllowCPUAccess = true;
+        Mesh->SetAutoComputeLODScreenSize(false);
+        FMeshDescription Near, Play, Far;
+        WoodlandTreeMesh(Near, Variant, 0);
+        WoodlandTreeMesh(Play, Variant, 1);
+        WoodlandTreeMesh(Far, Variant, 2);
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bFastBuild = true;
+        Params.bUseHashAsGuid = true;
+        if (!Mesh->BuildFromMeshDescriptions({&Near, &Play, &Far}, Params)) return nullptr;
+        for (int32 LOD = 0; LOD < UE_ARRAY_COUNT(ScreenSizes); ++LOD) {
+            Mesh->GetSourceModel(LOD).ScreenSize.Default = ScreenSizes[LOD];
+            Mesh->GetSourceModel(LOD).BuildSettings.bRecomputeNormals = false;
+            Mesh->GetSourceModel(LOD).BuildSettings.bRecomputeTangents = false;
+            Mesh->GetSourceModel(LOD).BuildSettings.bGenerateLightmapUVs = false;
+        }
+        const FString File = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+        IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+        FSavePackageArgs Save;
+        Save.TopLevelFlags = RF_Public | RF_Standalone;
+        if (!UPackage::SavePackage(Package, Mesh, *File, Save)) {
+            UE_LOG(LogTemp, Error, TEXT("Could not save woodland mesh %s."), *File);
+            return nullptr;
+        }
+    } else {
+        // Use the same mesh build for authored geometry after a reload as on
+        // its first run. The asset keeps the source data and material; only
+        // the mesh sent to the renderer is rebuilt.
+        TArray<const FMeshDescription*> Descriptions;
+        for (int32 LOD = 0; LOD < UE_ARRAY_COUNT(ScreenSizes); ++LOD) {
+            const FMeshDescription* Description = Mesh->GetMeshDescription(LOD);
+            if (!Description || Description->Triangles().Num() == 0) return nullptr;
+            Descriptions.Add(Description);
+        }
+        auto* RenderMesh = NewObject<UStaticMesh>(GetTransientPackage());
+        RenderMesh->GetStaticMaterials().Add(FStaticMaterial(Material));
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bFastBuild = true;
+        Params.bCommitMeshDescription = false;
+        Params.bMarkPackageDirty = false;
+        Params.bAllowCpuAccess = true;
+        if (!RenderMesh->BuildFromMeshDescriptions(Descriptions, Params)) return nullptr;
+        Mesh = RenderMesh;
+    }
+#endif
+    if (!Mesh || !Mesh->GetRenderData() || Mesh->GetNumLODs() != UE_ARRAY_COUNT(ScreenSizes)) return nullptr;
+    for (int32 LOD = 0; LOD < UE_ARRAY_COUNT(ScreenSizes); ++LOD) {
+        Mesh->GetRenderData()->ScreenSize[LOD].Default = ScreenSizes[LOD];
+    }
+    return Mesh;
 }
 
 void ShrubMesh(FPlantGeometry& Geometry, FRandomStream& Random, uint8 Plant, int32 LOD) {
@@ -675,7 +903,7 @@ void ASiegeGameMode::PrepareGroundCover() {
         Planted, Total, BiomeSizes[FreshMeadow], BiomeSizes[DryMeadow], BiomeSizes[Scrub]);
 }
 
-bool ASiegeGameMode::CanGrowAt(FVector2f At, float Radius) const {
+bool ASiegeGameMode::CanGrowAt(FVector2f At, float Radius, float HighlandSlopeLimit) const {
     if (FMath::Abs(At.Y-RoadCenter(At.X)) < 205.f+Radius ||
         (At.X > 4380-Radius && FMath::Abs(At.Y) < 340+Radius)) return false;
     if (Pads.ContainsByPredicate([&](const FSiegePad& Pad) {
@@ -685,7 +913,7 @@ bool ASiegeGameMode::CanGrowAt(FVector2f At, float Radius) const {
     const float CliffOffset=FMath::Abs(At.Y)-Edge(At.X,At.Y>0?1:-1);
     const float DX=Height(At.X-20,At.Y)-Height(At.X+20,At.Y);
     const float DY=Height(At.X,At.Y-20)-Height(At.X,At.Y+20);
-    const float Limit=CliffOffset>55&&CliffOffset<475?10.f:25.f;
+    const float Limit=CliffOffset>55&&CliffOffset<475?10.f:HighlandSlopeLimit;
     if(DX*DX+DY*DY>Limit*Limit) return false;
     if(Radius<=0) return GroundCoverAt(At.X,At.Y).A<.28f;
     // The terrain's existing painted mask is authoritative. Test the entire
@@ -731,7 +959,21 @@ void ASiegeGameMode::CreateVegetation() {
     const TArray<FTerraceStone> LargeRocks = TerraceStones(Pads);
     TArray<FTerraceStone> SmallRocks;
     TArray<FVector2f> TreePositions;
-    CreateMeadowTrees(TreePositions);
+    TArray<float> WoodlandRadii;
+    const int32 FirstWoodlandTree = CreateMeadowTrees(TreePositions, WoodlandRadii);
+    const TConstArrayView<FVector2f> WoodlandTrees = MakeArrayView(TreePositions).RightChop(FirstWoodlandTree);
+    const auto WoodlandCover = [&](FVector2f At, float Margin = 0.f) {
+        float Cover = 0.f;
+        for (int32 I = 0; I < WoodlandTrees.Num(); ++I) {
+            const float Radius = WoodlandRadii[I] + Margin;
+            const float DistanceSquared = FVector2f::DistSquared(At, WoodlandTrees[I]);
+            Cover += 1.f - FMath::SmoothStep(FMath::Square(Radius*.80f), FMath::Square(Radius+90.f), DistanceSquared);
+            if (Cover >= 1.f) return 1.f;
+        }
+        return Cover;
+    };
+    const auto UnderWoodland = [&](FVector2f At) { return WoodlandCover(At, 48.f) >= .60f; };
+    int32 GrassOmitted = 0;
     FRandomStream Random(619731);
     for (int32 Cell = 0; Cell < GroundCoverCells.Num(); ++Cell) {
         const uint8 Packed = GroundCoverCells[Cell];
@@ -754,8 +996,12 @@ void ASiegeGameMode::CreateVegetation() {
         if(Plant==Clover||Plant==MeadowForbs) PlantScale*=.72f;
         const float Shade = (Biome + Random.FRandRange(.02f, .98f)) / float(BiomeCount);
         if (!DenseStand&&Plant!=ShaderMeadow&&CanGrowAt(At,PlantRadius(PlannedPlant))) {
-            Plants[Plant].Emplace(Rotation, WorldAt(At.X, At.Y, -1.8f), PlantScale);
-            PlantShade[Plant].Add(Shade);
+            if (UnderWoodland(At)) {
+                ++GrassOmitted;
+            } else {
+                Plants[Plant].Emplace(Rotation, WorldAt(At.X, At.Y, -1.8f), PlantScale);
+                PlantShade[Plant].Add(Shade);
+            }
         }
 
         // Fine turf under a rare tall tuft, never a broad-leaf clover rosette
@@ -766,6 +1012,10 @@ void ASiegeGameMode::CreateVegetation() {
             if(!HighlandFootprint(LowAt,80.f)||!CanGrowAt(LowAt,80.f)) continue;
             const uint8 LowPlant=MeadowTurf;
             const FQuat LowRotation=FRotationMatrix::MakeFromZX(Up,FVector(Random.FRandRange(-1.f,1.f),Random.FRandRange(-1.f,1.f),0)).ToQuat();
+            if (UnderWoodland(LowAt)) {
+                ++GrassOmitted;
+                continue;
+            }
             Plants[LowPlant].Emplace(LowRotation,WorldAt(LowAt.X,LowAt.Y,-1.4f),
                 FVector(.88f,.88f,.84f));
             PlantShade[LowPlant].Add(Shade);
@@ -790,6 +1040,10 @@ void ASiegeGameMode::CreateVegetation() {
     auto StandDensityAt=[&](FVector2f At,float Radius) {
         const float Density=RealGrassDensityAt(At);
         if(Density<=0||!HighlandFootprint(At,Radius)||!CanGrowAt(At,Radius)) return 0.f;
+        if (UnderWoodland(At)) {
+            ++GrassOmitted;
+            return 0.f;
+        }
         // Feather the eligible footprint too: sand, pads and the mountain
         // foot must not clip an otherwise dense stand into a solid wall.
         float Clearance=FMath::Abs(At.Y-RoadCenter(At.X))-205.f-Radius;
@@ -856,15 +1110,17 @@ void ASiegeGameMode::CreateVegetation() {
             }
             const int32 Band=Density<.33f?0:Density<.67f?1:2;
             ++DensityCandidates[Band];
-            if(Stands.FRand()>=Density*.70f*AccentSpace) continue;
+            const float TuftWeight = FMath::Lerp(.49f, 1.f,
+                FMath::SmoothStep(-.27f, .25f, Fields(Root, 132.f, FVector2D(29.4, 71.8))));
+            if(Stands.FRand()>=Density*.70f*AccentSpace*TuftWeight) continue;
             const float DX=Height(Root.X-16,Root.Y)-Height(Root.X+16,Root.Y);
             const float DY=Height(Root.X,Root.Y-16)-Height(Root.X,Root.Y+16);
             const FVector Up=FVector(DX*.70,DY*.70,32).GetSafeNormal();
             const float Angle=Stands.FRandRange(0.f,2*PI);
             const FQuat Rotation=FRotationMatrix::MakeFromZX(Up,FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)).ToQuat();
             const float Scale=Stands.FRandRange(.90f,1.10f)*FMath::Lerp(.70f,.98f,Density);
-            const uint8 Grass=Clump==0&&Fields(At,230.f,FVector2D(32,51))>.12f?Fescue:MeadowTurf;
-            const float HeightScale=FMath::Lerp(.58f,.98f,Density)*FMath::Lerp(.68f,1.f,AccentSpace);
+            const uint8 Grass=Clump==0&&Fields(At,230.f,FVector2D(32,51))>.24f?Fescue:MeadowTurf;
+            const float HeightScale=FMath::Lerp(.51f,.94f,Density)*FMath::Lerp(.68f,1.f,AccentSpace);
             Plants[Grass].Emplace(Rotation,WorldAt(Root.X,Root.Y,-1.6f),FVector(Scale,Scale,Scale*HeightScale*Stands.FRandRange(.90f,1.10f)));
             PlantShade[Grass].Add(Shade);++StandClumps;++DensityClumps[Band];Planted=true;
             if(Fields(Root,480.f,FVector2D(7.4,25.3))<=.13f) ++ExpandedRealGrassClumps;
@@ -881,22 +1137,26 @@ void ASiegeGameMode::CreateVegetation() {
         }
     }
     UE_LOG(LogTemp,Display,TEXT("Real vegetation stands: %d grass clumps, %d spaced accents; sparse edges and fuller cores."),StandClumps,StandAccents);
+    UE_LOG(LogTemp,Display,TEXT("Woodland grass exclusion: %d planting candidates omitted in the forest."),GrassOmitted);
     UE_LOG(LogTemp,Display,TEXT("Real meadow expansion: %d tufts in former shader areas, %d eligible cells remain open; shader canopy disabled."),ExpandedRealGrassClumps,OpenFormerShaderCells);
     UE_LOG(LogTemp,Display,TEXT("Real grass density edge/middle/core: %d/%d, %d/%d, %d/%d roots; accents forb/seed/flower/clover: %d/%d/%d/%d."),
         DensityClumps[0],DensityCandidates[0],DensityClumps[1],DensityCandidates[1],DensityClumps[2],DensityCandidates[2],
         AccentSpecies[MeadowForbs],AccentSpecies[SeedGrass],AccentSpecies[Wildflower],AccentSpecies[Clover]);
 
-    // Isolated shrubs, with clear grass between their crowns. A different
-    // spatial field controls shrub species; the lawn never becomes a mosaic
-    // of alternating full-sized bushes, ferns and clover.
+    // Low shrubs gather on the woodland margins. The open terraces keep a
+    // wider distance between crowns so they still read as clearings.
     TArray<FVector2f> ShrubPositions;
     FRandomStream Shrubs(490631);
-    for(int32 Row=3;Row<VegetationRows-2;Row+=7) for(int32 Col=3;Col<VegetationColumns-2;Col+=8) {
+    for(int32 Row=3;Row<VegetationRows-2;Row+=5) for(int32 Col=3;Col<VegetationColumns-2;Col+=6) {
         FVector2f At=VegetationCellCenter(Row*VegetationColumns+Col);
-        At+=FVector2f(Shrubs.FRandRange(-145.f,145.f),Shrubs.FRandRange(-145.f,145.f));
-        if(Shrubs.FRand()>.52f||!HighlandFootprint(At,120.f)||!CanGrowAt(At,120.f)) continue;
-        if(TreePositions.ContainsByPredicate([&](FVector2f Tree){return FVector2f::DistSquared(Tree,At)<FMath::Square(285.f);})||
-            ShrubPositions.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Other,At)<FMath::Square(315.f);})) continue;
+        At+=FVector2f(Shrubs.FRandRange(-110.f,110.f),Shrubs.FRandRange(-110.f,110.f));
+        const float Wood = WoodlandCover(At);
+        const float Fringe = FMath::SmoothStep(.01f, .36f, Wood) * (1.f - FMath::SmoothStep(.52f, 1.f, Wood));
+        if(Shrubs.FRand()>FMath::Lerp(.26f,.83f,Fringe)||!HighlandFootprint(At,120.f)||!CanGrowAt(At,120.f)) continue;
+        const float TreeSpacing = FMath::Square(FMath::Lerp(285.f, 145.f, Fringe));
+        const float ShrubSpacing = FMath::Square(FMath::Lerp(315.f, 185.f, Fringe));
+        if(TreePositions.ContainsByPredicate([&](FVector2f Tree){return FVector2f::DistSquared(Tree,At)<TreeSpacing;})||
+            ShrubPositions.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Other,At)<ShrubSpacing;})) continue;
         const float Patch=Fields(At,780.f,FVector2D(41.7,-19.2));
         const uint8 Plant=Patch<-.20f?SpreadingShrub:Patch<-.045f?LayeredShrub:
             Patch<.10f?RoundShrub:Patch<.24f?TallShrub:FloweringShrub;
@@ -905,10 +1165,14 @@ void ASiegeGameMode::CreateVegetation() {
         PlantShade[Plant].Add((float(BiomeAt(At))+Shrubs.FRandRange(.15f,.70f))/float(BiomeCount));
         ShrubPositions.Add(At);
     }
-    UE_LOG(LogTemp,Display,TEXT("Meadow structure: %d separated shrubs, %d spaced trees; the 60 percent field contains grass only."),ShrubPositions.Num(),TreePositions.Num());
+    UE_LOG(LogTemp,Display,TEXT("Meadow structure: %d shrubs, %d trees in woodland and open areas."),ShrubPositions.Num(),TreePositions.Num());
 
     CreateMeadowCoverage();
 
+    auto* LawnMaterial = UMaterialInstanceDynamic::Create(CoverGrassMaterial->Parent,this);
+    LawnMaterial->CopyInterpParameters(CoverGrassMaterial);
+    LawnMaterial->SetScalarParameterValue(TEXT("Tree"), -5.f);
+    Resources.Add(LawnMaterial);
     for (uint8 Plant = ShortGrass; Plant < PlantCount; ++Plant) {
         if(Plant==ShaderMeadow) continue;
         FMeshDescription Near, Play, Far;
@@ -918,10 +1182,13 @@ void ASiegeGameMode::CreateVegetation() {
         auto* Mesh = NewObject<UStaticMesh>(this);
         Resources.Add(Mesh);
         auto* Material = Plant < SpreadingShrub ? CoverGrassMaterial.Get() : CoverShrubMaterial.Get();
-        if(Plant==SpreadingShrub||Plant==RoundShrub||Plant==FloweringShrub||Plant==MeadowForbs||Plant==MeadowTurf) {
+        const bool Lawn = Plant==ShortGrass||Plant==Fescue||Plant==DryGrass||Plant==MeadowTurf;
+        if (Lawn) {
+            Material = LawnMaterial;
+        } else if(Plant==SpreadingShrub||Plant==RoundShrub||Plant==FloweringShrub||Plant==MeadowForbs) {
             auto* SpeciesMaterial=UMaterialInstanceDynamic::Create(Material->Parent,this);
             SpeciesMaterial->CopyInterpParameters(Material);
-            SpeciesMaterial->SetScalarParameterValue(TEXT("Tree"),Plant==SpreadingShrub?-1.f:Plant==RoundShrub?-2.f:Plant==FloweringShrub?-3.f:Plant==MeadowForbs?-4.f:-5.f);
+            SpeciesMaterial->SetScalarParameterValue(TEXT("Tree"),Plant==SpreadingShrub?-1.f:Plant==RoundShrub?-2.f:Plant==FloweringShrub?-3.f:-4.f);
             Resources.Add(SpeciesMaterial);Material=SpeciesMaterial;
         }
         Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
@@ -931,16 +1198,15 @@ void ASiegeGameMode::CreateVegetation() {
         Params.bAllowCpuAccess = true;
         if (!Mesh->BuildFromMeshDescriptions({&Near, &Play, &Far}, Params)) continue;
         Mesh->GetRenderData()->ScreenSize[0].Default = 1.f;
-        // Pick the wider turf blades before the fine silhouettes become subpixel.
-        Mesh->GetRenderData()->ScreenSize[1].Default = Plant==MeadowTurf ? .090f : .043f;
-        Mesh->GetRenderData()->ScreenSize[2].Default = Plant==MeadowTurf ? .055f : .019f;
+        Mesh->GetRenderData()->ScreenSize[1].Default = Plant==MeadowTurf ? .076f : .043f;
+        Mesh->GetRenderData()->ScreenSize[2].Default = Plant==MeadowTurf ? .034f : .019f;
 
         auto* Batch = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
         Batch->ComponentTags.Add(TEXT("MeadowPlant"));
         Batch->SetStaticMesh(Mesh);
         Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Batch->SetCanEverAffectNavigation(false);
-        Batch->SetCastShadow(Plant!=MeadowTurf&&Plant!=Fescue);
+        Batch->SetCastShadow(!Lawn);
         Batch->SetReceivesDecals(false);
         Batch->NumCustomDataFloats = 1;
         Batch->SetCullDistances(8600, 11100);
@@ -1118,9 +1384,10 @@ void ASiegeGameMode::CreateGrassVolume(TConstArrayView<FColor> Coverage) {
     UE_LOG(LogTemp,Display,TEXT("Low grass volume: %d terrain-aligned low curved tufts, %d/%d/%d triangles per tuft LOD; terrain unchanged."),
         Instances.Num(),Near.Triangles().Num(),Play.Triangles().Num(),Far.Triangles().Num());
 }
-void ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied) {
+int32 ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied, TArray<float>& WoodlandRadii) {
     constexpr int32 Variants=3;
-    TArray<FTransform> Trees[Variants];
+    constexpr int32 ModelCount = Variants + UE_ARRAY_COUNT(WoodlandForms);
+    TArray<FTransform> Trees[ModelCount];
     FRandomStream Random(621409);
     auto PlaceTree=[&](FVector2f At,float LocalSpacing=0.f) {
         if(!HighlandFootprint(At,230.f)||!CanGrowAt(At,230.f)) return false;
@@ -1166,32 +1433,168 @@ void ASiegeGameMode::CreateMeadowTrees(TArray<FVector2f>& Occupied) {
         if(PlaceTree(At,440.f))++GroveTrees;
     }
     UE_LOG(LogTemp,Display,TEXT("Entrance grove: %d additional spaced trees on the near-side green terrace."),GroveTrees);
-    for(int32 Variant=0;Variant<Variants;++Variant) {
-        auto* Material=UMaterialInstanceDynamic::Create(CoverShrubMaterial->Parent,this);
-        Material->CopyInterpParameters(CoverShrubMaterial);
-        Material->SetScalarParameterValue(TEXT("WindScale"),Variant==2?2.1f:3.f);
+
+    // Fill the outer woodland after placing the original trees, so the
+    // scattered trees around the central lanes keep their positions.
+    const int32 OriginalCount = Occupied.Num();
+    auto* WoodlandMaterial = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Materials/M_WoodlandLeaf_R1.M_WoodlandLeaf_R1"));
+    check(WoodlandMaterial);
+    UStaticMesh* WoodlandMeshes[UE_ARRAY_COUNT(WoodlandForms)] = {};
+    float ModelRadii[UE_ARRAY_COUNT(WoodlandForms)] = {};
+    for (int32 Model = 0; Model < UE_ARRAY_COUNT(WoodlandForms); ++Model) {
+        auto* Mesh = WoodlandTreeAsset(Model, WoodlandMaterial);
+        if (!Mesh) UE_LOG(LogTemp, Fatal, TEXT("Missing woodland mesh %s."), WoodlandForms[Model].Name);
+        WoodlandMeshes[Model] = Mesh;
+        const auto& LODs = Mesh->GetRenderData()->LODResources;
+        UE_LOG(LogTemp, Display, TEXT("Woodland mesh %s has %u/%u/%u triangles."),
+            WoodlandForms[Model].Name, LODs[0].GetNumTriangles(), LODs[1].GetNumTriangles(), LODs[2].GetNumTriangles());
+        float RadiusSquared = 0.f;
+        for (const auto& LOD : LODs) {
+            const auto& Positions = LOD.VertexBuffers.PositionVertexBuffer;
+            for (uint32 V = 0; V < Positions.GetNumVertices(); ++V) {
+                RadiusSquared = FMath::Max(RadiusSquared, Positions.VertexPosition(V).SizeSquared2D());
+            }
+        }
+        ModelRadii[Model] = FMath::Sqrt(RadiusSquared);
+    }
+    FRandomStream Woodland(914993);
+    int32 WoodlandCounts[UE_ARRAY_COUNT(WoodlandSites)] = {};
+    struct FWoodlandTree { FVector2f Position; float Density; int32 Site; };
+    TArray<FWoodlandTree> Candidates;
+    FWoodlandSite PlantedSites[UE_ARRAY_COUNT(WoodlandSites)];
+    const auto FitsWoodland = [&](FVector2f At, float Footprint) {
+        const int32 Side = At.Y > 0 ? 1 : -1;
+        return FMath::Abs(At.Y) - Edge(At.X, Side) > 1040.f && HighlandFootprint(At, Footprint)
+            && CanGrowAt(At, Footprint, 37.f);
+    };
+    const auto PlantWoodlandTree = [&](FVector2f At, int32 Model, float Radius, float HeightScale, int32 Site) {
+        const float Breadth = Radius / ModelRadii[Model];
+        Trees[Variants + Model].Emplace(FRotator(0, Woodland.FRandRange(0.f, 360.f), 0),
+            WorldAt(At.X, At.Y, -9), FVector(Breadth, Breadth, HeightScale));
+        Occupied.Add(At);
+        WoodlandRadii.Add(Radius);
+        ++WoodlandCounts[Site];
+    };
+    constexpr float Step = 142.f;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(WoodlandSites); ++Index) {
+        FWoodlandSite Site = WoodlandSites[Index];
+        float BestSuitability = -1.f;
+        // The nominal location picks a sector of the map. Center each stand
+        // on a usable stretch of its green turf rather than clipping it into
+        // scattered fragments where sand or steep ground divides the sector.
+        for (int32 Y = -2; Y <= 2; ++Y) for (int32 X = -3; X <= 3; ++X) {
+            const FVector2f Center = WoodlandSites[Index].Center + FVector2f(X * 185.f, Y * 200.f);
+            float Suitability = -.23f * float(FMath::Abs(X) + FMath::Abs(Y));
+            for (int32 Row = -2; Row <= 2; ++Row) for (int32 Col = -2; Col <= 2; ++Col) {
+                if (Col*Col+Row*Row > 7) continue;
+                const FVector2f At = Center + FVector2f(Col*.35f, Row*.35f) * Site.Extent;
+                if (FitsWoodland(At, 200.f)) Suitability += Col*Col+Row*Row <= 2 ? 1.45f : 1.f;
+            }
+            if (Suitability > BestSuitability) {
+                BestSuitability = Suitability;
+                Site.Center = Center;
+            }
+        }
+        PlantedSites[Index] = Site;
+        const FVector2f Bounds = Site.Extent * 1.27f + FVector2f(0.f, FMath::Abs(Site.Slant) * Site.Extent.X);
+        for (float Y = -Bounds.Y; Y <= Bounds.Y; Y += Step) {
+            for (float X = -Bounds.X; X <= Bounds.X; X += Step) {
+                const FVector2f At = Site.Center + FVector2f(X + Woodland.FRandRange(-43.f, 43.f),
+                    Y + Woodland.FRandRange(-43.f, 43.f));
+                const float Density = WoodlandDensity(At, Site);
+                if (Density > .27f && Woodland.FRand() < FMath::Lerp(.52f, 1.f, Density)) {
+                    Candidates.Add({At, Density, Index});
+                }
+            }
+        }
+    }
+    Candidates.StableSort([](const FWoodlandTree& A, const FWoodlandTree& B) { return A.Density > B.Density; });
+    for (const FWoodlandTree& Candidate : Candidates) {
+        const FVector2f At = Candidate.Position;
+        const float Spacing = FMath::Lerp(242.f, 132.f, Candidate.Density);
+        if (Occupied.ContainsByPredicate([&](FVector2f Other) {
+            return FVector2f::DistSquared(Other, At) < FMath::Square(Spacing);
+        })) continue;
+
+        const float Type = Woodland.FRand();
+        const int32 Species = Type < .68f ? 0 : 1;
+        const float Breadth = Woodland.FRandRange(.96f, 1.29f) * FMath::Lerp(.96f, 1.12f, Candidate.Density);
+        const float Footprint = 185.f * Breadth;
+        if (!FitsWoodland(At, Footprint)) continue;
+        const float HeightScale = Woodland.FRandRange(.82f, 1.19f);
+        PlantWoodlandTree(At, Species, Footprint, HeightScale, Candidate.Site);
+    }
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(WoodlandSites); ++Index) {
+        const FWoodlandSite& Site = PlantedSites[Index];
+        int32 Infill = 0;
+        constexpr float FillStep = 104.f;
+        for (float Y = -Site.Extent.Y; Y <= Site.Extent.Y; Y += FillStep) {
+            for (float X = -Site.Extent.X; X <= Site.Extent.X; X += FillStep) {
+                const FVector2f At = Site.Center + FVector2f(X + Woodland.FRandRange(-30.f,30.f),
+                    Y + Woodland.FRandRange(-30.f,30.f));
+                if (WoodlandDensity(At, Site) < .56f) continue;
+                if (Occupied.ContainsByPredicate([&](FVector2f Other) {
+                    return FVector2f::DistSquared(At, Other) < FMath::Square(111.f);
+                })) continue;
+                int32 Neighbors = 0;
+                float Coverage = 0.f;
+                for (int32 I = OriginalCount; I < Occupied.Num(); ++I) {
+                    const float CrownDistance = FVector2f::Distance(At, Occupied[I]);
+                    const float Radius = WoodlandRadii[I - OriginalCount];
+                    Neighbors += CrownDistance < Radius + 87.f ? 1 : 0;
+                    Coverage += 1.f - FMath::SmoothStep(Radius*.56f, Radius, CrownDistance);
+                }
+                if (Neighbors < 2 || Coverage >= .79f) continue;
+                const float Radius = Woodland.FRandRange(120.f, 151.f);
+                if (!FitsWoodland(At, Radius)) continue;
+                PlantWoodlandTree(At, 2, Radius, Woodland.FRandRange(.94f, 1.27f), Index);
+                ++Infill;
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("Woodland stand %d: %d trees, including %d lower crowns."),
+            Index + 1, WoodlandCounts[Index], Infill);
+    }
+    for(int32 Variant=0;Variant<ModelCount;++Variant) {
+        if (Trees[Variant].IsEmpty()) continue;
+        const bool InWoodland = Variant >= Variants;
+        auto* Material=UMaterialInstanceDynamic::Create(InWoodland ? WoodlandMaterial : CoverShrubMaterial->Parent.Get(),this);
+        if (!InWoodland) Material->CopyInterpParameters(CoverShrubMaterial);
+        Material->SetScalarParameterValue(TEXT("WindScale"),InWoodland ? 2.3f : Variant==2 ? 2.1f : 3.f);
         Material->SetScalarParameterValue(TEXT("Tree"),Variant+1.f);
         Resources.Add(Material);
-        FMeshDescription Near,Play,Far;
-        MeadowTreeMesh(Near,Variant,0);MeadowTreeMesh(Play,Variant,1);MeadowTreeMesh(Far,Variant,2);
-        auto* Mesh=NewObject<UStaticMesh>(this);Resources.Add(Mesh);
-        Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
-        UStaticMesh::FBuildMeshDescriptionsParams Params;Params.bFastBuild=true;Params.bBuildSimpleCollision=false;Params.bAllowCpuAccess=true;
-        if(!Mesh->BuildFromMeshDescriptions({&Near,&Play,&Far},Params)) continue;
-        Mesh->GetRenderData()->ScreenSize[0].Default=1.f;
-        Mesh->GetRenderData()->ScreenSize[1].Default=.12f;
-        Mesh->GetRenderData()->ScreenSize[2].Default=.054f;
+        UStaticMesh* Mesh = nullptr;
+        if (InWoodland) {
+            Mesh = WoodlandMeshes[Variant - Variants];
+        } else {
+            FMeshDescription Near,Play,Far;
+            MeadowTreeMesh(Near,Variant,0);MeadowTreeMesh(Play,Variant,1);MeadowTreeMesh(Far,Variant,2);
+            Mesh=NewObject<UStaticMesh>(this);
+            Mesh->GetStaticMaterials().Add(FStaticMaterial(Material));
+            UStaticMesh::FBuildMeshDescriptionsParams Params;Params.bFastBuild=true;Params.bBuildSimpleCollision=false;Params.bAllowCpuAccess=true;
+            if(!Mesh->BuildFromMeshDescriptions({&Near,&Play,&Far},Params)) continue;
+            Mesh->GetRenderData()->ScreenSize[0].Default=1.f;
+            Mesh->GetRenderData()->ScreenSize[1].Default=.12f;
+            Mesh->GetRenderData()->ScreenSize[2].Default=.054f;
+        }
+        Resources.Add(Mesh);
         auto* Batch=NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
         Batch->ComponentTags.Add(TEXT("MeadowPlant"));Batch->ComponentTags.Add(TEXT("MeadowTree"));
         Batch->SetStaticMesh(Mesh);Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        if (InWoodland) Batch->SetMaterial(0,Material);
         Batch->SetCanEverAffectNavigation(false);Batch->SetCastShadow(true);Batch->SetReceivesDecals(false);
         Batch->NumCustomDataFloats=1;Batch->SetCullDistances(11000,14500);
         Batch->SetWorldPositionOffsetDisableDistance(11000);Batch->bAutoRebuildTreeOnInstanceChanges=false;
         Batch->RegisterComponent();Batch->AddInstances(Trees[Variant],false,true,false);
-        for(int32 I=0;I<Trees[Variant].Num();++I) Batch->SetCustomDataValue(I,0,(Variant+Random.FRandRange(.1f,.9f))/3.f,false);
+        for(int32 I=0;I<Trees[Variant].Num();++I) {
+            FRandomStream& ColorRandom = InWoodland ? Woodland : Random;
+            const float Shade = (Variant % Variants + ColorRandom.FRandRange(.1f,.9f)) / 3.f;
+            Batch->SetCustomDataValue(I, 0, InWoodland ? 1.f + Shade : Shade, false);
+        }
         Batch->BuildTreeIfOutdated(false,true);Batch->MarkRenderStateDirty();
     }
-    UE_LOG(LogTemp,Display,TEXT("Meadow trees: %d small wind-animated trees, %d crown shapes."),Occupied.Num(),Variants);
+    UE_LOG(LogTemp,Display,TEXT("Meadow trees: %d wind-animated trees, %d crown shapes."),Occupied.Num(),ModelCount);
+    return OriginalCount;
 }
 
 void ASiegeGameMode::CheckVegetation(int32& SandOverlaps,int32& BlockedOverlaps,int32& LowlandOverlaps,int32& Trees,int32& RockVariants) const {

@@ -71,7 +71,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const FVector2f Previous = Unit.Position;
     const float Advance = NextPosition.X - Previous.X;
     const bool Airborne = Unit.Kind == 2;
-    const bool FollowsRoad = !Airborne && IsMixedFormation();
+    const bool FollowsRoad = !Airborne && IsRoadConvoy();
     if (Advance < 0.f || (!FollowsRoad && NextPosition.Y != Previous.Y)) {
         Unit.LastTrailX.Reset();
         return;
@@ -90,7 +90,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     if (Airborne) {
         // Straight, constant-speed flight lets the whole ribbon be described by
         // its emitted range and last birth time, even after the copter is gone.
-        auto& Trail = AirTrails.FindOrAdd(Unit.Id, FSiegeAirTrail{Origin, Left, VehicleTrailTime});
+        auto& Trail = AirTrails.FindOrAdd(Unit.Id, FSiegeAirTrail{Origin, Left, VehicleTrailTime, Unit.Velocity.X});
         if (!FMath::IsNearlyEqual(Trail.End.X, double(Left), .05) || Trail.End.Y != Previous.Y) Trail.StartX = Left;
         Trail.End = FVector(Right, Previous.Y, CopterAltitude + CopterOutlet.Z * CopterScale);
         Trail.EndTime = VehicleTrailTime;
@@ -161,12 +161,12 @@ void ASiegeGameMode::DrawVehicleTrails() {
         }
         const float Strength = Visibility(Trail.End, Eye);
         if (Strength <= 0.f) continue;
-        const double Tail = FMath::Max(Trail.StartX - Trail.End.X, (Elapsed - AirLifetime) * CopterSpeed);
+        const double Tail = FMath::Max(Trail.StartX - Trail.End.X, (Elapsed - AirLifetime) * Trail.Speed);
         const double Release = 1. - FMath::SmoothStep(0., .19, Elapsed);
         constexpr int32 Bands = 7;
         for (int32 I = 0; I <= Bands; ++I) {
             const double Offset = Tail * (1. - double(I) / Bands);
-            const double Age = (Elapsed - Offset / CopterSpeed) / AirLifetime;
+            const double Age = (Elapsed - Offset / Trail.Speed) / AirLifetime;
             const FVector Center = Trail.End + FVector(Offset, 11. * Age, 17. * FMath::Square(Age));
             const FVector Side = FVector::CrossProduct(Eye - Center, FVector::ForwardVector)
                 .GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);

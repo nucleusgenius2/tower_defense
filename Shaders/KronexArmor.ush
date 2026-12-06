@@ -1,0 +1,74 @@
+float3 VSKronexArmor(float4 Color, float2 Surface, float3 Normal, float Finish, float Wetness,
+    out float Metalness, out float Roughness, out float3 Emission)
+{
+    const float3 Luma = float3(.2126, .7152, .0722);
+    float value = dot(Color.rgb, Luma);
+    float lamps = smoothstep(.035, .28, Surface.r);
+    float machined = 1 - saturate(abs(Finish - 1));
+    float feet = smoothstep(1, 2, Finish);
+    float markings = smoothstep(.05, .44, Color.a) * lerp(1, .82, feet);
+
+    // R keeps the original lamp mask. G combines the legacy reflection mask
+    // with UV-space wear baked for this copy. Normal relief helps expose edges.
+    float edge = smoothstep(.055, .38, length(Normal.xy)) * smoothstep(.06, .31, value);
+    float burnished = smoothstep(.44, .77, Surface.g);
+    float chips = smoothstep(.66, .91, Surface.g);
+    float machinedSteel = machined * lerp(.73, .99, burnished);
+    float bareArmor = max(burnished * .93, edge * .61);
+    float bareMarking = saturate(chips * .75 + edge * .24);
+    float exposedSteel = max(machinedSteel * (1 - markings), lerp(bareArmor, bareMarking, markings));
+    exposedSteel *= 1 - feet * .18;
+
+    float recess = 1 - smoothstep(.025, .12, value);
+    float grime = saturate(recess * lerp(.23, .62, feet) + (1 - smoothstep(.10, .35, Surface.g)) * (.10 + .12 * feet));
+    grime *= lerp(1, .44, markings) * (1 - .78 * lamps);
+    exposedSteel *= 1 - .82 * grime;
+
+    float3 graphite = lerp(float3(.063, .071, .080), float3(.19, .207, .220), smoothstep(.016, .28, value));
+    float3 ochre = lerp(Color.rgb, float3(.58, .385, .105) * lerp(.41, 1, saturate(value * 1.65)), .28);
+    float3 paint = lerp(graphite, ochre, markings);
+    float3 alloy = lerp(float3(.27, .293, .31), float3(.52, .53, .52), saturate(value * .65 + edge * .30 + burnished * .29));
+    float3 patina = lerp(float3(.044, .041, .036), float3(.088, .070, .050), feet);
+    float tonalVariation = lerp(.85, 1.17, Surface.g);
+    float3 base = lerp(lerp(paint, alloy, exposedSteel) * tonalVariation, patina, grime);
+    base *= lerp(1, .86, recess * (1 - markings));
+    base *= lerp(1, .85, Wetness * (1 - exposedSteel));
+
+    Metalness = lerp(exposedSteel * .98, 0, lamps);
+    float paintRoughness = lerp(.69, .49, saturate(Surface.g * 1.25));
+    float steelRoughness = lerp(.52, .29, saturate(burnished * .75 + edge * .30 + machined * .20));
+    float dryRoughness = lerp(lerp(paintRoughness, steelRoughness, exposedSteel), .81, grime);
+    Roughness = lerp(dryRoughness * lerp(1, .72, Wetness), .27, lamps);
+    Emission = Color.rgb * Surface.r * 6;
+    return lerp(base, Color.rgb, lamps);
+}
+
+float VSKronexScorchFalloff(float3 Position,float4 Zone)
+{
+    float3 delta=Position-Zone.xyz;
+    float normalizedDistanceSquared=dot(delta,delta)/max(1,Zone.w*Zone.w);
+    return saturate(Zone.w)*(1-smoothstep(.08,1,normalizedDistanceSquared));
+}
+
+float3 VSKronexScorch(float3 Armor,float3 Damage,float Strength,float Wetness,
+    inout float Metalness,inout float Roughness,inout float3 Emission)
+{
+    float ash=dot(Damage,float3(.2126,.7152,.0722));
+    float coverage=smoothstep(.04,.28,ash)*Strength;
+    Metalness*=1-.94*coverage;
+    Roughness=lerp(Roughness,lerp(.91,.77,Wetness),coverage);
+    Emission*=1-.85*coverage;
+    return lerp(Armor,Damage*float3(.67,.52,.43),coverage);
+}
+
+float3 VSKronexWreck(float3 Wreck,float3 OriginalColor,float Wetness,
+    inout float Metalness,inout float Roughness,inout float3 Emission)
+{
+    const float3 luma=float3(.2126,.7152,.0722);
+    float crust=smoothstep(.025,.24,dot(Wreck,luma));
+    float wear=smoothstep(.06,.66,dot(OriginalColor,luma));
+    Metalness=lerp(.26,.62,crust*wear);
+    Roughness=lerp(.81,.64,crust)*lerp(1,.76,Wetness);
+    Emission=0;
+    return lerp(float3(.013,.014,.016),float3(.092,.087,.080),crust*lerp(.46,1,wear));
+}

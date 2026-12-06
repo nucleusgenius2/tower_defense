@@ -1,5 +1,5 @@
 # Назначение: запуск игры с перенаправлением временных данных, DDC и файловых операций C: на F:.
-param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[switch]$MotionReview,[switch]$MenuReview,[switch]$CombatReview,[switch]$LightReview,[switch]$NativeReview,[switch]$VeteranReview,[switch]$Windowed,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='',[string]$ProjectRoot='',[switch]$Standard)
+param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[switch]$MotionReview,[switch]$MenuReview,[switch]$AbilityReview,[switch]$CombatReview,[switch]$LightReview,[switch]$NativeReview,[switch]$VeteranReview,[switch]$Windowed,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='',[string]$ProjectRoot='',[switch]$Standard)
 $ErrorActionPreference='Stop'
 $projectRoot=if($ProjectRoot){[IO.Path]::GetFullPath($ProjectRoot)}else{Split-Path -Parent $PSScriptRoot}
 $launchRoot=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{Join-Path $projectRoot 'Saved/Runtime'}
@@ -35,6 +35,7 @@ if($Stress) { $arguments+='-SiegeStress' }
 if($Review) { $arguments+='-SiegeReview' }
 if($MotionReview) { $arguments+='-SiegeVegetationMotion' }
 if($MenuReview) { $arguments+='-SiegeMenuReview' }
+if($AbilityReview) { $arguments+='-SiegeAbilityReview' }
 if($CombatReview) { $arguments+='-SiegeCombatReview' }
 if($LightReview) { $arguments+='-SiegeLightReview' }
 if($NativeReview) { $arguments+=@('-SiegeLightReview','-SiegeNativeOnly') }

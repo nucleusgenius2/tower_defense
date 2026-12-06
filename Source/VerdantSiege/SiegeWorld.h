@@ -5,6 +5,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "RenderCommandFence.h"
+#include "Bosses/KronexBoss.h"
+#include "SiegeAbilities.h"
 #include "SiegeWorld.generated.h"
 
 class UProceduralMeshComponent;
@@ -16,6 +18,7 @@ class UMaterialInterface;
 class UHeterogeneousVolumeComponent;
 class UCameraComponent;
 class UTexture2D;
+namespace SiegeHUDStyle { struct FEdgeDocks; }
 class UFont;
 class UPointLightComponent;
 class USpotLightComponent;
@@ -32,15 +35,23 @@ class USkyLightComponent;
 class UExponentialHeightFogComponent;
 class UAudioComponent;
 
+enum class ESiegeDamageType : uint8 { Light, Medium, Powerful, Electric, Count };
+enum class ESiegeArmorType : uint8 { Infantry, Heavy, Experimental, ProtectiveField, Count };
+
 struct FSiegeTowerSpec {
     const TCHAR* Name;
     const TCHAR* Description;
     float Range,Reload,Damage,Splash;
     int32 Cost;
     FLinearColor Color;
+    ESiegeDamageType DamageType;
+    float ScatterRadius=0.f;
 };
 
 struct FSiegeOrc {
+    static constexpr int32 KronexKind=4; // Kind 3 is reserved for older serialized tanks.
+    static constexpr int32 TeslaHitsToStun=12;
+    static constexpr float StunDuration=5.f,StunInterval=10.f;
     FVector2f Position=FVector2f::ZeroVector,Velocity=FVector2f::ZeroVector;
     FVector2f InfantryHeading=FVector2f::ZeroVector;
     int32 InfantrySpriteRow=INDEX_NONE;
@@ -48,10 +59,28 @@ struct FSiegeOrc {
     float Health=60, Phase=0, Slow=0;
     int32 Next=-1;
     bool Alive=true;
-    int32 Kind=0,Id=0; // 0 infantry, 1 Hunter tank, 2 airborne gunship.
+    int32 Kind=0,Id=0; // Infantry, Hunter, EDF gunship or Kronex.
+    bool HasProtectiveField=false;
+    uint8 TeslaCharge=0;
+    float NextStunTime=0.f;
+    ESiegeArmorType ArmorType() const {
+        if(HasProtectiveField)return ESiegeArmorType::ProtectiveField;
+        if(Kind==KronexKind)return ESiegeArmorType::Experimental;
+        return Kind==0?ESiegeArmorType::Infantry:ESiegeArmorType::Heavy;
+    }
+    float StunTimeLeft(float Time) const {
+        return FMath::Max(0.f,NextStunTime-Time-(StunInterval-StunDuration));
+    }
     int32 TankLane=-1;
     TOptional<float> LastTrailX;
     double TravelDistance=0, LastRenderedTravelDistance=0;
+    double KronexResumeDistance=0;
+    int32 KronexTargetTowerId=0,KronexTowersBurned=0;
+    float KronexWalkBlend=1.f;
+    float KronexScanElapsed=0.f; // Road scan or tower scan, depending on the target ID.
+    float KronexAimYaw=0.f,KronexAimPitch=0.f;
+    bool KronexHoldingPosition=false,KronexFiring=false;
+    float BossMaxHealth=0.f,BossNextSmoke=0.f,BossNextSpark=0.f;
     TOptional<FTransform> LastVehicleRenderTransform;
     float NextBurnSmokeTime=0;
 };
@@ -70,6 +99,7 @@ struct FSiegePad {
     TArray<UStaticMeshComponent*> Parts;
     int32 TowerId=0,Experience=0;
     double RankAnimationStart=-1.0;
+    TOptional<FVector2f> ArtilleryOffset;
 };
 
 enum class ESiegeTowerCommand : uint8 { None, Sell, Repair };
@@ -138,6 +168,7 @@ struct FSiegeNumber {
     static constexpr float DamageDuration=.65f,RewardDuration=1.2f;
     FVector Position;
     int32 Damage,Reward;
+    float DamageMultiplier=1.f;
     float Age=0.f;
     FBox InfantryRewardBounds{ForceInit};
 };
@@ -153,6 +184,7 @@ struct FSiegeAirTrail {
     FVector End;
     double StartX;
     double EndTime;
+    float Speed;
 };
 
 struct FSiegeTankTrackSegment {
@@ -179,6 +211,7 @@ struct FSiegeTankWreck {
     UPROPERTY() FTransform Transform;
     UPROPERTY() float ExpiresAt=0;
     UPROPERTY() int32 TankId=0;
+    UPROPERTY() int32 KronexDamageStage=INDEX_NONE;
     float NextSmokeTime=0;
 };
 
@@ -222,6 +255,7 @@ public:
     static constexpr int32 FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
     static constexpr int32 TowerTypes=FlamethrowerTower+1,MaxTowerLevel=4;
     static const FSiegeTowerSpec& TowerSpec(int32 Kind);
+    static float DamageMultiplier(ESiegeDamageType DamageType,ESiegeArmorType ArmorType);
     static float TowerRange(int32 Kind,int32 Level=1){return TowerSpec(Kind).Range+(Level-1)*(Kind==FlamethrowerTower?75:100);}
     static float TowerDamage(int32 Kind,int32 Level){return TowerSpec(Kind).Damage*(1+(Level-1)*.65f);}
     static constexpr int32 VeteranKills=20,KillsPerBar=5;
@@ -234,20 +268,27 @@ public:
     static constexpr float LaserPulseInterval=.5f,LaserDuration=LaserPulseInterval*LaserPulseCount;
     FVector WorldAt(float X,float Y,float Offset=0) const;
     static constexpr int32 TutorialWaveCount=30;
-    static int32 TutorialWaveSize(int32 WaveNumber);
+    static int32 TutorialWaveSize(int32 WaveNumber,bool PreviousPlan=false,bool PreviousBalance=false);
     int32 WavesLeft() const;
     float TimeUntilFirstWave() const;
     bool CanStartWave() const;
     void StartWave();
+    bool HasActiveKronex() const;
+    bool CanLaunchKronexAttack() const;
+    void LaunchKronexAttack();
     void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f,float EntryX=MapEntranceX+65.f);
     void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
     static bool IsTank(int32 Kind){return Kind==1;}
-    static float TankMaxHealth(int32 Wave){return 550.f+Wave*90.f;}
+    static constexpr float TankMaxHealth(int32 Wave){return 550.f+Wave*90.f;}
     static constexpr float BonusTankHealth=600.f;
     static constexpr float TankGap=360.f;
     static constexpr float VehicleScaleMultiplier=1.25f;
     static constexpr float TankScale=2.5f*VehicleScaleMultiplier;
+    static constexpr float KronexScale=2.f;
+    static constexpr float KronexHealth(int32 WaveNumber){return FKronexBoss::HunterHealthMultiplier*TankMaxHealth(WaveNumber);}
+    static constexpr float KronexAttackRange=1650.f;
+    static constexpr int32 KronexTowerLimit=FKronexBoss::TowerLimit;
     static constexpr float TankTrackOuter=41.f*VehicleScaleMultiplier;
     bool Build(int32 Pad,int32 Kind);
     bool UsesTestRules() const {return TestMode||Stress;}
@@ -272,8 +313,18 @@ public:
     static float RepairSeconds(const FSiegePad& Pad);
     static FVector TowerStatusAnchor(const FSiegePad& Pad);
     ESiegeTowerCommand GetTowerCommand() const {return TowerCommand;}
+    double GetTowerCommandStart() const {return TowerCommandStart;}
     void SetTowerCommand(ESiegeTowerCommand Command);
     void ApplyTowerCommand(int32 Pad);
+    bool CanLearnAbility(ESiegeAbility Ability) const;
+    bool LearnAbility(ESiegeAbility Ability);
+    void SelectAbility(ESiegeAbility Ability);
+    bool CastAbility(ESiegeAbility Ability,FVector2D Center=FVector2D::ZeroVector);
+    void CancelAbilityInput();
+    FSiegeAbilityProgress AbilityProgress;
+    bool AbilityMenuOpen=false;
+    ESiegeAbility AimedAbility=ESiegeAbility::None;
+    double AbilityLearnedAt=-1.;
     void Upgrade(int32 Pad);
     void Sell(int32 Pad);
     void Reset();
@@ -354,7 +405,10 @@ public:
     static constexpr float TankWreckFadeSeconds=2.f;
     FVector HunterBurnPoints[TankBurnPointCount];
     TArray<FSiegeTankWreck> TankWrecks;
-    void AddTankWreck(const FSiegeOrc& Tank);
+    void AddTankWreck(const FSiegeOrc& Unit,float PreviousHealth);
+    using FWreckMeshes=TArray<UInstancedStaticMeshComponent*,TInlineAllocator<4>>;
+    FWreckMeshes GetWreckMeshes(const FSiegeTankWreck& Wreck) const;
+    void AddWreckInstances(const FSiegeTankWreck& Wreck);
     void AddTankBurn(int32 TankId,FVector2f Velocity,float& NextSmokeTime,const FVector (&Points)[TankBurnPointCount],
         const FQuat& Billboard,double TankFrontDepth,TArray<FSiegeTankBurnSprite>& Fire,float Strength);
     void DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTankBurnSprite>& Fire);
@@ -400,14 +454,53 @@ public:
     UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> HeadlightLights;
     TArray<FVector> HeadlampOffsets;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> CombatModelMaterials;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> KronexMaterials;
+    UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> KronexMeshes;
+    UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> KronexWreckMeshes;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> KronexWreckMaterial;
+    struct FKronexPiece {
+        int32 Parent=INDEX_NONE;
+        int32 Finish=0;
+        FVector Pivot=FVector::ZeroVector;
+        FVector Sole=FVector::ZeroVector;
+    };
+    TArray<FKronexPiece> KronexPieces;
+    TArray<FTransform> KronexWalk;
+    int32 KronexLoopStart=0,KronexFrameCount=0,KronexSampleRate=0;
+    TMap<int32,TArray<FTransform>> KronexLastPose;
+    struct FKronexDebris {
+        int32 Piece;
+        FTransform Pose;
+        FVector Velocity,SpinAxis;
+        float SpawnTime,LastTime;
+        bool Settled=false;
+    };
+    TArray<FKronexDebris> KronexDebris;
+    struct FBossSparkBurst {
+        FVector Origin,Normal;
+        float BirthTime;
+    };
+    TArray<FBossSparkBurst,TInlineAllocator<8>> BossSparkBursts;
+    void SpawnBossSparks(const FTransform& Part,const FSiegeBoss::FDamageSite& Site);
+    void OnKronexDamaged(const FSiegeOrc& Unit,float PreviousHealth);
+    void AddKronexBurn(FSiegeOrc& Unit,const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire);
+    static FVector KronexTowerContact(const FSiegePad& Tower);
+    static FRotator KronexRoadHeading(float X);
+    int32 KronexTargetPad(const FSiegeOrc& Unit) const;
+    bool AimKronex(FSiegeOrc& Unit,const FSiegePad* Target,float Dt) const;
+    bool UpdateKronexAttack(FSiegeOrc& Unit,float Dt);
+    void LoadKronex();
+    void LoadKronexWreck();
+    void RefreshKronex();
+    void ResetKronexRender();
     FSiegeTowerModel TowerModels[TowerTypes];
     float TeslaModelScale=1.f;
     UMaterialInstanceDynamic* TowerMaterials[TowerTypes][MaxTowerLevel]={};
     UMaterialInstanceDynamic* VeteranTowerMaterials[MaxTowerLevel]={};
     UMaterialInstanceDynamic* VeteranFortressMaterial=nullptr;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> BuildPortraits;
-    UPROPERTY() TObjectPtr<UTexture2D> ResourceFrame;
-    UPROPERTY() TObjectPtr<UTexture2D> EscMenuFrame;
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> AbilityPortraits;
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> CombatIcons;
     UPROPERTY() TArray<TObjectPtr<UObject>> Resources;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMaterial;
@@ -446,23 +539,42 @@ private:
     static constexpr int32 InfantryColumns=8;
     static constexpr float InfantrySpacing=48.f;
     static constexpr float InfantryMarchSpeed=106.f;
-    static constexpr float InfantryRankInterval=InfantrySpacing/InfantryMarchSpeed;
-    static constexpr int32 FirstExpandedWave=9,FirstAirWave=28;
+    static constexpr int32 FirstPreviousExpandedWave=9,FirstPreviousAirWave=28;
     static constexpr float RoadSpawnX=-1800.f;
     static constexpr float WaveSpawnLimitX=MapEntranceX-250.f;
+    enum class EWaveFormation : uint8 { Infantry, Tanks, GroundConvoy, CombinedConvoy, Aircraft };
+    struct FWaveDefinition {
+        int32 Size;
+        EWaveFormation Formation;
+        int32 GroundRankSize=0;
+        int32 HunterCount=0;
+        float RankSpacing=0.f;
+    };
+    struct FWaveRank {
+        int32 Size;
+        float Spacing,Depth,Speed;
+        float Interval() const { return Spacing/Speed; }
+    };
+    static const FWaveDefinition TutorialWaves[TutorialWaveCount];
+    static FWaveDefinition TutorialWaveDefinition(int32 WaveNumber,bool PreviousBalance);
     static float InfantryFileOffset(int32 Column);
-    void AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward=false);
+    void AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward=false,float DamageMultiplier=1.f);
     void RegisterSpawnedEnemies(int32 First);
-    bool IsMixedFormation() const;
-    float WaveRankInterval() const;
+    EWaveFormation WaveFormation() const;
+    FWaveRank WaveRank(EWaveFormation Formation) const;
+    bool IsRoadConvoy() const;
+    float CopterFlightSpeed() const;
     TOptional<float> FindHiddenRoadEntry(float StartX,float FormationDepth) const;
     float WaveEntryX=WaveSpawnLimitX;
-    void SpawnWaveRank(int32 Count,float Advance);
+    void SpawnWaveRank(EWaveFormation Formation,int32 Count,float RankX);
     void SpawnCopterRank(int32 Count,float X,float Health);
     void SpawnTestCopters();
+    void SpawnKronex(float X);
     void SpawnWaveUnits(float Dt);
     void UpdateWaveProgress(float Dt);
     bool LegacyWaveSpawns=false;
+    bool PreviousWavePlan=false;
+    bool PreviousWaveBalance=false;
     bool InfantryOnlyWave=false;
     int32 LastCopterColumn=INDEX_NONE;
     float LastCopterRowX=0.f;
@@ -476,19 +588,25 @@ private:
     bool CombatExplosionsCompiling();
 #endif
     void SpawnTankExplosion(const FSiegeOrc& Tank);
+    void SpawnTowerExplosion(const FSiegePad& Tower);
+    void SpawnKronexExplosion(const FSiegeOrc& Unit);
     void SpawnCopterExplosion(FVector Position);
     void SpawnCopterMissileImpact(FVector Position);
     void SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge = 0.f);
     void SpawnArtilleryDust(FVector Position, float Age, bool bVeteran = false);
     void UpdateArtilleryDust(float Dt);
-    void SpawnCombatExplosion(UNiagaraSystem* System, FVector Position);
+    void SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride=0.f);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
     void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
+    void UpdateKronexBeamAudio(int32 UnitId,const FVector& Muzzle);
+    void StopKronexBeamAudio(TConstArrayView<int32> Keep={});
     void UpdateCombatExplosionClock(float PreviousSpeed = 0.f);
     void ClearCombatExplosions();
     UFUNCTION() void OnCombatExplosionFinished(UNiagaraComponent* Component);
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> TankExplosionSystems;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> TowerExplosion;
+    UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> KronexExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryExplosion;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryGroundWave;
     UPROPERTY() TObjectPtr<UNiagaraSystem> VeteranArtilleryExplosion;
@@ -503,6 +621,8 @@ private:
     UPROPERTY() TObjectPtr<USoundWave> AirDefenseImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> LaserImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> VioletLaserShot;
+    UPROPERTY() TObjectPtr<USoundWave> KronexBeamLoop;
+    UPROPERTY() TMap<int32,TObjectPtr<UAudioComponent>> KronexBeamAudio;
     UPROPERTY() TObjectPtr<USoundWave> ElectricImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> InfantryDeathSound;
     UPROPERTY() TObjectPtr<USoundWave> CopterDeathSound;
@@ -547,12 +667,21 @@ private:
     void Simulate(float Dt);
     void UpdateCrowd();
     int32 FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly=false) const;
+    FVector TowerAimPoint(FSiegePad& Pad,const FSiegeOrc& Enemy) const;
     void UpdateTowers(float Dt);
     void FireVerificationTowers(float Dt);
     void UpdateTowerHealth(float Dt);
+    void ApplyEnemyDamage(int32 Index,float Amount,ESiegeDamageType Type,int32 SourceTowerId=0);
+    void UpdateAbilities();
+    void ImpactAbility(const FSiegeAbilityArea& Area,int32 Impact);
+    float ShieldDamageMultiplier(const FSiegePad& Pad) const;
+    bool EnemiesStopped() const {return AbilityProgress.TimeStopUntil>GameTime;}
+    void VerifyAbilities(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void ReviewAbilities();
     bool Repair(int32 Pad);
     void ClearTower(int32 Pad);
     ESiegeTowerCommand TowerCommand=ESiegeTowerCommand::None;
+    double TowerCommandStart=0.;
     static constexpr float FlameEmissionTime = .26f;
     FVector FlamethrowerEnd(const FSiegePad& Pad) const;
     void FireFlamethrower(const FSiegePad& Pad,const FVector& Muzzle);
@@ -584,8 +713,8 @@ private:
     FVector CameraDragAnchor=FVector::ZeroVector;
     FIntPoint CameraDragSize=FIntPoint::ZeroValue;
     void PrepareGroundCover();
-    bool CanGrowAt(FVector2f Position, float Radius) const;
-    void CreateMeadowTrees(TArray<FVector2f>& Positions);
+    bool CanGrowAt(FVector2f Position, float Radius, float HighlandSlopeLimit = 25.f) const;
+    int32 CreateMeadowTrees(TArray<FVector2f>& Positions, TArray<float>& WoodlandRadii);
     void CreateMeadowCoverage();
     void CreateGrassVolume(TConstArrayView<FColor> Coverage);
     void CheckVegetation(int32& SandOverlaps, int32& BlockedOverlaps, int32& LowlandOverlaps, int32& Trees, int32& RockVariants) const;
@@ -647,19 +776,32 @@ public:
 private:
     ASiegeGameMode* Game=nullptr;
     UPROPERTY() TObjectPtr<UFont> UIFont;
+    UPROPERTY() TObjectPtr<UTexture2D> RepairIconTexture;
+    UPROPERTY() TObjectPtr<UTexture2D> SellIconTexture;
+    UPROPERTY() TObjectPtr<UTexture2D> AbilityPlusTexture;
     float Scale=1;
     bool WasClick=false;
     FVector2D Mouse;
-    void Text(const FString& Value,float X,float Y,float Size,FLinearColor Color,bool Center=false);
+    void Text(const FString& Value,float X,float Y,float Size,FLinearColor Color,bool Center=false,bool Bold=false);
     void Rect(float X,float Y,float W,float H,FLinearColor Color);
-    void Frame(float X,float Y,float W,float H);
+    void Frame(float X,float Y,float W,float H,FLinearColor Accent,float Opacity=.9f);
+    void ControlSurface(float X,float Y,float W,float H,FLinearColor Accent,bool Hover,bool Active,bool Enabled=true);
+    void Meter(float X,float Y,float W,float H,float Fraction,FLinearColor Fill);
     void ResourceBar();
     void VeteranMarkers();
     void TowerStatusBars();
+    void EnemyStatus(float Height,bool InspectHoveredEnemy);
+    void DrawCombatIcon(int32 Index,FVector2D Center,float Size);
     void TowerCommandCursor(int32 HoverPad);
-    void CommandIcon(ESiegeTowerCommand Command,const FVector2D& Center,float Size,bool Animated=false);
+    void CommandIcon(ESiegeTowerCommand Command,const FVector2D& Center,float Size,FLinearColor Ink);
+    void AbilityPlus(const FVector2D& Center,float Size,FLinearColor Ink);
+    void AbilityPortrait(ESiegeAbility Ability,FVector2D Origin,float Size);
+    bool HandleAbilityInput(const SiegeHUDStyle::FEdgeDocks& Docks,bool PointerInWorld,FVector2D Screen);
+    void AbilityDock(const SiegeHUDStyle::FEdgeDocks& Docks);
+    void AbilityMenu(const SiegeHUDStyle::FEdgeDocks& Docks);
+    void AbilityWorldEffects(bool PointerInWorld,FVector2D Screen);
+    void DrawAbilityArea(FVector2D Center,float Radius,FLinearColor Color,float Fill);
     void EscapeMenu(float Height);
-    void NinePatch(UTexture2D* Texture,float X,float Y,float Width,float Height,float Border);
     bool MenuButton(const FString& Label,float X,float Y,float Width,float Height,bool Danger=false,bool Enabled=true,bool Selected=false);
     bool Button(const FString& Label,float X,float Y,float W,float H,bool Active=false);
     void DrawTowerRange(FVector Position,float Radius,float Opacity);

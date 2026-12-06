@@ -290,6 +290,7 @@ void ASiegeGameMode::Verify() {
             Reset();Paused=true;NoticeTime=0;Stage=4;Start=Now;return;
         }
         VerifyMenu(Check);
+        VerifyAbilities(Check);
         Reset();Gold=5000;
         int32 Disconnected=0;
         for(int32 I=0;I<Blocked.Num();++I)if(!Blocked[I]&&Distance[I]==MAX_int32)++Disconnected;
@@ -338,7 +339,14 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("finished game blocks preview and construction"),!PlacementVisible&&!ConfirmPlacement());
         Reset();Gold=5000;
         Check(TEXT("restart clears placement state"),BuildKind==-1&&!PlacementVisible&&PlacementGhost.Parts.IsEmpty());
-        Check(TEXT("resource widget frame is loaded within the 2048px texture limit"),ResourceFrame&&ResourceFrame->GetSizeX()==1120&&ResourceFrame->GetSizeY()==440);
+        bool PortraitsReady=BuildPortraits.Num()==TowerTypes;
+        for(const UTexture2D* Portrait:BuildPortraits)
+            PortraitsReady&=Portrait&&Portrait->GetSizeX()==256&&Portrait->GetSizeY()==256;
+        Check(TEXT("all eight original tower portraits are loaded at 256x256"),PortraitsReady);
+        bool CombatIconsReady=CombatIcons.Num()==int32(ESiegeDamageType::Count)+int32(ESiegeArmorType::Count);
+        for(const UTexture2D* Icon:CombatIcons)
+            CombatIconsReady&=Icon&&Icon->GetResource()&&Icon->GetSizeX()==Icon->GetSizeY();
+        Check(TEXT("all eight TechFront combat icons are loaded for the HUD"),CombatIconsReady);
         SpawnHorde(1);
         const FVector InfantryTarget=WorldAt(2200,0,20);
         const FVector InfantryEye=InfantryTarget+FVector(-1000,0,1500);
@@ -402,7 +410,7 @@ void ASiegeGameMode::Verify() {
             Orcs[0].Health<1000.f&&Pads[1].Kind==0&&Pads[1].Health==FSiegePad::MaxHealth&&
             Pads[4].Health==FSiegePad::MaxHealth);
         Reset();Gold=5000;Build(4,1);Build(13,2);
-        Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==48&&WavesLeft()==30);
+        Build(1,0);StartWave();Check(TEXT("first wave starts once"),Wave==1&&WaveRemaining==56&&WavesLeft()==30);
         int32 Remaining=WaveRemaining;StartWave();Check(TEXT("reject simultaneous wave"),Wave==1&&WaveRemaining==Remaining);
         WaveRemaining=0;Stress=true;SpawnHorde(1200,true);
         float HP=Orcs[0].Health;int32 K=Kills,RewardGold=Gold,BaseHP=Lives;
@@ -578,20 +586,22 @@ void ASiegeGameMode::Verify() {
     if(Stage==35&&Now-Start>.5) {
         Check(TEXT("test mode automatically starts the next wave after lethal breaches"),!Finished&&Wave==2&&(Alive>0||WaveRemaining>0));
         Reset();TestMode=false;Paused=true;NoticeTime=0;
-        constexpr int32 ExpectedRewards[]={150,0,0,400,250,50};
-        constexpr int32 EnemyKinds[]={0,0,0,1,2,0},EnemyHealth[]={60,60,60,700,220,60};
-        constexpr float EnemyX[]={2130.f,2178.f,2226.f,2410.f,2640.f,2850.f};
+        constexpr int32 ExpectedRewards[]={150,0,0,400,250,50,400,400};
+        constexpr int32 EnemyKinds[]={0,0,0,1,2,0,1,1},EnemyHealth[]={60,60,60,700,220,60,700,700};
+        constexpr float EnemyX[]={2130.f,2178.f,2226.f,2410.f,2640.f,2850.f,2660.f,3060.f};
+        constexpr int32 Weapons[]={1,1,1,FlamethrowerTower,3,1,1,SiegeLaserTower};
         SpawnHorde(UE_ARRAY_COUNT(ExpectedRewards));
         for(int32 I=0;I<Orcs.Num();++I) {
             FSiegeOrc& Enemy=Orcs[I];
             const float X=EnemyX[I];
             Enemy.Kind=EnemyKinds[I];Enemy.Health=EnemyHealth[I];Enemy.Position={X,RoadCenter(X)};
-            Damage(I,1000,Enemy.Kind==2?3:0);
+            // Each tank shows the same damage number, with three different armor multipliers.
+            Damage(I,Weapons[I]==FlamethrowerTower?1400.f:1000.f,Weapons[I]);
         }
         bool RewardsMatch=Numbers.Num()==UE_ARRAY_COUNT(ExpectedRewards);
         for(int32 I=0;RewardsMatch&&I<Numbers.Num();++I)RewardsMatch=Numbers[I].Reward==ExpectedRewards[I];
-        Check(TEXT("nearby infantry share one $150 label while distant infantry and vehicles keep separate payouts"),RewardsMatch&&Gold==1450&&Kills==6);
-        const FVector Focus=WorldAt(2450,RoadCenter(2450),65),Eye=Focus+FVector(-50,-850,1200);
+        Check(TEXT("nearby infantry share one $150 label while distant infantry and vehicles keep separate payouts"),RewardsMatch&&Gold==2250&&Kills==8);
+        const FVector Focus=WorldAt(2560,RoadCenter(2560),65),Eye=Focus+FVector(-50,-850,1200);
         Camera->SetWorldLocationAndRotation(Eye,(Focus-Eye).Rotation());
         GetWorld()->GetFirstPlayerController()->PlayerCameraManager->UpdateCamera(0);
         UpdateCrowd();

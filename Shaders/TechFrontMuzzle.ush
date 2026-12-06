@@ -16,6 +16,19 @@ float2 LaserImpactAtlasUV(float2 UV,float Frame) {
 float4 ShadeTechFrontMuzzle(Texture2D Flash,SamplerState FlashSampler,Texture2D Smoke,SamplerState SmokeSampler,
                             Texture2D Artillery,SamplerState ArtillerySampler,
                             float2 UV,float Style,float Age,float Frame) {
+    if(Style>17.5) {
+        float2 D=(UV-.5)*2;
+        float3 Red=float3(1,.035,.055);
+        if(Style<18.5) {
+            float Profile=exp2(-19*D.y*D.y)+.20*exp2(-5*D.y*D.y);
+            float Pulse=.79+.21*sin(UV.x*32-Frame*9);
+            float Ends=smoothstep(0,.006,UV.x)*smoothstep(0,.006,1-UV.x);
+            return float4(Red*Profile*Pulse*Ends*Age*2.7,0);
+        }
+        float Radius=dot(D,D);
+        float Profile=exp2(-7*Radius)+1.9*exp2(-45*Radius);
+        return float4(Red*Profile*Age*(1-smoothstep(.57,1,Radius)),0);
+    }
     if(Style>8.5) {
         float First=floor(Frame);
         const bool Laser=Style>9.5;
@@ -25,7 +38,8 @@ float4 ShadeTechFrontMuzzle(Texture2D Flash,SamplerState FlashSampler,Texture2D 
             float A=Artillery.SampleLevel(ArtillerySampler,LaserImpactAtlasUV(UV,First),0).r;
             float B=Artillery.SampleLevel(ArtillerySampler,LaserImpactAtlasUV(UV,Next),0).r;
             float Mask=lerp(A,B,frac(Frame));
-            float3 Tint=Style<13.5?float3(.75,.25,1):Style<14.5?float3(.3,.7,1):Style<15.5?float3(1,.2,.2):float3(1,.23,.02);
+            float3 Tint=Style<13.5?float3(.75,.25,1):Style<14.5?float3(.3,.7,1):Style<15.5?float3(1,.2,.2):
+                Style<16.5?float3(1,.23,.02):float3(.025,.69,1);
             float Core=smoothstep(.43,.92,Mask);
             float DistanceToCenter=length(UV-.5);
             float HotCenter=1-smoothstep(.018,.085,DistanceToCenter);

@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/HeterogeneousVolumeComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -14,6 +15,7 @@
 namespace {
 constexpr float HunterEmissionWindow = 12.f;
 constexpr float HunterAlternateScale = 1.2f * 256.f / 216.f; // Tech Front enlarges the alternate and compensates for atlas padding.
+constexpr float TowerExplosionScale = 3.12f;
 constexpr float ArtilleryRefractionRadius = 105.f;
 constexpr float ArtilleryExplosionScale = .5f;
 const FVector ArtilleryGroundWaveScale(.11, .11, .05);
@@ -50,6 +52,11 @@ void ASiegeGameMode::LoadCombatExplosions() {
         LoadExplosion(TEXT("/Game/NiagaraExplosion01/Hunter/NS_HunterDeath.NS_HunterDeath")),
         LoadExplosion(TEXT("/Game/NiagaraExplosion01/Hunter/NS_HunterDeathAlternate.NS_HunterDeathAlternate"))
     };
+    TowerExplosion = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Ground/NS_TowerDeathPetals.NS_TowerDeathPetals"));
+    KronexExplosionSystems={
+        LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_003.N_ExplosionAir_003")),
+        LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_004.N_ExplosionAir_004"))
+    };
     ArtilleryExplosion = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryAmberImpact.NS_ArtilleryAmberImpact"));
     ArtilleryGroundWave = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Ground/NS_ArtilleryGroundWave.NS_ArtilleryGroundWave"));
     VeteranArtilleryExplosion = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/NS_ArtilleryVeteranImpact.NS_ArtilleryVeteranImpact"));
@@ -79,6 +86,8 @@ void ASiegeGameMode::LoadCombatExplosions() {
     ElectricImpactSound = LoadTechFrontSound(TEXT("Explosions"), TEXT("Electric_Impact"));
     InfantryDeathSound = LoadTechFrontSound(TEXT("Explosions"), TEXT("Infantry_Death"));
     CopterDeathSound = LoadTechFrontSound(TEXT("Explosions"), TEXT("Copter_Death"));
+    KronexBeamLoop=LoadTechFrontSound(TEXT("TowerShots"),TEXT("Mentaris_BuildBeam"));
+    if(KronexBeamLoop)KronexBeamLoop->bLooping=true;
     ExplosionSoundAttenuation = NewObject<USoundAttenuation>(this);
     ExplosionSoundAttenuation->Attenuation.AttenuationShapeExtents = FVector(1000.f, 0.f, 0.f);
     ExplosionSoundAttenuation->Attenuation.FalloffDistance = 9500.f;
@@ -88,7 +97,7 @@ void ASiegeGameMode::LoadCombatExplosions() {
     LoadTowerShotSounds();
 #if WITH_EDITOR
     // Older Niagara assets defer compilation until used. Issue those requests
-    // during the loading screen, so the first tank can explode immediately.
+    // during the loading screen, so the first destruction can play immediately.
     CombatExplosionsCompiling();
 #endif
 }
@@ -97,9 +106,11 @@ void ASiegeGameMode::LoadCombatExplosions() {
 bool ASiegeGameMode::CombatExplosionsCompiling() {
     bool bPending = false;
     for (UNiagaraSystem* System : {TankExplosionSystems[0].Get(), TankExplosionSystems[1].Get(),
+                                  TowerExplosion.Get(),
                                   ArtilleryExplosion.Get(), ArtilleryGroundWave.Get(), VeteranArtilleryExplosion.Get(),
                                   CopterFireball.Get(), CopterFireballAlternate.Get(),
-                                  CopterMissileFireball.Get()}) {
+                                  CopterMissileFireball.Get(),
+                                  KronexExplosionSystems[0].Get(),KronexExplosionSystems[1].Get()}) {
         if (!System) continue;
         System->PollForCompilationComplete();
         bPending |= System->HasOutstandingCompilationRequests(true);
@@ -114,6 +125,20 @@ void ASiegeGameMode::SpawnTankExplosion(const FSiegeOrc& Tank) {
     SpawnCombatExplosion(TankExplosionSystems[Variant], EnemyLocation(Tank));
     PlayCombatSound(TankDeathSounds[NextTankDeathSound], Position, .85f);
     NextTankDeathSound = (NextTankDeathSound + 1) % TankDeathSounds.Num();
+}
+
+void ASiegeGameMode::SpawnTowerExplosion(const FSiegePad& Tower) {
+    const FVector FoundationTop = Tower.Position + FVector(0, 0, 16);
+    SpawnCombatExplosion(TowerExplosion, FoundationTop, TowerExplosionScale);
+}
+
+void ASiegeGameMode::SpawnKronexExplosion(const FSiegeOrc& Unit) {
+    const FVector Body=EnemyLocation(Unit);
+    const auto* Pose=KronexLastPose.Find(Unit.Id);
+    const FVector Forward=Pose?(*Pose)[2].GetUnitAxis(EAxis::X):FVector::ForwardVector;
+    SpawnCombatExplosion(KronexExplosionSystems[0],Body-Forward*58.+FVector(0,0,25),.36f);
+    SpawnCombatExplosion(KronexExplosionSystems[1],Body+Forward*77.+FVector(0,0,56),.31f);
+    PlayCombatSound(ArtilleryImpactSound,Body,1.f);
 }
 
 void ASiegeGameMode::SpawnCopterExplosion(FVector Position) {
@@ -183,6 +208,34 @@ void ASiegeGameMode::PlayCombatSound(USoundWave* Sound, FVector Position, float 
         1.f, 0.f, ExplosionSoundAttenuation, ExplosionSoundConcurrency);
 }
 
+void ASiegeGameMode::UpdateKronexBeamAudio(int32 UnitId,const FVector& Muzzle) {
+    if(!KronexBeamLoop)return;
+    if(auto* Existing=KronexBeamAudio.Find(UnitId)) {
+        (*Existing)->SetWorldLocation(Muzzle);
+        return;
+    }
+    if(Paused||MenuOpen||Finished)return;
+    auto* Audio=NewObject<UAudioComponent>(this);
+    AddInstanceComponent(Audio);
+    Audio->bAutoActivate=false;
+    Audio->bStopWhenOwnerDestroyed=true;
+    Audio->AttenuationSettings=ExplosionSoundAttenuation;
+    Audio->SetSound(KronexBeamLoop);
+    Audio->SetWorldLocation(Muzzle);
+    Audio->RegisterComponent();
+    Audio->FadeIn(.045f,.87f);
+    KronexBeamAudio.Add(UnitId,Audio);
+}
+
+void ASiegeGameMode::StopKronexBeamAudio(TConstArrayView<int32> Keep) {
+    for(auto It=KronexBeamAudio.CreateIterator();It;++It) {
+        if(Keep.Contains(It.Key()))continue;
+        It.Value()->Stop();
+        It.Value()->DestroyComponent();
+        It.RemoveCurrent();
+    }
+}
+
 void ASiegeGameMode::LoadTowerShotSounds() {
     auto LoadShots = [this](int32 Kind, std::initializer_list<const TCHAR*> Names) {
         auto& Variants = TowerShotSounds.Add(Kind).Variants;
@@ -223,7 +276,7 @@ void ASiegeGameMode::PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const {
         1.f, 0.f, ExplosionSoundAttenuation, bMachineGun ? MachineGunShotConcurrency.Get() : TowerShotConcurrency.Get());
 }
 
-void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Position) {
+void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride) {
     if (!System) return;
 
     float Scale = 1.f;
@@ -235,6 +288,7 @@ void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System, FVector Positi
     if (bArtillery) Scale = ArtilleryExplosionScale;
     if (bCopterExplosion) Scale = CopterExplosionScale;
     if (bCopterMissileImpact) Scale = CopterMissileImpactScale;
+    if (ScaleOverride>0.f) Scale=ScaleOverride;
     UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
         this, System, Position, FRotator::ZeroRotator, bGroundWave ? ArtilleryGroundWaveScale : FVector(Scale),
         true, false, ENCPoolMethod::AutoRelease);
@@ -268,6 +322,7 @@ void ASiegeGameMode::SetPaused(bool bPaused) {
 void ASiegeGameMode::UpdateCombatExplosionClock(float PreviousSpeed) {
     FTimerManager& Timers = GetWorldTimerManager();
     const bool bPaused = Paused || MenuOpen;
+    for(const auto& Entry:KronexBeamAudio) Entry.Value->SetPaused(bPaused);
     // Applying pause or time dilation can finish a Niagara system synchronously.
     TArray<TObjectPtr<UNiagaraComponent>> Components;
     ActiveCombatExplosions.GenerateKeyArray(Components);
@@ -309,6 +364,7 @@ void ASiegeGameMode::ClearCombatExplosions() {
 }
 
 void ASiegeGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason) {
+    StopKronexBeamAudio();
     ClearCombatExplosions();
     Super::EndPlay(EndPlayReason);
 }

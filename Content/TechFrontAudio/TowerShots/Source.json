@@ -58,6 +58,16 @@
       "registry_dependencies": []
     },
     {
+      "file": "Content/TechFrontAudio/TowerShots/Mentaris_BuildBeam.uasset",
+      "sha256": "BE788FF8E7C60D00A754C437658134CCE94DD15BD08CAF6EAAC99035A708AECB",
+      "source": "Sounds/NG_buildings/mentaris_buildings.wav",
+      "source_sha256": "DDB18CF4AB2C63A95517F8F0822A2FA6DEC9EA7C8EEB2A8B4C2FA92ACFA2BD1C",
+      "reference": "NG_Mentaris_factory_building in GameData/Sounds.lua",
+      "adaptation": "Mono source with a 30 ms crossfade across the loop seam.",
+      "duration_seconds": 2.1243,
+      "registry_dependencies": []
+    },
+    {
       "file": "Content/TechFrontAudio/TowerShots/Siege_Laser.uasset",
       "sha256": "E9C11731497C82BBC28BB479387751909A961122537F31517D2D47745DDC1B64",
       "source": "Sounds/NG_Weapons/EDF/commander3.wav",
