@@ -4,6 +4,8 @@
 #include "Math/Color.h"
 #include "SiegeAbilities.h"
 
+class UCanvas;
+
 namespace SiegeHUDStyle {
 inline const FLinearColor Ivory(FColor(240,233,213));
 inline const FLinearColor Muted(FColor(191,183,160));
@@ -14,30 +16,51 @@ inline const FLinearColor Shadow(FColor(17,15,14,170));
 inline const FLinearColor Danger(FColor(248,127,102));
 inline const FLinearColor Ready(FColor(171,217,136));
 inline const FLinearColor Teal(FColor(140,213,214));
+inline const FLinearColor AbilityDefenseBlue(FColor(117,180,230));
 inline const FLinearColor GlassLight(FColor(75,66,52));
 inline const FLinearColor GlassDark(FColor(32,31,30));
 
+inline float AbilityUpgradeGradient(double Seconds) {
+    constexpr double CycleSeconds=5.4,TravelSeconds=3.2;
+    const double Travel=FMath::Min(1.,FMath::Fmod(Seconds,CycleSeconds)/TravelSeconds);
+    return float(.5-.5*FMath::Cos(2.*PI*Travel));
+}
+
+void DrawAbilityPlusSurface(UCanvas& Canvas,const FBox2D& Bounds,float Scale,bool CanLearn,double Seconds);
+void DrawAbilitySkillSurface(UCanvas& Canvas,const FBox2D& Bounds,float Scale,bool Defense,bool Learned,bool Hover);
+
 struct FEdgeDocks {
     static constexpr float TileSize=60.f,PriceHeight=19.f,TowerStride=61.f;
-    static constexpr float CommandWidth=52.f,CommandHeight=50.f;
-    static constexpr int32 AbilityColumns=3;
-    static constexpr float AbilityGap=4.f,AbilityStep=3.5f;
-    static constexpr float AbilityRow=TileSize+PriceHeight+AbilityGap+(AbilityColumns-1)*AbilityStep;
-    static constexpr float SkillWidth=92.f,SkillHeight=101.f,SkillPanelWidth=534.f,SkillPanelHeight=374.f;
+    static constexpr float CommandWidth=52.f,CommandHeight=50.f,CommandGap=4.f,CommandGlyphSize=30.f;
+    static constexpr float CommandStride=CommandWidth+CommandGap,CommandDockWidth=2.f*CommandStride+CommandGap;
+    static constexpr int32 DefaultAbilityColumns=2,MaxAbilityColumns=3;
+    static constexpr float AbilityRow=CommandHeight+CommandGap;
+    static constexpr float SkillWidth=92.f,SkillHeight=101.f,SkillGap=20.f,SkillInset=14.f;
+    static constexpr float SkillStride=SkillWidth+SkillGap,SkillPanelHeight=374.f;
+    static constexpr float SkillPanelWidth=2.f*SkillInset+int32(ESiegeAbility::Artillery)*SkillStride-SkillGap;
 
-    FEdgeDocks(float Height,int32 TowerCount,int32 LearnedCount=0,float Slide=1.f) {
+    FEdgeDocks(float Height,int32 TowerCount,int32 LearnedCount=0,float Slide=1.f,bool ShowBossButton=false) {
         BuildScale=FMath::Min(1.f,Height/900.f);
         const float BuildHeight=(37.f+TileSize+PriceHeight)*BuildScale;
         Build=FBox2D({0,Height-BuildHeight},{(15.f+TowerStride*TowerCount)*BuildScale,Height});
-        const float LastCardBottom=AbilityOffset(SiegeAbilityCount).Y+(TileSize+PriceHeight)*BuildScale;
-        const float CommandY=FMath::Max(112.f,FMath::Min(Height*.44f,float(Build.Min.Y)-LastCardBottom-120.f));
-        Commands=FBox2D({0,CommandY},{116,CommandY+60});
-        AbilityY=Commands.Max.Y+8.f;
+        constexpr float CommandsHeight=60.f,AbilityPadding=8.f,BottomPadding=4.f,LowerGap=8.f;
+        const float TopMargin=FMath::Min(112.f,Height*.24f);
+        const float AvailableHeight=FMath::Max(1.f,float(Build.Min.Y)-TopMargin-LowerGap);
+        const float BossSpace=ShowBossButton?40.f:0.f;
+        const float FirstRowHeight=CommandsHeight+AbilityPadding+CommandHeight+BottomPadding+BossSpace;
+        const auto StackHeight=[&](int32 Columns){return FirstRowHeight+(LearnedCount/Columns)*AbilityRow;};
+        AbilityColumns=StackHeight(DefaultAbilityColumns)<=AvailableHeight?DefaultAbilityColumns:MaxAbilityColumns;
+        WidgetScale=FMath::Min(1.f,AvailableHeight/StackHeight(AbilityColumns));
         PlusIndex=LearnedCount==0?0.f:LearnedCount-1+Slide;
-        const float AbilityWidth=(FMath::Min(LearnedCount+1,AbilityColumns)*(TileSize+AbilityGap)+4.f)*BuildScale;
-        Abilities=FBox2D({0,Commands.Max.Y},{FMath::Max(116.f,AbilityWidth),AbilityTile(PlusIndex).Max.Y+4.f});
-        Kronex=FBox2D({0,Abilities.Max.Y+6},{164,Abilities.Max.Y+40});
-        const float PanelX=FMath::Max(116.f,(AbilityColumns*(TileSize+AbilityGap)+4.f)*BuildScale)+10.f;
+        const float ExtraRows=AbilityPosition(PlusIndex).Y;
+        const float LastStart=float(Build.Min.Y)-LowerGap-FirstRowHeight*WidgetScale-ExtraRows;
+        const float CommandY=FMath::Clamp(Height*.44f-ExtraRows*.5f,TopMargin,FMath::Max(TopMargin,LastStart));
+        Commands=FBox2D({0,CommandY},{CommandDockWidth*WidgetScale,CommandY+CommandsHeight*WidgetScale});
+        AbilityY=Commands.Max.Y+AbilityPadding*WidgetScale;
+        const float AbilityWidth=(AbilityColumns*CommandStride+CommandGap)*WidgetScale;
+        Abilities=FBox2D({0,Commands.Max.Y},{AbilityWidth,AbilityTile(PlusIndex).Max.Y+BottomPadding*WidgetScale});
+        Kronex=FBox2D({0,Abilities.Max.Y+6.f*WidgetScale},{164.f*WidgetScale,Abilities.Max.Y+40.f*WidgetScale});
+        const float PanelX=AbilityWidth+10.f;
         const float PanelY=FMath::Max(6.f,FMath::Min(float(Commands.Min.Y+24.f),float(Build.Min.Y-SkillPanelHeight-10.f)));
         const FVector2D PanelOrigin(PanelX,PanelY);
         SkillPanel=FBox2D(PanelOrigin,PanelOrigin+FVector2D(SkillPanelWidth,SkillPanelHeight));
@@ -48,23 +71,26 @@ struct FEdgeDocks {
         return FBox2D(Origin,Origin+FVector2D(TileSize,TileSize+PriceHeight)*BuildScale);
     }
     FBox2D CommandTile(int32 Index) const {
-        const FVector2D Origin(4.f+Index*(CommandWidth+4.f),Commands.Min.Y+5.f);
-        return FBox2D(Origin,Origin+FVector2D(CommandWidth,CommandHeight));
+        const FVector2D Origin((CommandGap+Index*CommandStride)*WidgetScale,Commands.Min.Y+5.f*WidgetScale);
+        return FBox2D(Origin,Origin+FVector2D(CommandWidth,CommandHeight)*WidgetScale);
     }
     FVector2D AbilityOffset(int32 Index) const {
         const int32 Col=Index%AbilityColumns,Row=Index/AbilityColumns;
-        return FVector2D(4.f+Col*(TileSize+AbilityGap),Row*AbilityRow+Col*AbilityStep)*BuildScale;
+        return FVector2D(CommandGap+Col*CommandStride,Row*AbilityRow)*WidgetScale;
+    }
+    FVector2D AbilityPosition(float Index) const {
+        const int32 Previous=FMath::FloorToInt(Index);
+        return FMath::Lerp(AbilityOffset(Previous),AbilityOffset(Previous+1),Index-Previous);
     }
     FBox2D AbilityTile(float Index) const {
-        const int32 Previous=FMath::FloorToInt(Index);
-        const FVector2D Origin=FVector2D(0,AbilityY)+FMath::Lerp(AbilityOffset(Previous),AbilityOffset(Previous+1),Index-Previous);
-        return FBox2D(Origin,Origin+FVector2D(TileSize,TileSize+PriceHeight)*BuildScale);
+        const FVector2D Origin=FVector2D(0,AbilityY)+AbilityPosition(Index);
+        return FBox2D(Origin,Origin+FVector2D(CommandWidth,CommandHeight)*WidgetScale);
     }
     FBox2D SkillTile(int32 Index) const {
         const int32 DefenseCount=int32(ESiegeAbility::Artillery);
         const bool Attack=Index>=DefenseCount;
         const int32 Col=Attack?Index-DefenseCount:Index;
-        const FVector2D Origin=SkillPanel.Min+FVector2D(14+Col*103,Attack?197:67);
+        const FVector2D Origin=SkillPanel.Min+FVector2D(SkillInset+Col*SkillStride,Attack?197:67);
         return FBox2D(Origin,Origin+FVector2D(SkillWidth,SkillHeight));
     }
     static bool Contains(const FBox2D& Bounds,const FVector2D& Point) {
@@ -75,7 +101,8 @@ struct FEdgeDocks {
             (bShowKronex&&Contains(Kronex,Point))||(bShowAbilities&&Contains(SkillPanel,Point));
     }
 
-    float BuildScale;
+    int32 AbilityColumns;
+    float BuildScale,WidgetScale;
     float AbilityY,PlusIndex;
     FBox2D Build,Commands,Abilities,Kronex,SkillPanel;
 };

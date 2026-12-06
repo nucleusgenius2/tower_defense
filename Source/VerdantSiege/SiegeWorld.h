@@ -786,6 +786,7 @@ private:
     void Rect(float X,float Y,float W,float H,FLinearColor Color);
     void Frame(float X,float Y,float W,float H,FLinearColor Accent,float Opacity=.9f);
     void ControlSurface(float X,float Y,float W,float H,FLinearColor Accent,bool Hover,bool Active,bool Enabled=true);
+    void CommandTileSurface(const FBox2D& Bounds,bool Hover,bool Active);
     void Meter(float X,float Y,float W,float H,float Fraction,FLinearColor Fill);
     void ResourceBar();
     void VeteranMarkers();
@@ -795,7 +796,7 @@ private:
     void TowerCommandCursor(int32 HoverPad);
     void CommandIcon(ESiegeTowerCommand Command,const FVector2D& Center,float Size,FLinearColor Ink);
     void AbilityPlus(const FVector2D& Center,float Size,FLinearColor Ink);
-    void AbilityPortrait(ESiegeAbility Ability,FVector2D Origin,float Size);
+    void AbilityPortrait(ESiegeAbility Ability,const FBox2D& Bounds,float Dim,bool Highlight=false,bool FitFrame=false);
     bool HandleAbilityInput(const SiegeHUDStyle::FEdgeDocks& Docks,bool PointerInWorld,FVector2D Screen);
     void AbilityDock(const SiegeHUDStyle::FEdgeDocks& Docks);
     void AbilityMenu(const SiegeHUDStyle::FEdgeDocks& Docks);

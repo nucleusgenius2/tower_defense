@@ -1212,8 +1212,10 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
         CameraDragging=false;
         FVector2D Direction=Input.Keys;
         const double HUDScale=Size.X/1600.;
-        const SiegeHUDStyle::FEdgeDocks Docks(float(Size.Y/HUDScale),TowerTypes,AbilityProgress.Learned.Num());
-        const bool OverDock=Docks.Covers(Input.Cursor/HUDScale,UsesTestRules()&&!Stress,AbilityMenuOpen);
+        const bool ShowBossButton=UsesTestRules()&&!Stress;
+        const float LearnSlide=FMath::SmoothStep(0.f,.18f,float(GetWorld()->GetRealTimeSeconds()-AbilityLearnedAt));
+        const SiegeHUDStyle::FEdgeDocks Docks(float(Size.Y/HUDScale),TowerTypes,AbilityProgress.Learned.Num(),LearnSlide,ShowBossButton);
+        const bool OverDock=Docks.Covers(Input.Cursor/HUDScale,ShowBossButton,AbilityMenuOpen);
         if(Inside&&!Input.Dragging&&!Input.OtherMouseButton&&!OverDock) {
             const double Edge=FMath::Min(22.,FMath::Min(Size.X,Size.Y)*.025);
             const auto EdgeSpeed=[Edge](double Position,double Length) {

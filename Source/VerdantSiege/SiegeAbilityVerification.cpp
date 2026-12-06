@@ -94,11 +94,13 @@ void ASiegeGameMode::VerifyAbilities(TFunctionRef<void(const TCHAR*,bool)> Check
 
 void ASiegeGameMode::ReviewAbilities() {
     using SiegeHUDStyle::FEdgeDocks;
-    static int32 Stage=0;
+    static int32 Stage=-4;
     static double Last=0.;
     static bool Passed=true;
     const double Now=FPlatformTime::Seconds();
     if(Now-Last<.38)return;
+    const float Gradient=SiegeHUDStyle::AbilityUpgradeGradient(GetWorld()->GetRealTimeSeconds());
+    if(((Stage==-2||Stage==0)&&Gradient>.08f)||(Stage==-1&&Gradient<.88f))return;
     Last=Now;
     FString Dir,SaveDir;
     if(!FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),Dir)||
@@ -122,7 +124,7 @@ void ASiegeGameMode::ReviewAbilities() {
     constexpr E Attack=E::Artillery;
     constexpr E Locked=E::Bombardment;
     switch(Stage++) {
-    case 0:
+    case -4:
         VerifyAbilities(Check);
         {
             bool PortraitsReady=AbilityPortraits.Num()==3;
@@ -131,12 +133,39 @@ void ASiegeGameMode::ReviewAbilities() {
                 PortraitsReady&=Atlas&&Atlas->GetSizeX()==(204<<I)&&Atlas->GetSizeY()==(204<<I)&&Atlas->NeverStream;
             }
             Check(TEXT("all three padded ability portrait atlases are loaded"),PortraitsReady);
-            Check(TEXT("ability cards match the construction portrait size"),
-                FMath::IsNearlyEqual(Docks.AbilityTile(0).GetSize().X,Docks.TowerTile(0).GetSize().X));
+            const int32 FirstInNextRow=Docks.AbilityColumns;
+            Check(TEXT("ability slots match the size and columns of the tower commands"),
+                Docks.AbilityTile(0).GetSize().Equals(Docks.CommandTile(0).GetSize())&&
+                Docks.AbilityTile(0).Min.X==Docks.CommandTile(0).Min.X&&
+                Docks.AbilityTile(1).Min.X==Docks.CommandTile(1).Min.X&&
+                Docks.AbilityTile(0).Min.Y==Docks.AbilityTile(1).Min.Y&&
+                Docks.AbilityTile(FirstInNextRow).Min.Y>Docks.AbilityTile(0).Max.Y);
+            const FEdgeDocks Empty(900,TowerTypes),Full(900,TowerTypes,SiegeAbilityCount);
+            Check(TEXT("the dock grows up and down in two columns when there is room"),Full.AbilityColumns==2&&
+                Full.Commands.Min.Y<Empty.Commands.Min.Y&&Full.Abilities.Max.Y>Empty.Abilities.Max.Y);
+            const FEdgeDocks Short(440,TowerTypes,4),Tight(440,TowerTypes,6),VeryTight(315,TowerTypes,SiegeAbilityCount,1.f,true);
+            Check(TEXT("a third column is only used once the two-column dock exceeds the available height"),
+                Short.AbilityColumns==2&&Tight.AbilityColumns==3&&
+                Tight.Abilities.Max.Y<Tight.Build.Min.Y&&VeryTight.AbilityColumns==3&&
+                VeryTight.Kronex.Max.Y<VeryTight.Build.Min.Y);
         }
-        SetPaused(true);NoticeTime=0.f;Kills=10;
+        SetPaused(true);NoticeTime=0.f;Kills=0;
+        Check(TEXT("no skill is available with no experience"),!CanLearnAbility(E::Bounty)&&!CanLearnAbility(Attack));
+        Shot(TEXT("AbilityPlusDark.png"));
+        break;
+    case -3:
+        Kills=9;
+        Check(TEXT("one point below the purchase price keeps every first skill unavailable"),
+            !CanLearnAbility(E::Bounty)&&!CanLearnAbility(Attack));
+        Shot(TEXT("AbilityPlusAlmost.png"));
+        break;
+    case -2:
+        Kills=10;
+        Check(TEXT("enough experience unlocks the first skill of either branch"),CanLearnAbility(E::Bounty)&&CanLearnAbility(Attack));
         Shot(TEXT("AbilitiesDock.png"));
         break;
+    case -1: Shot(TEXT("AbilityPlusMoving.png"));break;
+    case 0: Shot(TEXT("AbilityPlusReturned.png"));break;
     case 1:
         BeginPlacement(0);
         Click(Docks.AbilityTile(0).GetCenter());
@@ -153,10 +182,12 @@ void ASiegeGameMode::ReviewAbilities() {
         Click(Docks.SkillTile(int32(Attack)).GetCenter());
         break;
     case 5:
-        Check(TEXT("using XP inserts the ability into the plus slot and moves plus down"),AbilityMenuOpen&&
+        Check(TEXT("using XP inserts the ability into the plus slot and keeps the row aligned"),AbilityMenuOpen&&
             AbilityProgress.Learned.Num()==1&&AbilityProgress.Find(Attack)&&AbilityProgress.AvailableXP(Kills)==0&&
-            Docks.PlusIndex==1.f&&Docks.AbilityTile(1).Min.Y>Docks.AbilityTile(0).Min.Y&&
+            Docks.PlusIndex==1.f&&Docks.AbilityTile(1).Min.Y==Docks.AbilityTile(0).Min.Y&&
             Docks.AbilityTile(1).Min.X>Docks.AbilityTile(0).Max.X);
+        Check(TEXT("the open skills panel has no available upgrade after spending all experience"),
+            !CanLearnAbility(E::Bounty)&&!CanLearnAbility(Locked));
         {
             const FVector Focus=CameraFocus;
             FSiegeCameraInput Input;
@@ -182,13 +213,18 @@ void ASiegeGameMode::ReviewAbilities() {
             AbilityProgress.Areas[0].Ability==Attack&&AbilityProgress.Find(Attack)->ReadyAt>GameTime);
         Reset();Kills=600;NoticeTime=0.f;
         for(int32 I=0;I<SiegeAbilityCount;++I)LearnAbility(E(I));
-        Check(TEXT("the full ability dock fits above construction"),FEdgeDocks(Height/Scale,TowerTypes,SiegeAbilityCount).Kronex.Max.Y<Docks.Build.Min.Y);
+        Check(TEXT("the full ability dock and boss button fit above construction"),
+            FEdgeDocks(Height/Scale,TowerTypes,SiegeAbilityCount,1.f,true).Kronex.Max.Y<Docks.Build.Min.Y);
         CastAbility(E::BlackSun,{TerrainCenterX,0});
         GameTime+=1.36f;UpdateAbilities();
         break;
     case 10:
         PreviewPointer={-1,-1};
         Shot(TEXT("FullAbilityDock.png"));
+        break;
+    case 11:
+        AbilityMenuOpen=true;
+        Shot(TEXT("AbilityTreeLearned.png"));
         break;
     default:
         UE_LOG(LogTemp,Display,TEXT("ABILITY REVIEW %dx%d: %s"),Width,Height,Passed?TEXT("PASS"):TEXT("FAIL"));

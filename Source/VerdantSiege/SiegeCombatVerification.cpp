@@ -5,6 +5,7 @@
 #include "Components/AudioComponent.h"
 #include "AudioDevice.h"
 #include "AudioThread.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/HeterogeneousVolumeComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -1341,6 +1342,9 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         Dust->VolumeResolution == FIntVector(119, 91, 65) && Dust->EndFrame == 119.f &&
         Dust->GetComponentScale().Equals(FVector(4.3), .01) &&
         FMath::IsNearlyEqual(Dust->Frame, 6.f, 1.f) && FVector::Dist2D(Dust->GetComponentLocation(), Impact) < 40.f);
+    Check(TEXT("the sun keeps forward lighting priority while artillery dust is lit"),
+        WeatherSun && WeatherSun->IsVisible() && ArtilleryDustLight && ArtilleryDustLight->IsVisible() &&
+        WeatherSun->ForwardShadingPriority > ArtilleryDustLight->ForwardShadingPriority);
     const auto* ArtilleryFireball = SpriteMaterial(ArtilleryExplosion, TEXT("NE_Fireball01001"));
     const auto* VeteranFireball = SpriteMaterial(VeteranArtilleryExplosion, TEXT("NE_Fireball01001"));
     Check(TEXT("both artillery impact colors have independent Niagara fireballs"), NoEarlyExplosion &&

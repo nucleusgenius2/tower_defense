@@ -14,7 +14,6 @@ inline constexpr int32 SiegeAbilityCount=int32(ESiegeAbility::Count);
 
 struct FSiegeAbilitySpec {
     const TCHAR* Name;
-    const TCHAR* ShortName;
     const TCHAR* Description;
     ESiegeAbility Previous;
     int32 Cost;

@@ -97,8 +97,9 @@ UTexture2D* MakeAbilityPlus() {
     return MakeHUDIcon([](FVector2D Point) {
         Point-=FVector2D(16,16);
         const FVector2D P(FMath::Abs(Point.X),FMath::Abs(Point.Y));
-        const double Bar=FMath::Min(FVector2D(FMath::Max(P.X-8.,0.),P.Y).Size(),
-            FVector2D(P.X,FMath::Max(P.Y-8.,0.)).Size());
+        constexpr double Arm=10.5;
+        const double Bar=FMath::Min(FVector2D(FMath::Max(P.X-Arm,0.),P.Y).Size(),
+            FVector2D(P.X,FMath::Max(P.Y-Arm,0.)).Size());
         return Bar-1.3;
     });
 }

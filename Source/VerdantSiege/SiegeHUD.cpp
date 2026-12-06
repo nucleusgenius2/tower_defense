@@ -55,7 +55,8 @@ const FArmorLabel& ArmorLabel(ESiegeArmorType Type) {
 }
 
 void DrawPlate(UCanvas& Canvas,FVector2D Origin,FVector2D Size,float Cut,float Scale,
-               FLinearColor Top,FLinearColor Bottom,FLinearColor Edge) {
+               FLinearColor Top,FLinearColor Bottom,FLinearColor Edge,
+               FLinearColor SideLight=FLinearColor::Transparent,float LightDirection=0.f) {
     const double W=Size.X,H=Size.Y;
     const float TopLeft=Origin.X>0.f?Cut:0.f;
     const bool AtBottom=(Origin.Y+H)*Scale>=Canvas.ClipY-.5;
@@ -64,7 +65,10 @@ void DrawPlate(UCanvas& Canvas,FVector2D Origin,FVector2D Size,float Cut,float S
     const FVector2D Points[]={{TopLeft,0},{W-Cut,0},{W,Cut},{W,H-BottomRight},
                               {W-BottomRight,H},{BottomLeft,H},{0,H-BottomLeft},{0,TopLeft}};
     const FVector2D Center=(Origin+Size*.5)*Scale;
-    const FLinearColor Mid=FMath::Lerp(Top,Bottom,.64f);
+    const auto Shade=[&](float X,float Y) {
+        return FMath::Lerp(Top,Bottom,Y)+SideLight*(.5f+(X-.5f)*LightDirection);
+    };
+    const FLinearColor Mid=Shade(.5f,.64f);
     FCanvasTriangleItem Plate(FCanvasUVTri{},GWhiteTexture);
     Plate.BlendMode=SE_BLEND_Translucent;
     Plate.TriangleList.Reset(UE_ARRAY_COUNT(Points));
@@ -75,8 +79,8 @@ void DrawPlate(UCanvas& Canvas,FVector2D Origin,FVector2D Size,float Cut,float S
         Face.V1_Pos=(Origin+A)*Scale;
         Face.V2_Pos=(Origin+B)*Scale;
         Face.V0_Color=Mid;
-        Face.V1_Color=FMath::Lerp(Top,Bottom,float(A.Y/H));
-        Face.V2_Color=FMath::Lerp(Top,Bottom,float(B.Y/H));
+        Face.V1_Color=Shade(float(A.X/W),float(A.Y/H));
+        Face.V2_Color=Shade(float(B.X/W),float(B.Y/H));
     }
     Canvas.DrawItem(Plate);
     for(int32 I=0;I<UE_ARRAY_COUNT(Points);++I) {
@@ -271,6 +275,33 @@ void DrawRankChevron(UCanvas& Canvas, const FVector2D& Anchor, float Scale, floa
 }
 
 }
+
+void SiegeHUDStyle::DrawAbilityPlusSurface(UCanvas& Canvas,const FBox2D& Bounds,float Scale,bool CanLearn,double Seconds) {
+    // The stroke is centered on the contour. Inset it to match the artwork's feathered edge.
+    const float Unit=Bounds.GetSize().X/FEdgeDocks::CommandWidth;
+    const float StrokeInset=.6f*Unit,Chamfer=10.f*Unit;
+    const FVector2D Origin=Bounds.Min+FVector2D(StrokeInset);
+    const FVector2D Size=Bounds.GetSize()-FVector2D(2.f*StrokeInset);
+    if(CanLearn) {
+        const float Direction=2.f*AbilityUpgradeGradient(Seconds)-1.f;
+        DrawPlate(Canvas,Origin,Size,Chamfer,Scale,FLinearColor(FColor(161,125,58)),
+            FLinearColor(FColor(120,87,36)),Gold,FLinearColor(.23f,.16f,.036f,0.f),Direction);
+    } else {
+        DrawPlate(Canvas,Origin,Size,Chamfer,Scale,FLinearColor::Black,FLinearColor::Black,
+            FLinearColor(FColor(114,111,103)));
+    }
+}
+
+void SiegeHUDStyle::DrawAbilitySkillSurface(UCanvas& Canvas,const FBox2D& Bounds,float Scale,bool Defense,bool Learned,bool Hover) {
+    const FLinearColor BrownTop(FColor(97,76,53)),BrownBottom(FColor(58,45,34));
+    const FLinearColor BlueTop(FColor(65,104,145)),BlueBottom(FColor(37,62,92));
+    const FLinearColor RedTop(FColor(153,70,55)),RedBottom(FColor(93,45,38));
+    const FLinearColor Top=Learned?(Defense?BlueTop:RedTop):BrownTop;
+    const FLinearColor Bottom=Learned?(Defense?BlueBottom:RedBottom):BrownBottom;
+    const FLinearColor Edge=Learned?(Defense?AbilityDefenseBlue:Danger):Hover?Ivory:Bronze;
+    DrawPlate(Canvas,Bounds.Min,Bounds.GetSize(),4.f,Scale,Top,Bottom,Edge);
+}
+
 void ASiegeHUD::Text(const FString& V,float X,float Y,float Size,FLinearColor C,bool Center,bool Bold) {
     // Rasterize vector glyphs at the final display size instead of enlarging
     // the engine's fixed bitmap font, including at 1440p/4K and fractional DPI.
@@ -305,6 +336,13 @@ void ASiegeHUD::ControlSurface(float X,float Y,float W,float H,FLinearColor Acce
         Rect(X+5,Y+2,W-10,1.f,Accent.CopyWithNewOpacity(Active?.62f:.28f));
         if(Active)Rect(X+8,Y+H-3,W-16,2.f,Accent);
     }
+}
+
+void ASiegeHUD::CommandTileSurface(const FBox2D& Bounds,bool Hover,bool Active) {
+    const FLinearColor Face=Active?Ivory:Hover?FLinearColor(FColor(65,58,45)):FLinearColor(FColor(22,23,23));
+    const float Cut=5.f*Bounds.GetSize().X/FEdgeDocks::CommandWidth;
+    DrawPlate(*Canvas,Bounds.Min,Bounds.GetSize(),Cut,Scale,Face,
+        Active?FMath::Lerp(Ivory,Gold,.52f):GlassDark,Active||Hover?Gold:Bronze);
 }
 
 void ASiegeHUD::Meter(float X,float Y,float W,float H,float Fraction,FLinearColor Fill) {
@@ -496,9 +534,9 @@ void ASiegeHUD::DrawHUD() {
     Game=Cast<ASiegeGameMode>(GetWorld()->GetAuthGameMode());if(!Game)return;
     Scale=Canvas->ClipX/1600.f;float H=Canvas->ClipY/Scale;
     if(!Game->ReadyToPlay) {
-        CommandIcon(ESiegeTowerCommand::Repair,{-64,-64},30,Ivory);
-        CommandIcon(ESiegeTowerCommand::Sell,{-64,-64},30,Ivory);
-        AbilityPlus({-64,-64},32,Ivory);
+        CommandIcon(ESiegeTowerCommand::Repair,{-64,-64},FEdgeDocks::CommandGlyphSize,Ivory);
+        CommandIcon(ESiegeTowerCommand::Sell,{-64,-64},FEdgeDocks::CommandGlyphSize,Ivory);
+        AbilityPlus({-64,-64},FEdgeDocks::CommandGlyphSize,Ivory);
         // Populate the runtime font atlases behind the loading screen, so
         // opening a menu never reveals partially uploaded letters or digits.
         const FString Glyphs=TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя /+$%-×∞—·:.,[]()");
@@ -523,11 +561,11 @@ void ASiegeHUD::DrawHUD() {
     if(Game->MenuOpen){WasClick=false;HasMouse=false;}
     const float Bottom=H-172;
     const float LearnSlide=FMath::SmoothStep(0.f,.18f,float(GetWorld()->GetRealTimeSeconds()-Game->AbilityLearnedAt));
-    const FEdgeDocks Docks(H,ASiegeGameMode::TowerTypes,Game->AbilityProgress.Learned.Num(),LearnSlide);
+    const bool ShowKronexAttack=Game->UsesTestRules()&&!Game->Stress;
+    const FEdgeDocks Docks(H,ASiegeGameMode::TowerTypes,Game->AbilityProgress.Learned.Num(),LearnSlide,ShowKronexAttack);
     const float BuildY=Docks.Build.Min.Y,BuildScale=Docks.BuildScale;
     const ESiegeTowerCommand Commands[]={ESiegeTowerCommand::Sell,ESiegeTowerCommand::Repair};
     const TCHAR* CommandLabels[]={TEXT("Продать"),TEXT("Ремонт")};
-    const bool ShowKronexAttack=Game->UsesTestRules()&&!Game->Stress;
     int32 HoverCommand=INDEX_NONE;
     for(int32 I=0;I<UE_ARRAY_COUNT(Commands);++I) {
         if(FEdgeDocks::Contains(Docks.CommandTile(I),Mouse))HoverCommand=I;
@@ -750,13 +788,12 @@ void ASiegeHUD::DrawHUD() {
         const FBox2D Bounds=Docks.CommandTile(I);
         const bool Active=Game->GetTowerCommand()==Commands[I],Enabled=!Game->Finished;
         const bool Hover=HoverCommand==I&&!Game->MenuOpen&&Enabled;
-        const FLinearColor Face=Active?Ivory:Hover?FLinearColor(FColor(65,58,45)):FLinearColor(FColor(22,23,23));
         const FLinearColor Ink=Active?GlassDark:Enabled?Ivory:Muted*.64f;
-        DrawPlate(*Canvas,Bounds.Min,Bounds.GetSize(),5.f,Scale,Face,
-            Active?FMath::Lerp(Ivory,Gold,.52f):GlassDark,Active||Hover?Gold:Bronze);
-        Rect(Bounds.Min.X+5,Bounds.Max.Y-14,Bounds.GetSize().X-10,1,Active?Bronze:EdgeColor);
-        CommandIcon(Commands[I],FVector2D(Bounds.GetCenter().X,Bounds.Min.Y+18),30,Ink);
-        Text(CommandLabels[I],Bounds.GetCenter().X,Bounds.Max.Y-13,10,Ink,true,Active);
+        const float Unit=Docks.WidgetScale;
+        CommandTileSurface(Bounds,Hover,Active);
+        Rect(Bounds.Min.X+5*Unit,Bounds.Max.Y-14*Unit,Bounds.GetSize().X-10*Unit,Unit,Active?Bronze:EdgeColor);
+        CommandIcon(Commands[I],FVector2D(Bounds.GetCenter().X,Bounds.Min.Y+18*Unit),FEdgeDocks::CommandGlyphSize*Unit,Ink);
+        Text(CommandLabels[I],Bounds.GetCenter().X,Bounds.Max.Y-13*Unit,10*Unit,Ink,true,Active);
     }
     AbilityDock(Docks);
     if(ShowKronexAttack&&MenuButton(TEXT("Атака Кронекса"),0,Docks.Kronex.Min.Y,

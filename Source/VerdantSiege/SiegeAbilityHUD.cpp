@@ -4,9 +4,11 @@
 #include "Engine/Canvas.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
 #include "RenderUtils.h"
 #include "SceneView.h"
+#include "TextureResource.h"
 
 using namespace SiegeHUDStyle;
 
@@ -84,68 +86,93 @@ bool ASiegeHUD::HandleAbilityInput(const FEdgeDocks& Docks,bool PointerInWorld,F
     return true;
 }
 
-void ASiegeHUD::AbilityPortrait(ESiegeAbility Ability,FVector2D Origin,float Size) {
-    // The three atlases have the same cell geometry. Padding carries the edge texels.
+void ASiegeHUD::AbilityPortrait(ESiegeAbility Ability,const FBox2D& Bounds,float Dim,bool Highlight,bool FitFrame) {
     constexpr float Pitch=68.f,Atlas=3.f*Pitch;
-    const float Pixels=Size*Scale;
-    const int32 Density=Pixels<=64.f?0:Pixels<=128.f?1:2;
-    const int32 Index=int32(Ability);
-    DrawTexture(Game->AbilityPortraits[Density],Origin.X*Scale,Origin.Y*Scale,Pixels,Pixels,
-        ((Index%3)*Pitch+2.f)/Atlas,((Index/3)*Pitch+2.f)/Atlas,64.f/Atlas,64.f/Atlas,FLinearColor::White,BLEND_Opaque);
+    const int32 Column=int32(Ability)%3,Row=int32(Ability)/3;
+    const FVector2D UVOrigin=(FVector2D(Column,Row)*Pitch+FVector2D(2.f))/Atlas;
+
+    // The bronze contour sits a little higher in each row of the 418 px master cells.
+    // The atlas export removes one source pixel on each side before resizing.
+    struct FFrameOutline { float Left,Top,RightInset,BottomInset,UpperCut,LowerCut; };
+    static constexpr FFrameOutline Frames[]={
+        {14,18,14,14,107,105}, {14,12,13,17,101,107}, {13,5,13,16,95,106}
+    };
+    const auto& [L,T,RI,BI,Upper,Lower]=Frames[Row];
+    constexpr float Last=417.f,Cell=416.f;
+    const float Right=Last-RI,Bottom=Last-BI;
+    const FVector2D FaceMin=FitFrame?FVector2D(L,T):FVector2D(1.f);
+    const FVector2D FaceSize=FitFrame?FVector2D(Right-L,Bottom-T):FVector2D(Cell);
+    const FVector2D ScreenScale=Bounds.GetSize()*Scale/FaceSize;
+    const FVector2D ScreenOrigin=Bounds.Min*Scale-FaceMin*ScreenScale;
+    const double Pixels=FMath::Max(ScreenScale.X,ScreenScale.Y)*Cell;
+    const int32 Density=Pixels<=64.?0:Pixels<=128.?1:2;
+    const FVector2D Rim[]={
+        {Upper-T,T},{Last-Upper+T,T},{Right,Upper-RI},{Right,Last-Lower+RI},
+        {Last-Lower+BI,Bottom},{Lower-BI,Bottom},{L,Last-Lower+L},{L,Upper-L}
+    };
+    const FVector2D Mid(209.f);
+    const double Feather=FMath::Min(1.,1.6/Pixels);
+    FLinearColor Ink=FMath::Lerp(FLinearColor::White,GlassDark,Dim);
+    if(Highlight)Ink=FMath::Lerp(Ink,Gold,.12f)*1.12f;
+    Ink.A=1.f;
+    const FLinearColor Clear=Ink.CopyWithNewOpacity(0.f);
+    FCanvasTriangleItem Portrait(FCanvasUVTri{},Game->AbilityPortraits[Density]->GetResource());
+    Portrait.BlendMode=SE_BLEND_Translucent;
+    Portrait.TriangleList.Reset(3*UE_ARRAY_COUNT(Rim));
+    const auto Add=[&](FVector2D A,FVector2D B,FVector2D C,FLinearColor CA,FLinearColor CB,FLinearColor CC) {
+        AddTriangle(Portrait,ScreenOrigin+A*ScreenScale,ScreenOrigin+B*ScreenScale,ScreenOrigin+C*ScreenScale,CA,CB,CC);
+        auto& Tri=Portrait.TriangleList.Last();
+        const auto UV=[&](FVector2D Point){return UVOrigin+(Point-FVector2D(1.f))*(64.f/(Atlas*Cell));};
+        Tri.V0_UV=UV(A);Tri.V1_UV=UV(B);Tri.V2_UV=UV(C);
+    };
+    for(int32 I=0;I<UE_ARRAY_COUNT(Rim);++I) {
+        const FVector2D A=Rim[I],B=Rim[(I+1)%UE_ARRAY_COUNT(Rim)];
+        const FVector2D InnerA=FMath::Lerp(A,Mid,Feather),InnerB=FMath::Lerp(B,Mid,Feather);
+        Add(Mid,InnerA,InnerB,Ink,Ink,Ink);
+        Add(InnerA,A,B,Ink,Clear,Clear);
+        Add(InnerA,B,InnerB,Ink,Clear,Ink);
+    }
+    Canvas->DrawItem(Portrait);
 }
 
 void ASiegeHUD::AbilityDock(const FEdgeDocks& Docks) {
     const FBox2D& Panel=Docks.Abilities;
     const auto& Progress=Game->AbilityProgress;
     const bool Enabled=!Game->Finished&&!Game->MenuOpen;
-    Frame(0,Panel.Min.Y,Panel.GetSize().X,Panel.GetSize().Y,Gold,.87f);
-    Rect(5,Panel.Min.Y+3,Panel.GetSize().X-10,1,EdgeColor);
-
-    const float Unit=Docks.BuildScale,ArtSize=(FEdgeDocks::TileSize-2)*Unit;
-    const float FooterY=FEdgeDocks::TileSize*Unit,CaptionSize=11.f*Unit;
+    Frame(0,Panel.Min.Y,Panel.GetSize().X,Panel.GetSize().Y,EdgeColor,.87f);
+    const float Unit=Docks.WidgetScale;
+    Rect(5*Unit,Panel.Min.Y+3*Unit,Panel.GetSize().X-10*Unit,Unit,EdgeColor);
 
     E Tooltip=E::None;
-    float TooltipY=0.f;
+    float TooltipY=0.f,TooltipCooldown=0.f;
     for(int32 I=0;I<Progress.Learned.Num();++I) {
         const auto& Item=Progress.Learned[I];
-        const auto& Spec=SiegeAbilitySpec(Item.Ability);
         const float Remaining=FMath::Max(0.f,Item.ReadyAt-Game->GameTime);
         const bool Hover=Enabled&&I<=Docks.PlusIndex-.9f&&FEdgeDocks::Contains(Docks.AbilityTile(I),Mouse);
         const bool Active=Game->AimedAbility==Item.Ability;
         const auto Bounds=Docks.AbilityTile(I);
-        const auto Color=AbilityColor(Item.Ability);
-        const float X=Bounds.Min.X,Y=Bounds.Min.Y,W=Bounds.GetSize().X,H=Bounds.GetSize().Y;
-        Rect(X,Y,W,H,Active||Hover?Gold:Bronze);
-        AbilityPortrait(Item.Ability,Bounds.Min+FVector2D(Unit),ArtSize);
-        if(Remaining>0.f)Rect(X+Unit,Y+Unit,ArtSize,ArtSize,GlassDark.CopyWithNewOpacity(.43f));
-        Rect(X+Unit,Y+FooterY,ArtSize,H-FooterY-Unit,Active?FMath::Lerp(GlassDark,Color,.22f):GlassDark);
-        const FString Label=Remaining>0.f?FString::Printf(TEXT("%d с"),FMath::CeilToInt(Remaining)):Spec.ShortName;
-        Text(Label,Bounds.GetCenter().X,Y+FooterY+2*Unit,CaptionSize,Remaining>0.f?Muted:Ivory,true);
-        if(Remaining>0.f)Rect(X+Unit,Bounds.Max.Y-2*Unit,ArtSize*(1.f-Remaining/Spec.Cooldown),Unit,Color);
-        if(Hover){Tooltip=Item.Ability;TooltipY=Y;}
+        AbilityPortrait(Item.Ability,Bounds,Remaining>0.f?.43f:0.f,Active||Hover,true);
+        if(Hover){Tooltip=Item.Ability;TooltipY=Bounds.Min.Y;TooltipCooldown=Remaining;}
     }
 
     const FBox2D Plus=Docks.AbilityTile(Docks.PlusIndex);
-    const float X=Plus.Min.X,Y=Plus.Min.Y,W=Plus.GetSize().X,H=Plus.GetSize().Y;
+    const float Y=Plus.Min.Y;
     const bool Hover=Enabled&&FEdgeDocks::Contains(Plus,Mouse);
     bool CanLearn=false;
     for(int32 I=0;I<SiegeAbilityCount&&!CanLearn;++I)CanLearn=Game->CanLearnAbility(E(I));
-    ControlSurface(X,Y,W,H,Gold,Hover,Game->AbilityMenuOpen,Enabled);
-    AbilityPlus({Plus.GetCenter().X,Y+FooterY*.5f},44.f*Unit,CanLearn||Game->AbilityMenuOpen?Gold:Ivory);
-    Rect(X+4*Unit,Y+FooterY,W-8*Unit,Unit,EdgeColor);
-    Text(FString::Printf(TEXT("%d ОП"),Progress.AvailableXP(Game->Kills)),Plus.GetCenter().X,
-        Y+FooterY+2*Unit,CaptionSize,CanLearn?Gold:Ivory,true,CanLearn);
-    if(CanLearn)Rect(Plus.Max.X-8*Unit,Y+5*Unit,3*Unit,3*Unit,Gold);
+    DrawAbilityPlusSurface(*Canvas,Plus,Scale,CanLearn,GetWorld()->GetRealTimeSeconds());
+    AbilityPlus(Plus.GetCenter(),FEdgeDocks::CommandGlyphSize*Unit,CanLearn?Gold:Ivory);
 
     if(Game->AbilityMenuOpen)return;
     const float TooltipX=Docks.Abilities.Max.X+8.f;
     if(Tooltip!=E::None) {
         const auto& Spec=SiegeAbilitySpec(Tooltip);
         Frame(TooltipX,TooltipY-12,488,49,AbilityColor(Tooltip),.98f);
-        Text(Spec.Name,TooltipX+11,TooltipY-7,14,Ivory,false,true);
+        const FString Title=TooltipCooldown>0.f?FString::Printf(TEXT("%s · %d с"),Spec.Name,FMath::CeilToInt(TooltipCooldown)):Spec.Name;
+        Text(Title,TooltipX+11,TooltipY-7,14,Ivory,false,true);
         Text(Spec.Description,TooltipX+11,TooltipY+11,12,Muted);
     } else if(Hover) {
-        Frame(TooltipX,Y-2,180,29,Gold,.98f);
+        Frame(TooltipX,Y-2,180,29,CanLearn?Gold:EdgeColor,.98f);
         Text(TEXT("Изучить способности"),TooltipX+10,Y+3,13,Ivory);
     }
 }
@@ -158,7 +185,7 @@ void ASiegeHUD::AbilityMenu(const FEdgeDocks& Docks) {
     Text(TEXT("СПОСОБНОСТИ"),X+14,Y+11,19,Ivory,false,true);
     Text(FString::Printf(TEXT("ОПЫТ  %d"),Progress.AvailableXP(Game->Kills)),X+W-65,Y+14,14,Gold,true,true);
     Rect(X+13,Y+38,W-26,1,EdgeColor);
-    Text(TEXT("ЗАЩИТА"),X+14,Y+47,14,Teal,false,true);
+    Text(TEXT("ЗАЩИТА"),X+14,Y+47,14,AbilityDefenseBlue,false,true);
     Text(TEXT("АТАКА"),X+14,Y+177,14,Danger,false,true);
 
     E Hovered=E::None;
@@ -172,13 +199,23 @@ void ASiegeHUD::AbilityMenu(const FEdgeDocks& Docks) {
         const bool Learned=Progress.Find(Ability)!=nullptr;
         const bool Available=Game->CanLearnAbility(Ability);
         const bool Unlocked=Spec.Previous==E::None||Progress.Find(Spec.Previous);
-        const FLinearColor Accent=AbilityColor(Ability);
-        if(Spec.Previous!=E::None)Rect(Left-11,Top+33,11,2,Unlocked?Accent:EdgeColor);
-        ControlSurface(Left,Top,FEdgeDocks::SkillWidth,FEdgeDocks::SkillHeight,Accent,Hover,Learned,Unlocked);
+        const bool Defense=Ability<E::Artillery;
+        const FLinearColor Accent=Defense?AbilityDefenseBlue:Danger;
+        if(Spec.Previous!=E::None) {
+            const float Start=Docks.SkillTile(int32(Spec.Previous)).Max.X+2.f;
+            const float Tip=Left-2.f,Head=Tip-6.f,ArrowY=Top+33.f;
+            const FLinearColor Ink=Unlocked?Accent:Bronze.CopyWithNewOpacity(.83f);
+            Rect(Start,ArrowY-.8f,Head-Start+1.f,1.6f,Ink);
+            FCanvasTriangleItem Arrow(FVector2D(Head,ArrowY-4.f)*Scale,FVector2D(Tip,ArrowY)*Scale,
+                FVector2D(Head,ArrowY+4.f)*Scale,GWhiteTexture);
+            Arrow.BlendMode=SE_BLEND_Translucent;
+            Arrow.SetColor(Ink);
+            Canvas->DrawItem(Arrow);
+        }
+        DrawAbilitySkillSurface(*Canvas,Bounds,Scale,Defense,Learned,Hover);
         const float ArtSize=(FEdgeDocks::TileSize-2)*Docks.BuildScale;
         const FVector2D Art(Center-ArtSize*.5f,Top+4);
-        AbilityPortrait(Ability,Art,ArtSize);
-        if(!Unlocked)Rect(Art.X,Art.Y,ArtSize,ArtSize,GlassDark.CopyWithNewOpacity(.38f));
+        AbilityPortrait(Ability,FBox2D(Art,Art+FVector2D(ArtSize)),Unlocked?0.f:.38f);
 
         const FString Name=Spec.Name;
         int32 Wrap=Name.Len();

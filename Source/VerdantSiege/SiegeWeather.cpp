@@ -135,6 +135,8 @@ void ASiegeGameMode::CreateWeather()
     auto* Sun = GetWorld()->SpawnActor<ADirectionalLight>();
     WeatherSun = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
     WeatherSun->SetMobility(EComponentMobility::Movable);
+    // Keep the sun selected for forward lighting while the artillery dust light is active.
+    WeatherSun->SetForwardShadingPriority(1);
     Sun->SetActorRotation(FRotator(-41, -37, 0));
     WeatherSun->SetIntensity(3.5f);
     WeatherSun->SetLightColor(FLinearColor(1.f, .96f, .87f));
