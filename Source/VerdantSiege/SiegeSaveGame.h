@@ -77,7 +77,7 @@ public:
     static constexpr int32 ArmorVersion=20;
     static constexpr int32 AbilityVersion=21;
     static constexpr int32 WaveBalanceVersion=22;
-    static constexpr int32 CurrentVersion=WaveBalanceVersion;
+    static constexpr int32 CurrentVersion=23;
     UPROPERTY() int32 Version=CurrentVersion;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
@@ -116,4 +116,5 @@ public:
     UPROPERTY() TArray<float> CorpseExpirations;
     UPROPERTY() TArray<float> CorpseBurnExpirations;
     UPROPERTY() TArray<FSiegeTankWreck> TankWrecks;
+    UPROPERTY() TArray<FSiegeKronexDebris> KronexDebris;
 };

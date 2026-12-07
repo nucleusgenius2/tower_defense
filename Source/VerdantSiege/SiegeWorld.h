@@ -215,6 +215,22 @@ struct FSiegeTankWreck {
     float NextSmokeTime=0;
 };
 
+USTRUCT()
+struct FSiegeKronexDebris {
+    GENERATED_BODY()
+
+    static constexpr float SettleDuration=.26f;
+    UPROPERTY() int32 Piece=INDEX_NONE;
+    UPROPERTY() int32 BossId=0;
+    UPROPERTY() FTransform Pose;
+    UPROPERTY() FVector Velocity=FVector::ZeroVector;
+    UPROPERTY() FVector SpinAxis=FVector::UpVector;
+    UPROPERTY() float SettleRemaining=0.f;
+    UPROPERTY() bool Settled=false;
+    float LastTime=0.f;
+    float NextSmokeTime=0.f;
+};
+
 struct FSiegeTankBurnSprite {
     FTransform Transform;
     FVector2f FrameAndOpacity;
@@ -276,6 +292,8 @@ public:
     bool HasActiveKronex() const;
     bool CanLaunchKronexAttack() const;
     void LaunchKronexAttack();
+    bool CanPreviewFireLaser() const;
+    void PreviewFireLaser();
     void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f,float EntryX=MapEntranceX+65.f);
     void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
@@ -321,6 +339,7 @@ public:
     void SelectAbility(ESiegeAbility Ability);
     bool CastAbility(ESiegeAbility Ability,FVector2D Center=FVector2D::ZeroVector);
     void CancelAbilityInput();
+    void DrawStrikeReticle(ESiegeAbility Ability,FVector2D Center);
     FSiegeAbilityProgress AbilityProgress;
     bool AbilityMenuOpen=false;
     ESiegeAbility AimedAbility=ESiegeAbility::None;
@@ -401,6 +420,8 @@ public:
     TRingBuffer<FSiegeTankBurnSmoke> TankBurnSmoke;
     static constexpr int32 TankBurnPointCount=3;
     bool bTankRenderTransformsMoved=false;
+    UPROPERTY() TObjectPtr<UMaterialInterface> HunterDetailMaterial;
+    void SetHunterDetailEnabled(bool bEnabled);
     static constexpr float TankWreckBurnSeconds=15.f;
     static constexpr float TankWreckFadeSeconds=2.f;
     FVector HunterBurnPoints[TankBurnPointCount];
@@ -414,6 +435,20 @@ public:
     void DrawTankBurn(const FQuat& Billboard,const TArray<FSiegeTankBurnSprite>& Fire);
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> MissileWakeMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> ArtilleryWaveMesh;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> StrikeVisuals;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> StrikeReticle;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> ShieldDome;
+    void UpdateShieldDome();
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> StrikeBombers;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> StrikeBombs;
+    FVector StrikeBomberHardpoints[3];
+    UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> StrikeLights;
+    UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> SunShaftLights;
+    UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> SunShaftFog;
+    UPROPERTY() TObjectPtr<USoundWave> BombReleaseSound;
+    UPROPERTY() TObjectPtr<USoundWave> BombImpactSound;
+    UPROPERTY() TObjectPtr<USoundWave> BlackSunChargeSound;
+    UPROPERTY() TObjectPtr<USoundWave> BlackSunImpactSound;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> AirTrailMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankTrackMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankDustMesh;
@@ -463,19 +498,13 @@ public:
         int32 Finish=0;
         FVector Pivot=FVector::ZeroVector;
         FVector Sole=FVector::ZeroVector;
+        TArray<FVector3f> DebrisVertices;
     };
     TArray<FKronexPiece> KronexPieces;
     TArray<FTransform> KronexWalk;
     int32 KronexLoopStart=0,KronexFrameCount=0,KronexSampleRate=0;
     TMap<int32,TArray<FTransform>> KronexLastPose;
-    struct FKronexDebris {
-        int32 Piece;
-        FTransform Pose;
-        FVector Velocity,SpinAxis;
-        float SpawnTime,LastTime;
-        bool Settled=false;
-    };
-    TArray<FKronexDebris> KronexDebris;
+    TArray<FSiegeKronexDebris> KronexDebris;
     struct FBossSparkBurst {
         FVector Origin,Normal;
         float BirthTime;
@@ -484,6 +513,7 @@ public:
     void SpawnBossSparks(const FTransform& Part,const FSiegeBoss::FDamageSite& Site);
     void OnKronexDamaged(const FSiegeOrc& Unit,float PreviousHealth);
     void AddKronexBurn(FSiegeOrc& Unit,const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire);
+    void AddKronexDebrisBurn(const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire);
     static FVector KronexTowerContact(const FSiegePad& Tower);
     static FRotator KronexRoadHeading(float X);
     int32 KronexTargetPad(const FSiegeOrc& Unit) const;
@@ -593,9 +623,19 @@ private:
     void SpawnCopterExplosion(FVector Position);
     void SpawnCopterMissileImpact(FVector Position);
     void SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge = 0.f);
-    void SpawnArtilleryDust(FVector Position, float Age, bool bVeteran = false);
+    void SpawnArtilleryDust(FVector Position,float Age,bool bVeteran=false,float ScaleOverride=0.f,float PlaybackRate=1.f);
     void UpdateArtilleryDust(float Dt);
-    void SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride=0.f);
+    void SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride=0.f,
+        float PlaybackOverride=0.f,float EmissionOverride=0.f);
+    void ActivateCombatExplosion(UNiagaraComponent* Component, float EmissionWindow, float PlaybackRate,
+        bool bStopImmediately = false);
+    void LoadFireLaserPreview();
+    void UpdateFireLaserPreview(float Dt);
+    void ClearFireLaserPreview();
+    UNiagaraComponent* SpawnFireLaserEffect(UNiagaraSystem* System, const FVector& Position,
+        const FRotator& Rotation, float Scale, float EmissionWindow);
+    void SpawnSupportImpact(ESiegeAbility Ability,FVector Position,int32 Index);
+    void SpawnSunContact(FVector Position,int32 Index,bool bOrbital,float Strength=1.f);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
     void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
@@ -606,6 +646,16 @@ private:
     UFUNCTION() void OnCombatExplosionFinished(UNiagaraComponent* Component);
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> TankExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> TowerExplosion;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> FireLaserCore;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserProjectile;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserSmoke;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserSparks;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserImpact;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserShockwave;
+    TWeakObjectPtr<UNiagaraComponent> FireLaserTrail;
+    FVector FireLaserStart = FVector::ZeroVector;
+    FVector FireLaserTarget = FVector::ZeroVector;
+    float FireLaserAge = -1.f;
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> KronexExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryExplosion;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryGroundWave;
@@ -674,6 +724,10 @@ private:
     void ApplyEnemyDamage(int32 Index,float Amount,ESiegeDamageType Type,int32 SourceTowerId=0);
     void UpdateAbilities();
     void ImpactAbility(const FSiegeAbilityArea& Area,int32 Impact);
+    void ApplySunBlastDamage(const FSiegeAbilityArea& Area,FVector2D Center,float Radius,float PowerScale);
+    FVector SunRayContact(FVector2D Center,int32 Ray) const;
+    void PrimeStrikeMaterials();
+    void DrawStrikeEffects();
     float ShieldDamageMultiplier(const FSiegePad& Pad) const;
     bool EnemiesStopped() const {return AbilityProgress.TimeStopUntil>GameTime;}
     void VerifyAbilities(TFunctionRef<void(const TCHAR*,bool)> Check);

@@ -2,6 +2,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -20,6 +21,8 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
+#include "Materials/MaterialExpressionSceneDepth.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionPreSkinnedNormal.h"
@@ -27,6 +30,7 @@
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
+#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
@@ -48,7 +52,9 @@ namespace {
 constexpr int32 CorpseMaterialKind = 3;
 constexpr int32 HunterArmorMaterialKind = 27;
 constexpr int32 HunterLensGlowMaterialKind = 28;
+constexpr int32 HunterDetailMaterialKind = 29;
 constexpr int32 HunterWreckMaterialKind = 30;
+constexpr int32 HunterMotionArmorMaterialKind = 47;
 constexpr int32 KronexArmorMaterialKind = 37;
 constexpr int32 MeadowGrassMaterialKind = 38;
 constexpr int32 WoodlandLeafMaterialKind = 39;
@@ -57,6 +63,14 @@ constexpr int32 BlueTowerMaterialKind = 32;
 constexpr int32 FlamethrowerMaterialKind = 34;
 constexpr int32 MuzzleMaterialKind = 35;
 constexpr int32 HellcoreWaveMaterialKind = 36;
+constexpr int32 StrikeReticleMaterialKind = 40;
+constexpr int32 StrikeEnergyMaterialKind = 41;
+constexpr int32 StrikeCloudMaterialKind = 42;
+constexpr int32 SunVolumeMaterialKind = 43;
+constexpr int32 SunBeamSmokeMaterialKind = 44;
+constexpr int32 BomberWakeMaterialKind = 45;
+constexpr int32 VirexShieldMaterialKind = 46;
+constexpr int32 BomberFlameMaterialKind = 48;
 
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
@@ -241,6 +255,48 @@ UTexture2D* LoadArt(const FString& Name,bool Repeat,bool SRGB=true,TextureFilter
         }
     }
     T->UpdateResource();return T;
+}
+
+UTexture2D* LoadShieldDDS(const TCHAR* Name) {
+    TArray<uint8> Bytes;
+    const FString File=FPaths::ProjectContentDir()/TEXT("Art/TechFront")/Name;
+    if(!FFileHelper::LoadFileToArray(Bytes,*File)||Bytes.Num()<128||
+        FMemory::Memcmp(Bytes.GetData(),"DDS ",4)!=0||FMemory::Memcmp(Bytes.GetData()+84,"DXT5",4)!=0)return nullptr;
+    const auto ReadWord=[&](int32 Offset) {
+        uint32 Value=0;
+        FMemory::Memcpy(&Value,Bytes.GetData()+Offset,4);
+        return Value;
+    };
+    const uint32 Width=ReadWord(16),Height=ReadWord(12),MipCount=ReadWord(28);
+    if(ReadWord(4)!=124||Width==0||Height==0||Width>2048||Height>2048||
+        MipCount!=FMath::FloorLog2(FMath::Max(Width,Height))+1)return nullptr;
+
+    const auto MipBytes=[](uint32 W,uint32 H) { return ((W+3)/4)*((H+3)/4)*16; };
+    uint32 End=128;
+    for(uint32 Level=0;Level<MipCount;++Level)
+        End+=MipBytes(FMath::Max(1u,Width>>Level),FMath::Max(1u,Height>>Level));
+    if(End!=uint32(Bytes.Num()))return nullptr;
+
+    auto* Texture=UTexture2D::CreateTransient(Width,Height,PF_DXT5,NAME_None,
+        TConstArrayView64<uint8>(Bytes.GetData()+128,MipBytes(Width,Height)));
+    if(!Texture)return nullptr;
+    auto* Data=Texture->GetPlatformData();
+    uint32 Offset=128+MipBytes(Width,Height);
+    for(uint32 Level=1;Level<MipCount;++Level) {
+        const uint32 W=FMath::Max(1u,Width>>Level),H=FMath::Max(1u,Height>>Level),Size=MipBytes(W,H);
+        auto* Mip=new FTexture2DMipMap(W,H,1);
+        Mip->BulkData.Lock(LOCK_READ_WRITE);
+        FMemory::Memcpy(Mip->BulkData.Realloc(Size),Bytes.GetData()+Offset,Size);
+        Mip->BulkData.Unlock();
+        Data->Mips.Add(Mip);
+        Offset+=Size;
+    }
+    Texture->SRGB=false;
+    Texture->NeverStream=true;
+    Texture->Filter=TF_Trilinear;
+    Texture->AddressX=Texture->AddressY=TA_Wrap;
+    Texture->UpdateResource();
+    return Texture;
 }
 #if WITH_EDITOR
 template<class T>T* Expr(UMaterial* M) {auto* E=NewObject<T>(M);M->GetExpressionCollection().AddExpression(E);return E;}
@@ -694,6 +750,133 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
         return M;
     };
+    if(Kind==VirexShieldMaterialKind) {
+        M->SetShadingModel(MSM_Unlit);
+        M->BlendMode=BLEND_Additive;
+        auto* Effect=Expr<UMaterialExpressionCustom>(M);
+        Effect->OutputType=CMOT_Float4;
+        Effect->IncludeFilePaths.Add(TEXT("/VerdantSiege/VirexProtectiveField.ush"));
+        const auto Input=[&](const TCHAR* Label,UMaterialExpression* Expression) {
+            auto& Value=Effect->Inputs.AddDefaulted_GetRef();
+            Value.InputName=Label;
+            Value.Input.Connect(0,Expression);
+        };
+        const auto Scalar=[&](const TCHAR* Label,float DefaultValue) {
+            auto* Parameter=Expr<UMaterialExpressionScalarParameter>(M);
+            Parameter->ParameterName=Label;
+            Parameter->DefaultValue=DefaultValue;
+            Input(Label,Parameter);
+        };
+        for(const TCHAR* Label:{TEXT("ColorAtlas"),TEXT("SurfaceAtlas"),TEXT("CellTile")}) {
+            auto* Atlas=Expr<UMaterialExpressionTextureObjectParameter>(M);
+            Atlas->ParameterName=Label;
+            Atlas->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+            Atlas->SamplerType=SAMPLERTYPE_LinearColor;
+            Input(Label,Atlas);
+        }
+        Input(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        Input(TEXT("SurfaceNormal"),Expr<UMaterialExpressionPixelNormalWS>(M));
+        Input(TEXT("Eye"),Expr<UMaterialExpressionCameraVectorWS>(M));
+        auto* IntersectionDepth=Expr<UMaterialExpressionDepthFade>(M);
+        IntersectionDepth->OpacityDefault=1.f;
+        IntersectionDepth->FadeDistanceDefault=58.f;
+        Input(TEXT("IntersectionDepth"),IntersectionDepth);
+        auto* SunDirection=Expr<UMaterialExpressionVectorParameter>(M);
+        SunDirection->ParameterName=TEXT("SunDirection");
+        SunDirection->DefaultValue=FLinearColor(0,0,1);
+        Input(TEXT("SunDirection"),SunDirection);
+        Scalar(TEXT("DomeAge"),0.f);
+        Scalar(TEXT("DomeSway"),0.f);
+        Effect->Code=TEXT("return VSSiegeVirexProtectiveField(ColorAtlas,ColorAtlasSampler,SurfaceAtlas,SurfaceAtlasSampler,CellTile,CellTileSampler,UV,SurfaceNormal,Eye,SunDirection.rgb,DomeAge,DomeSway,IntersectionDepth);");
+
+        auto* Color=Expr<UMaterialExpressionComponentMask>(M);
+        Color->R=Color->G=Color->B=true;
+        Color->Input.Connect(0,Effect);
+        auto* Alpha=Expr<UMaterialExpressionComponentMask>(M);
+        Alpha->A=true;
+        Alpha->Input.Connect(0,Effect);
+        M->GetEditorOnlyData()->EmissiveColor.Connect(0,Color);
+        M->GetEditorOnlyData()->Opacity.Connect(0,Alpha);
+        return SaveMaterial();
+    }
+    if((Kind>=StrikeReticleMaterialKind&&Kind<=BomberWakeMaterialKind)||Kind==BomberFlameMaterialKind) {
+        M->SetShadingModel(MSM_Unlit);
+        M->BlendMode=Kind==StrikeEnergyMaterialKind||Kind==SunVolumeMaterialKind||Kind==BomberFlameMaterialKind?
+            BLEND_Additive:BLEND_Translucent;
+        M->TwoSided=true;
+        // The integration shader clips to scene depth, including when the eye is inside the proxy.
+        M->bDisableDepthTest=Kind==SunVolumeMaterialKind;
+        auto* Effect=Expr<UMaterialExpressionCustom>(M);
+        Effect->OutputType=CMOT_Float4;
+        Effect->IncludeFilePaths.Add(TEXT("/VerdantSiege/StrikeAbilities.ush"));
+        const auto Input=[&](const TCHAR* Label,UMaterialExpression* Expression,int32 Output=0) {
+            auto& Value=Effect->Inputs.AddDefaulted_GetRef();
+            Value.InputName=Label;
+            Value.Input.Connect(Output,Expression);
+        };
+        Input(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        auto* State=Expr<UMaterialExpressionTextureCoordinate>(M);
+        State->CoordinateIndex=1;
+        Input(TEXT("State"),State);
+        auto* Tint=Expr<UMaterialExpressionVertexColor>(M);
+        Input(TEXT("Tint"),Tint);
+        Input(TEXT("Coverage"),Tint,4);
+        if(Kind==SunVolumeMaterialKind) {
+            auto* Shape=Expr<UMaterialExpressionTextureCoordinate>(M);Shape->CoordinateIndex=2;
+            auto* Motion=Expr<UMaterialExpressionTextureCoordinate>(M);Motion->CoordinateIndex=3;
+            Input(TEXT("Shape"),Shape);
+            Input(TEXT("Motion"),Motion);
+            Input(TEXT("ProxyPosition"),Expr<UMaterialExpressionWorldPosition>(M));
+            Input(TEXT("EyePosition"),Expr<UMaterialExpressionCameraPositionWS>(M));
+            Input(TEXT("BackgroundDepth"),Expr<UMaterialExpressionSceneDepth>(M));
+            Input(TEXT("BoundsDepth"),Expr<UMaterialExpressionPixelDepth>(M));
+            Effect->Code=TEXT("return VSSiegeSunVolume(UV,State,Shape,Motion,ProxyPosition,EyePosition,BackgroundDepth,BoundsDepth,float4(Tint,Coverage));");
+        } else if(Kind==SunBeamSmokeMaterialKind) {
+            auto* Atlas=Expr<UMaterialExpressionTextureObjectParameter>(M);
+            Atlas->ParameterName=TEXT("SmokeAtlas");
+            Atlas->Texture=LoadObject<UTexture2D>(nullptr,
+                TEXT("/Game/NiagaraExplosion01/Textures/T_Smoke_SubUV_8x8_002.T_Smoke_SubUV_8x8_002"));
+            const auto* Texture=Cast<UTexture2D>(Atlas->Texture);
+            checkf(Texture&&Texture->GetSizeX()<=2048&&Texture->GetSizeY()<=2048,
+                TEXT("Black Sun requires the Niagara smoke atlas within the 2048-pixel limit"));
+            Atlas->AutoSetSampleType();
+            Input(TEXT("SmokeAtlas"),Atlas);
+            Input(TEXT("BackgroundDepth"),Expr<UMaterialExpressionSceneDepth>(M));
+            Input(TEXT("SpriteDepth"),Expr<UMaterialExpressionPixelDepth>(M));
+            Effect->Code=TEXT("return VSSiegeSunBeamSmoke(SmokeAtlas,SmokeAtlasSampler,UV,State,BackgroundDepth-SpriteDepth,float4(Tint,Coverage));");
+        } else if(Kind==BomberFlameMaterialKind) {
+            for(const TCHAR* ParameterName:{TEXT("JetNoise"),TEXT("JetMask")}) {
+                auto* Texture=Expr<UMaterialExpressionTextureObjectParameter>(M);
+                Texture->ParameterName=ParameterName;
+                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+                Texture->SamplerType=SAMPLERTYPE_LinearColor;
+                Input(ParameterName,Texture);
+            }
+            Effect->Code=TEXT("return VSSiegeBomberJet(JetNoise,JetNoiseSampler,JetMask,JetMaskSampler,UV,State,float4(Tint,Coverage));");
+        } else if(Kind==BomberWakeMaterialKind) {
+            auto* Pattern=Expr<UMaterialExpressionTextureObjectParameter>(M);
+            Pattern->ParameterName=TEXT("Pattern");
+            Pattern->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+            Pattern->SamplerType=SAMPLERTYPE_LinearColor;
+            Input(TEXT("Pattern"),Pattern);
+            Input(TEXT("Position"),Expr<UMaterialExpressionWorldPosition>(M));
+            Input(TEXT("BackgroundDepth"),Expr<UMaterialExpressionSceneDepth>(M));
+            Input(TEXT("SmokeDepth"),Expr<UMaterialExpressionPixelDepth>(M));
+            Effect->Code=TEXT("return VSSiegeBomberWake(Pattern,PatternSampler,UV,State,Position,BackgroundDepth-SmokeDepth);");
+        } else if(Kind==StrikeEnergyMaterialKind) {
+            Effect->Code=TEXT("return VSSiegeStrikeEnergy(UV,State,float4(Tint,Coverage));");
+        } else {
+            Effect->Code=Kind==StrikeReticleMaterialKind?TEXT("return VSSiegeStrikeArea(UV,State,float4(Tint,Coverage));"):
+                TEXT("return VSSiegeStrikeCloud(UV,State,float4(Tint,Coverage));");
+        }
+        auto* RGB=Expr<UMaterialExpressionComponentMask>(M);
+        RGB->R=RGB->G=RGB->B=true;RGB->Input.Connect(0,Effect);
+        auto* Alpha=Expr<UMaterialExpressionComponentMask>(M);
+        Alpha->A=true;Alpha->Input.Connect(0,Effect);
+        M->GetEditorOnlyData()->EmissiveColor.Connect(0,RGB);
+        M->GetEditorOnlyData()->Opacity.Connect(0,Alpha);
+        return SaveMaterial();
+    }
     if (Kind == WoodlandLeafMaterialKind) {
         BuildWoodlandMaterial(M);
         return SaveMaterial();
@@ -752,9 +935,17 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
             {{TEXT("Tint"),Tint},{TEXT("Strength"),Strength},{TEXT("Masks"),Masks}}));
         return SaveMaterial();
     }
-    if (Kind == HunterArmorMaterialKind || Kind == KronexArmorMaterialKind)
+    if (Kind == HunterArmorMaterialKind || Kind == KronexArmorMaterialKind || Kind == HunterMotionArmorMaterialKind)
     {
         BuildVehicleArmorMaterial(M,Kind==KronexArmorMaterialKind);
+        if(Kind==HunterMotionArmorMaterialKind) {
+            auto* Motion=Expr<UMaterialExpressionPerInstanceCustomData>(M);
+            Motion->DataIndex=2;
+            auto* Interpolator=Expr<UMaterialExpressionVertexInterpolator>(M);
+            Interpolator->Input.Connect(0,Motion);
+            auto* Responsiveness=Expr<UMaterialExpressionTemporalResponsivenessOutput>(M);
+            Responsiveness->Input.Connect(0,Interpolator);
+        }
         return SaveMaterial();
     }
     if (Kind == HunterLensGlowMaterialKind) {
@@ -773,6 +964,25 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
             "float halo = .22 * (1 - smoothstep(0, 1, radius));\n"
             "return float3(.86, .90, .39) * (core + halo);");
         M->GetEditorOnlyData()->EmissiveColor.Connect(0,Glow);
+        return SaveMaterial();
+    }
+    if (Kind == HunterDetailMaterialKind) {
+        M->MaterialDomain=MD_PostProcess;
+        M->BlendableLocation=BL_SceneColorAfterTonemapping;
+        auto* Detail=Expr<UMaterialExpressionCustom>(M);
+        Detail->OutputType=CMOT_Float3;
+        Detail->IncludeFilePaths.Add(TEXT("/VerdantSiege/HunterDetail.ush"));
+        for(const auto& Entry : {TPair<FName,ESceneTextureId>(TEXT("Color"),PPI_PostProcessInput0),
+                                 {TEXT("Stencil"),PPI_CustomStencil},{TEXT("TankDepth"),PPI_CustomDepth},
+                                 {TEXT("SceneDepth"),PPI_SceneDepth}}) {
+            auto* Texture=Expr<UMaterialExpressionSceneTexture>(M);
+            Texture->SceneTextureId=Entry.Value;
+            auto& Input=Detail->Inputs.AddDefaulted_GetRef();
+            Input.InputName=Entry.Key;
+            Input.Input.Connect(0,Texture);
+        }
+        Detail->Code=TEXT("return VSHunterDetail(Parameters, Color.rgb, Stencil.r, TankDepth.r, SceneDepth.r);");
+        M->GetEditorOnlyData()->EmissiveColor.Connect(0,Detail);
         return SaveMaterial();
     }
     if (Kind == 21)
@@ -1388,9 +1598,36 @@ void ASiegeGameMode::CreateMaterials() {
     SetTrailMaterial(TankTrackMesh, Get(TEXT("M_TankTrackMarks"), 25), Tread);
     PrimeVehicleTrailMaterials();
     WeaponFX->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
-    auto* HunterArmor=Get(TEXT("M_HunterArmor_R2"),HunterArmorMaterialKind);
+    auto* VehicleArmor=Get(TEXT("M_HunterArmor_R2"),HunterArmorMaterialKind);
+    auto* HunterArmor=Get(TEXT("M_HunterMotionArmor"),HunterMotionArmorMaterialKind);
+    HunterDetailMaterial=Get(TEXT("M_HunterDetail"),HunterDetailMaterialKind);
     TankLensGlows->SetMaterial(0,Get(TEXT("M_HunterLensGlow"),HunterLensGlowMaterialKind));
     auto* Model=Get(TEXT("M_TechFrontModels_R1"),15);
+    auto* DomeColor=LoadShieldDDS(TEXT("VirexShieldColor.dds"));
+    auto* DomeSurface=LoadShieldDDS(TEXT("VirexShieldSurface.dds"));
+    if(DomeColor&&DomeSurface) {
+        auto* DomeMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_VirexProtectiveField"),VirexShieldMaterialKind),this);
+        DomeMaterial->SetTextureParameterValue(TEXT("ColorAtlas"),DomeColor);
+        DomeMaterial->SetTextureParameterValue(TEXT("SurfaceAtlas"),DomeSurface);
+        DomeMaterial->SetTextureParameterValue(TEXT("CellTile"),LoadArt(TEXT("TechFront/VirexShieldCells.png"),true,false,TF_Trilinear));
+        ShieldDome->SetMaterial(0,DomeMaterial);
+    }
+    StrikeReticle->SetMaterial(0,Get(TEXT("M_StrikeReticle_R1"),StrikeReticleMaterialKind));
+    StrikeVisuals->SetMaterial(0,Get(TEXT("M_StrikeEnergy_R2"),StrikeEnergyMaterialKind));
+    StrikeVisuals->SetMaterial(1,Get(TEXT("M_StrikeCloud_R1"),StrikeCloudMaterialKind));
+    StrikeVisuals->SetMaterial(2,StrikeReticle->GetMaterial(0));
+    StrikeVisuals->SetMaterial(3,Get(TEXT("M_SunLightVolume_R1"),SunVolumeMaterialKind));
+    StrikeVisuals->SetMaterial(4,Get(TEXT("M_SunBeamSmoke"),SunBeamSmokeMaterialKind));
+    auto* BomberWake=UMaterialInstanceDynamic::Create(Get(TEXT("M_BomberWake"),BomberWakeMaterialKind),this);
+    BomberWake->SetTextureParameterValue(TEXT("Pattern"),TrailNoise);
+    StrikeVisuals->SetMaterial(SiegeStrike::BomberSmokeSection,BomberWake);
+    auto* BomberFlame=UMaterialInstanceDynamic::Create(Get(TEXT("M_BomberFlame"),BomberFlameMaterialKind),this);
+    auto* JetNoise=LoadArt(TEXT("TechFront/VirexJetNoise.jpg"),true,false,TF_Trilinear);
+    auto* JetMask=LoadArt(TEXT("TechFront/VirexJetMask.png"),false,false,TF_Bilinear);
+    BomberFlame->SetTextureParameterValue(TEXT("JetNoise"),JetNoise);
+    BomberFlame->SetTextureParameterValue(TEXT("JetMask"),JetMask);
+    Resources.Add(JetNoise);Resources.Add(JetMask);
+    StrikeVisuals->SetMaterial(SiegeStrike::BomberFlameSection,BomberFlame);
     auto* WreckBase=Get(TEXT("M_HunterWreck"),HunterWreckMaterialKind);
     auto* WreckSurface=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/Black.Black"));
     // The shared shader decodes all three channels from a colour texture.
@@ -1401,6 +1638,19 @@ void ASiegeGameMode::CreateMaterials() {
     WreckNormal->SRGB=false;
     WreckNormal->UpdateResource();
     Resources.Add(WreckNormal);
+    for(auto* Part:{StrikeBombers.Get(),StrikeBombs.Get()}) {
+        const bool Bomber=Part==StrikeBombers;
+        const FString Name=Bomber?TEXT("VirexBomber"):TEXT("VirexBomb");
+        auto* Mat=UMaterialInstanceDynamic::Create(Bomber?VehicleArmor:Model,this);
+        Mat->SetVectorParameterValue(TEXT("Team"),Bomber?FLinearColor(.165f,.175f,.19f):FLinearColor(.175f,.175f,.175f));
+        Mat->SetScalarParameterValue(TEXT("HunterDetails"),0.f);
+        Mat->SetTextureParameterValue(TEXT("DamageMap"),DamageMap);
+        Mat->SetTextureParameterValue(TEXT("Color"),LoadArt(TEXT("TechFront/")+Name+TEXT("Color.png"),true));
+        Mat->SetTextureParameterValue(TEXT("Surface"),LoadArt(TEXT("TechFront/")+Name+TEXT("Surface.png"),true,false));
+        Mat->SetTextureParameterValue(TEXT("NormalMap"),Bomber?
+            LoadArt(TEXT("TechFront/VirexBomberNormal.png"),true,false):WreckNormal);
+        Part->SetMaterial(0,Mat);
+    }
     const auto MakeWreckMaterial=[&](UTexture2D* Color) {
         auto* Material=UMaterialInstanceDynamic::Create(WreckBase,this);
         Material->SetTextureParameterValue(TEXT("Color"),Color);
@@ -1417,7 +1667,8 @@ void ASiegeGameMode::CreateMaterials() {
     KronexWreckMaterial=MakeWreckMaterial(LoadArt(TEXT("TechFront/KronexWreckColor.png"),true,false,TF_Trilinear));
     for(const TCHAR* Name:{TEXT("Hunter"),TEXT("Copter"),TEXT("AAMissile")}) {
         const bool IsMissile=FCString::Strcmp(Name,TEXT("AAMissile"))==0;
-        auto* Mat=UMaterialInstanceDynamic::Create(IsMissile?Model:HunterArmor,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
+        const bool IsHunter=FCString::Strcmp(Name,TEXT("Hunter"))==0;
+        auto* Mat=UMaterialInstanceDynamic::Create(IsMissile?Model:IsHunter?HunterArmor:VehicleArmor,this);Resources.Add(Mat);CombatModelMaterials.Add(Mat);
         if(IsMissile)
             Mat->SetVectorParameterValue(TEXT("Team"),FLinearColor(.055f,.13f,.40f));
         else

@@ -2,6 +2,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/HeterogeneousVolumeComponent.h"
+#include "Engine/Texture2D.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -52,7 +53,18 @@ void ASiegeGameMode::LoadCombatExplosions() {
         LoadExplosion(TEXT("/Game/NiagaraExplosion01/Hunter/NS_HunterDeath.NS_HunterDeath")),
         LoadExplosion(TEXT("/Game/NiagaraExplosion01/Hunter/NS_HunterDeathAlternate.NS_HunterDeathAlternate"))
     };
+    // Keep the 8x8 atlases resident so the short-lived fireball can use the full-resolution frames.
+    for (const TCHAR* Path : {
+        TEXT("/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015.T_Explosion_SubUV_8x8_015"),
+        TEXT("/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E.T_Explosion_SubUV_8x8_015_E")
+    }) {
+        if (auto* Atlas = LoadObject<UTexture2D>(nullptr, Path); Atlas && !Atlas->NeverStream) {
+            Atlas->NeverStream = true;
+            Atlas->UpdateResource();
+        }
+    }
     TowerExplosion = LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Ground/NS_TowerDeathPetals.NS_TowerDeathPetals"));
+    LoadFireLaserPreview();
     KronexExplosionSystems={
         LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_003.N_ExplosionAir_003")),
         LoadExplosion(TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_004.N_ExplosionAir_004"))
@@ -86,6 +98,10 @@ void ASiegeGameMode::LoadCombatExplosions() {
     ElectricImpactSound = LoadTechFrontSound(TEXT("Explosions"), TEXT("Electric_Impact"));
     InfantryDeathSound = LoadTechFrontSound(TEXT("Explosions"), TEXT("Infantry_Death"));
     CopterDeathSound = LoadTechFrontSound(TEXT("Explosions"), TEXT("Copter_Death"));
+    BombReleaseSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BombRelease"));
+    BombImpactSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BombImpact"));
+    BlackSunChargeSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BlackSunCharge"));
+    BlackSunImpactSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BlackSunImpact"));
     KronexBeamLoop=LoadTechFrontSound(TEXT("TowerShots"),TEXT("Mentaris_BuildBeam"));
     if(KronexBeamLoop)KronexBeamLoop->bLooping=true;
     ExplosionSoundAttenuation = NewObject<USoundAttenuation>(this);
@@ -109,7 +125,8 @@ bool ASiegeGameMode::CombatExplosionsCompiling() {
                                   TowerExplosion.Get(),
                                   ArtilleryExplosion.Get(), ArtilleryGroundWave.Get(), VeteranArtilleryExplosion.Get(),
                                   CopterFireball.Get(), CopterFireballAlternate.Get(),
-                                  CopterMissileFireball.Get(),
+                                  CopterMissileFireball.Get(), FireLaserProjectile.Get(), FireLaserSmoke.Get(), FireLaserSparks.Get(),
+                                  FireLaserImpact.Get(), FireLaserShockwave.Get(),
                                   KronexExplosionSystems[0].Get(),KronexExplosionSystems[1].Get()}) {
         if (!System) continue;
         System->PollForCompilationComplete();
@@ -164,21 +181,51 @@ void ASiegeGameMode::SpawnArtilleryExplosion(FVector Position, bool bVeteran, fl
     }
 }
 
-void ASiegeGameMode::SpawnArtilleryDust(FVector Position, float Age, bool bVeteran) {
+void ASiegeGameMode::SpawnSupportImpact(ESiegeAbility Ability,FVector Position,int32 Index) {
+    const bool Artillery=Ability==ESiegeAbility::Artillery;
+    const bool HeavyBomb=Index%3==0;
+    auto* Fireball=TankExplosionSystems[Index%2].Get();
+    const float FireballScale=Artillery?(Index==1?1.85f:2.25f):(HeavyBomb?1.95f:1.58f);
+    SpawnCombatExplosion(Fireball,Position+FVector(0,0,18),FireballScale,.72f,4.5f);
+    if(Artillery||HeavyBomb) {
+        const FVector Offset=Index%2==0?FVector(44,-28,17):FVector(-52,30,12);
+        const FVector Lobe=WorldAt(Position.X+Offset.X,Position.Y+Offset.Y,Offset.Z);
+        SpawnCombatExplosion(TowerExplosion,Lobe,Artillery?4.9f:4.05f,.71f,3.4f);
+    }
+    SpawnCombatExplosion(ArtilleryGroundWave,Position,Artillery?2.75f:2.20f,.76f,1.30f);
+    SpawnArtilleryDust(Position,0.f,false,Artillery?1.15f:(HeavyBomb?.98f:.78f),.58f);
+    PlayCombatSound(Artillery?ArtilleryImpactSound.Get():BombImpactSound.Get(),Position,Artillery?1.f:.85f);
+}
+
+void ASiegeGameMode::SpawnSunContact(FVector Position,int32 Index,bool bOrbital,float Strength) {
+    // Alternate the broad Hunter fireball, the longer layered Hunter burst and the tower petals.
+    constexpr float Scales[]={.96f,1.10f,2.95f};
+    const int32 Style=Index%UE_ARRAY_COUNT(Scales);
+    auto* System=Style==2?TowerExplosion.Get():TankExplosionSystems[Style].Get();
+    const float Scale=Scales[Style]*(bOrbital?FMath::Lerp(.47f,.76f,Strength):1.f);
+    SpawnCombatExplosion(System,Position+FVector(0,0,bOrbital?15.f:25.f),Scale,.88f,1.45f);
+    if(!bOrbital&&Index%3==0)SpawnCombatExplosion(ArtilleryGroundWave,Position,1.30f,.88f,.70f);
+    if(!bOrbital&&Index%9==0)SpawnArtilleryDust(Position,0.f,false,.57f,.72f);
+    if(!bOrbital&&(Index==0||Index==16||Index==33||Index==49))
+        PlayCombatSound(TankDeathSounds[Index%TankDeathSounds.Num()],Position,.69f);
+}
+
+void ASiegeGameMode::SpawnArtilleryDust(FVector Position,float Age,bool bVeteran,float ScaleOverride,float PlaybackRate) {
     if (!ArtilleryDustClass) return;
     const FVector Ground = WorldAt(Position.X, Position.Y, 0.f);
     AActor* Burst = GetWorld()->SpawnActor<AActor>(ArtilleryDustClass, Ground, FRotator::ZeroRotator);
     if (!Burst) return;
     UHeterogeneousVolumeComponent* Dust = Burst->FindComponentByClass<UHeterogeneousVolumeComponent>();
-    if (!ensure(Dust) || Age * Dust->FrameRate >= Dust->EndFrame + 1.f) {
+    if (!ensure(Dust) || Age * (Dust->FrameRate*PlaybackRate) >= Dust->EndFrame + 1.f) {
         Burst->Destroy();
         return;
     }
     // Keep the original component synchronized with the game's pause and speed controls.
     Dust->SetPlaying(false);
+    Dust->SetFrameRate(Dust->FrameRate*PlaybackRate);
     Dust->SetFrame(FMath::FloorToFloat(Age * Dust->FrameRate));
     const FTransform Authored = Dust->GetRelativeTransform();
-    const float Scale = bVeteran ? VeteranArtilleryDustScale : ArtilleryDustScale;
+    const float Scale = ScaleOverride>0.f?ScaleOverride:bVeteran?VeteranArtilleryDustScale:ArtilleryDustScale;
     Dust->SetWorldTransform(FTransform(Authored.GetRotation(), Ground + Authored.GetLocation() * Scale,
         Authored.GetScale3D() * Scale));
     Dust->SetLightingChannels(false, true, false);
@@ -276,7 +323,8 @@ void ASiegeGameMode::PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const {
         1.f, 0.f, ExplosionSoundAttenuation, bMachineGun ? MachineGunShotConcurrency.Get() : TowerShotConcurrency.Get());
 }
 
-void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride) {
+void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride,
+    float PlaybackOverride,float EmissionOverride) {
     if (!System) return;
 
     float Scale = 1.f;
@@ -290,25 +338,32 @@ void ASiegeGameMode::SpawnCombatExplosion(UNiagaraSystem* System,FVector Positio
     if (bCopterMissileImpact) Scale = CopterMissileImpactScale;
     if (ScaleOverride>0.f) Scale=ScaleOverride;
     UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-        this, System, Position, FRotator::ZeroRotator, bGroundWave ? ArtilleryGroundWaveScale : FVector(Scale),
+        this, System, Position, FRotator::ZeroRotator, bGroundWave ? ArtilleryGroundWaveScale*Scale : FVector(Scale),
         true, false, ENCPoolMethod::AutoRelease);
     if (!Component) return;
 
     // The refraction materials read the center and visual radius from primitive data.
     if (bArtillery) {
-        Component->SetCustomPrimitiveDataVector4(0, FVector4(Position.X, Position.Y, ArtilleryRefractionRadius, 0.));
+        Component->SetCustomPrimitiveDataVector4(0,FVector4(Position.X,Position.Y,ArtilleryRefractionRadius*Scale/ArtilleryExplosionScale,0.));
     }
     float EmissionWindow = HunterEmissionWindow;
     if (bArtillery || bGroundWave) EmissionWindow = ArtilleryEmissionWindow;
     if (bCopterExplosion) EmissionWindow = CopterBurstDuration;
     if (bCopterMissileImpact) EmissionWindow = CopterMissileBurstDuration;
+    if(EmissionOverride>0.f)EmissionWindow=EmissionOverride;
+    const float PlaybackRate=PlaybackOverride>0.f?PlaybackOverride:
+        bCopterMissileImpact?CopterMissilePlaybackRate:bCopterExplosion?CopterExplosionPlaybackRate:1.f;
+    ActivateCombatExplosion(Component, EmissionWindow, PlaybackRate, bCopterExplosion || bCopterMissileImpact);
+}
+
+void ASiegeGameMode::ActivateCombatExplosion(UNiagaraComponent* Component, float EmissionWindow,
+    float PlaybackRate, bool bStopImmediately) {
     FTimerHandle& StopTimer = ActiveCombatExplosions.Add(Component);
     // Some archive emitters persist after deactivation. Bound their lifetime so the pool can reclaim them.
-    const auto Stop = bCopterExplosion || bCopterMissileImpact ? &UNiagaraComponent::DeactivateImmediate : &UNiagaraComponent::Deactivate;
+    const auto Stop = bStopImmediately ? &UNiagaraComponent::DeactivateImmediate : &UNiagaraComponent::Deactivate;
     GetWorldTimerManager().SetTimer(StopTimer, Component, Stop, EmissionWindow / Speed, false);
     if (Paused || MenuOpen) GetWorldTimerManager().PauseTimer(StopTimer);
     Component->OnSystemFinished.AddDynamic(this, &ASiegeGameMode::OnCombatExplosionFinished);
-    const float PlaybackRate = bCopterMissileImpact ? CopterMissilePlaybackRate : bCopterExplosion ? CopterExplosionPlaybackRate : 1.f;
     Component->SetCustomTimeDilation(Speed * PlaybackRate);
     Component->Activate();
     Component->SetPaused(Paused || MenuOpen);
@@ -346,12 +401,14 @@ void ASiegeGameMode::UpdateCombatExplosionClock(float PreviousSpeed) {
 }
 
 void ASiegeGameMode::OnCombatExplosionFinished(UNiagaraComponent* Component) {
+    if (FireLaserTrail.Get() == Component) FireLaserTrail.Reset();
     Component->OnSystemFinished.RemoveDynamic(this, &ASiegeGameMode::OnCombatExplosionFinished);
     if (FTimerHandle* StopTimer = ActiveCombatExplosions.Find(Component)) GetWorldTimerManager().ClearTimer(*StopTimer);
     ActiveCombatExplosions.Remove(Component);
 }
 
 void ASiegeGameMode::ClearCombatExplosions() {
+    ClearFireLaserPreview();
     for (const auto& [Dust, Age] : ActiveArtilleryDust) Dust->GetOwner()->Destroy();
     ActiveArtilleryDust.Reset();
     if (ArtilleryDustLight) ArtilleryDustLight->SetVisibility(false);

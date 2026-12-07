@@ -127,6 +127,18 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
             !FMath::IsFinite(Wreck.ExpiresAt)||Wreck.ExpiresAt<PreviousExpiry)return false;
         PreviousExpiry=Wreck.ExpiresAt;
     }
+    const uint64 DetachableParts=FKronexBoss::DetachedParts(FKronexBoss::DamageStageCount);
+    TSet<uint64> DebrisIds;
+    for(const auto& Debris:Save->KronexDebris) {
+        if(Debris.Piece<0||Debris.Piece>=64||!(DetachableParts&(1ull<<Debris.Piece))||
+            Debris.BossId<=0||Debris.BossId>Save->TotalSpawned||Debris.Pose.ContainsNaN()||
+            !Debris.Pose.GetRotation().IsNormalized()||Debris.Velocity.ContainsNaN()||!Debris.SpinAxis.IsNormalized()||
+            !FMath::IsFinite(Debris.SettleRemaining)||Debris.SettleRemaining<0.f||
+            Debris.SettleRemaining>FSiegeKronexDebris::SettleDuration||(Debris.Settled&&Debris.SettleRemaining>0.f))return false;
+        bool Duplicate=false;
+        DebrisIds.Add((uint64(Debris.BossId)<<32)|uint32(Debris.Piece),&Duplicate);
+        if(Duplicate)return false;
+    }
     return true;
 }
 
@@ -241,6 +253,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     Save->CorpseExpirations=CorpseExpirations;
     Save->CorpseBurnExpirations=CorpseBurnExpirations;
     Save->TankWrecks=TankWrecks;
+    Save->KronexDebris=KronexDebris;
     TArray<uint8> Bytes;
     // Write a sibling file first so a failed save preserves the previous slot.
     const FString Pending=Path+TEXT(".pending");
@@ -378,6 +391,11 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
     for(auto& Wreck:TankWrecks) {
         Wreck.Transform.SetScale3D(FVector(Wreck.KronexDamageStage==INDEX_NONE?TankScale:KronexScale));
         AddWreckInstances(Wreck);
+    }
+    KronexDebris=MoveTemp(Save->KronexDebris);
+    for(auto& Debris:KronexDebris) {
+        Debris.Pose.SetScale3D(FVector(KronexScale));
+        Debris.LastTime=GameTime;
     }
     CameraFocus=Save->CameraFocus;CameraOrbit=Save->CameraOrbit;CameraZoom=Save->CameraZoom;
     ClampCameraFocus();

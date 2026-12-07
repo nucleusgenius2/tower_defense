@@ -395,6 +395,9 @@ void ASiegeHUD::EnemyStatus(float Height,bool InspectHoveredEnemy) {
         const float Offset=Unit.Kind==FSiegeOrc::KronexKind?190.f:60.f;
         return Project(Game->EnemyLocation(Unit)+FVector(0,0,Offset),Screen);
     };
+    const auto ShowsCharge=[](const FSiegeOrc& Unit) {
+        return Unit.TeslaCharge>0&&Unit.ArmorType()==ESiegeArmorType::Experimental;
+    };
 
     const FSiegeOrc* Hovered=nullptr;
     double Nearest=1.;
@@ -408,26 +411,16 @@ void ASiegeHUD::EnemyStatus(float Height,bool InspectHoveredEnemy) {
                 if(Distance<Nearest){Nearest=Distance;Hovered=&Unit;}
             }
         }
-        if(Unit.ArmorType()!=ESiegeArmorType::Experimental)continue;
+        if(!ShowsCharge(Unit))continue;
         FVector2D Anchor;
         if(!StatusAnchor(Unit,Anchor)||Anchor.X<0||Anchor.X>1600||Anchor.Y<0||Anchor.Y>Height)continue;
         const float X=FMath::Clamp(float(Anchor.X),76.f,1524.f),Y=FMath::Clamp(float(Anchor.Y),50.f,Height-25.f);
-        const float StunLeft=Unit.StunTimeLeft(Game->GameTime),Cooldown=Unit.NextStunTime-Game->GameTime;
-        FString Label=FString::Printf(TEXT("Заряд %d / %d"),Unit.TeslaCharge,FSiegeOrc::TeslaHitsToStun);
-        float Fill=float(Unit.TeslaCharge)/FSiegeOrc::TeslaHitsToStun;
-        FLinearColor Ink=Teal;
-        if(StunLeft>0.f) {
-            Label=FString::Printf(TEXT("Оглушение %.1f с"),StunLeft);
-            Fill=StunLeft/FSiegeOrc::StunDuration;
-        } else if(Cooldown>0.f) {
-            Label=FString::Printf(TEXT("Защита от стана %.1f с"),Cooldown);
-            Fill=Cooldown/(FSiegeOrc::StunInterval-FSiegeOrc::StunDuration);
-            Ink=Muted;
-        }
-        Frame(X-75,Y-22,150,25,Ink,.94f);
+        const FString Label=FString::Printf(TEXT("Заряд %d / %d"),Unit.TeslaCharge,FSiegeOrc::TeslaHitsToStun);
+        const float Fill=float(Unit.TeslaCharge)/FSiegeOrc::TeslaHitsToStun;
+        Frame(X-75,Y-22,150,25,Teal,.94f);
         DrawCombatIcon(int32(ESiegeDamageType::Electric),{X-62,Y-10},22);
-        Text(Label,X-49,Y-19,10,Ink);
-        Meter(X-49,Y-6,117,5,Fill,Ink);
+        Text(Label,X-49,Y-19,10,Teal);
+        Meter(X-49,Y-6,117,5,Fill,Teal);
     }
     if(Hovered) {
         FVector2D Anchor;
@@ -435,7 +428,7 @@ void ASiegeHUD::EnemyStatus(float Height,bool InspectHoveredEnemy) {
         const ESiegeArmorType Armor=Hovered->ArmorType();
         const auto& Style=ArmorLabel(Armor);
         const float X=FMath::Clamp(float(Anchor.X),107.f,1493.f);
-        const float Y=FMath::Clamp(float(Anchor.Y),56.f,Height-25.f)-(Armor==ESiegeArmorType::Experimental?50.f:26.f);
+        const float Y=FMath::Clamp(float(Anchor.Y),56.f,Height-25.f)-(ShowsCharge(*Hovered)?50.f:26.f);
         Frame(X-106,Y,212,26,Style.Ink,.96f);
         DrawCombatIcon(ArmorIconOffset+int32(Armor),{X-91,Y+13},24);
         Text(Style.Label,X-74,Y+6,11,Style.Ink);
@@ -573,6 +566,13 @@ void ASiegeHUD::DrawHUD() {
     const bool OverResources=Mouse.X>=ResourceX&&Mouse.X<=ResourceX+ResourceW&&Mouse.Y>=ResourceY&&Mouse.Y<=ResourceY+ResourceH;
     const bool OverWeather=Mouse.X>=WeatherX&&Mouse.X<=WeatherX+2*WeatherW+WeatherGap
         &&Mouse.Y>=WeatherY&&Mouse.Y<=WeatherY+WeatherH;
+    constexpr float PreviewW=2*WeatherW+WeatherGap,FireLaserButtonY=WeatherY+WeatherH+8.f;
+    const FBox2D FireLaserButton({WeatherX,FireLaserButtonY},{WeatherX+PreviewW,FireLaserButtonY+WeatherH});
+    const bool OverFireLaserButton=FEdgeDocks::Contains(FireLaserButton,Mouse);
+    if(MenuButton(TEXT("Огненный лазер"),WeatherX,FireLaserButtonY,PreviewW,WeatherH,false,Game->CanPreviewFireLaser())) {
+        Game->PreviewFireLaser();
+    }
+    if(OverFireLaserButton)WasClick=false;
     const bool ShowBossAttack=!Game->Stress&&!Game->Finished&&Game->HasActiveKronex();
     const bool ShowWaveTimer=!ShowBossAttack&&!Game->Stress&&!Game->Finished&&Game->Wave==0;
     const float WavesW=ShowWaveTimer?478.f:(Game->Stress?216.f:374.f);
@@ -581,7 +581,7 @@ void ASiegeHUD::DrawHUD() {
     const bool OverWaves=Mouse.X>=WavesX&&Mouse.X<=WavesX+WavesW&&Mouse.Y>=WavesY&&Mouse.Y<=WavesY+WavePanelH;
     constexpr float ControlsX=1252,ControlW=156,ControlH=34,ControlsGap=10;
     const float SpeedX=ControlsX+ControlW+ControlsGap,ControlsY=H-145;
-    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverFireLaserButton||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
         ||(Mouse.X>=ControlsX&&Mouse.X<=SpeedX+ControlW&&Mouse.Y>=ControlsY&&Mouse.Y<=ControlsY+ControlH);
     const bool bPointerInWorld=HasMouse&&!OverUI;
     Game->UpdatePlacement(FVector2D(MX,MY),bPointerInWorld);

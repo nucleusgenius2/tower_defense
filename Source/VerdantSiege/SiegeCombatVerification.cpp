@@ -182,7 +182,9 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("damage fire stays off at 30 percent and never starts on copters"),
         TankDamageFire->GetInstanceCount()==0 && TankBurnSmoke.IsEmpty());
     const auto& TankData=TankBodies->PerInstanceSMCustomData;
-    const bool CleanAtThreshold=TankData.Num()==4&&TankData[1]==0.f&&TankData[3]==0.f;
+    const int32 TankDataStride=TankBodies->NumCustomDataFloats;
+    const int32 SecondTankScorch=TankDataStride+1;
+    const bool CleanAtThreshold=TankData.Num()==2*TankDataStride&&TankData[1]==0.f&&TankData[SecondTankScorch]==0.f;
     const auto& CopterData=Copters->PerInstanceSMCustomData;
     Check(TEXT("a critically damaged copter receives the damage texture without ground fire"),
         CopterData.Num()==2&&CopterData[1]==1.f&&TankDamageFire->GetInstanceCount()==0);
@@ -195,7 +197,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("Hunter tanks emit fire from several points and smoke below 30 percent"),
         TankDamageFire->GetInstanceCount()>=4 && TankDamageSmoke->GetInstanceCount()==2);
     Check(TEXT("each Hunter carries an independent soot strength below the burn threshold"),
-        CleanAtThreshold&&TankData.Num()==4&&TankData[1]>.8f&&TankData[3]>TankData[1]);
+        CleanAtThreshold&&TankData.Num()==2*TankDataStride&&TankData[1]>.8f&&TankData[SecondTankScorch]>TankData[1]);
     auto FlameUp=[&]() {
         FTransform Transform;
         return TankDamageFire->GetInstanceTransform(0,Transform)?-Transform.GetUnitAxis(EAxis::Y):FVector::ZeroVector;
@@ -434,6 +436,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
             LoadedShots.Add(Sound.Get());
         }
         AllShotSounds&=Shots&&Shots->Variants.Num()==ExpectedShots&&TowerSamples.Num()==ExpectedShots;
+        if(Kind==1)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
         UpdateTowers(.11f);
         const bool Delayed=bMachineGun||Kind==1||Kind==3;
         if(Delayed)Check(*FString::Printf(TEXT("type %d projectile does not deal early damage"),Kind),Orcs[0].Health==10000&&Orcs[1].Health==10000&&Orcs[2].Health==10000);
@@ -446,9 +449,11 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         Check(*FString::Printf(TEXT("type %d applies exact damage with correct ground air and splash isolation"),Kind),OK);
         if(ExpectedShots>1) {
             ShotSoundsCycle&=Pads[0].NextShotSound==1;
+            if(Kind==1)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
             UpdateTowers(.01f);
             ShotSoundsCycle&=Pads[0].NextShotSound==1;
             for(int32 Shot=2;Shot<=ExpectedShots+1;++Shot) {
+                if(Kind==1)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
                 UpdateTowers(TowerReload(Kind,1));
                 ShotSoundsCycle&=Pads[0].NextShotSound==Shot%ExpectedShots;
             }
@@ -904,8 +909,33 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("Kronex expires independently of a newer Hunter wreck"),
         WreckPartCount()==0&&TankWrecks.Num()==1&&TankWrecks[0].KronexDamageStage==INDEX_NONE&&
         HunterWrecks->GetInstanceCount()==1&&TankDamageFire->GetInstanceCount()>=2);
+    UpdateWaveProgress(0.f);
+    for(int32 Frame=0;Frame<40;++Frame) {
+        GameTime+=.05f;
+        RefreshCombatMeshes();
+    }
+    const auto Landed=KronexDebris;
+    GameTime+=24.f;
+    RefreshCombatMeshes();
+    bool DebrisPersisted=Landed.Num()==9&&KronexDebris.Num()==Landed.Num();
+    for(int32 Index=0;DebrisPersisted&&Index<Landed.Num();++Index) {
+        const auto& Part=KronexDebris[Index];
+        FTransform RenderPose;
+        DebrisPersisted=Landed[Index].Settled&&Part.Settled&&Part.Pose.Equals(Landed[Index].Pose)&&
+            KronexMeshes[Part.Piece]->GetInstanceTransform(0,RenderPose)&&RenderPose.Equals(Part.Pose,.01);
+        double GroundClearance=TNumericLimits<double>::Max();
+        for(const FVector3f& Vertex:KronexPieces[Part.Piece].DebrisVertices) {
+            const FVector Position=Part.Pose.TransformPosition(FVector(Vertex));
+            GroundClearance=FMath::Min(GroundClearance,Position.Z-Height(Position.X,Position.Y));
+        }
+        DebrisPersisted&=FMath::IsNearlyZero(GroundClearance,.01);
+    }
+    Check(TEXT("detached Kronex parts remain grounded and burn after victory and wreck cleanup"),
+        Finished&&DebrisPersisted&&TankWrecks.IsEmpty()&&TankDamageFire->GetInstanceCount()==Landed.Num());
 
     Reset();Wave=29;StartWave();
+    Check(TEXT("a new mission clears the detached boss parts and their fires"),
+        KronexDebris.IsEmpty()&&TankDamageFire->GetInstanceCount()==0);
     const float CombinedInterval=WaveRank(WaveFormation()).Interval();
     const int32 CombinedRankSize=WaveRank(WaveFormation()).Size;
     bool ContinuousConvoy=true;
@@ -1177,12 +1207,23 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         !UpperAfter.GetRotation().Equals(UpperBefore.GetRotation()) &&
         UpperAfter.GetRotation().Equals(LowerAfter.GetRotation().Inverse()) &&
         UpperAfter.GetLocation().Equals(LowerAfter.GetLocation()));
-    Check(TEXT("moving vehicles render without a separate custom-depth pass"),
-        !TankBodies->bRenderCustomDepth && !HunterRoadWheels->bRenderCustomDepth && !HunterSprockets->bRenderCustomDepth &&
+    Check(TEXT("moving Hunter hull and wheels are tagged for the detail pass"),
+        TankBodies->bRenderCustomDepth && HunterRoadWheels->bRenderCustomDepth && HunterSprockets->bRenderCustomDepth &&
+        TankBodies->CustomDepthStencilValue==1 && HunterRoadWheels->CustomDepthStencilValue==1 &&
+        HunterSprockets->CustomDepthStencilValue==1 &&
         !Copters->bRenderCustomDepth && !CopterUpperRotors->bRenderCustomDepth && !CopterLowerRotors->bRenderCustomDepth);
+    const auto HunterRespondsToMotion=[](const UInstancedStaticMeshComponent* Mesh) {
+        return Mesh->PerInstanceSMCustomData.IsValidIndex(2)&&Mesh->PerInstanceSMCustomData[2]==1.f;
+    };
+    Check(TEXT("moving Hunter hull, road wheels and sprockets reject temporal history"),
+        HunterRespondsToMotion(TankBodies)&&HunterRespondsToMotion(HunterRoadWheels)&&HunterRespondsToMotion(HunterSprockets));
     RefreshCombatMeshes();
     Check(TEXT("Hunter motion history settles when the same tank pose is rendered again"),
         HasTankTransform && TankBodies->GetInstancePrevTransform(0,TankPrevious) && TankPrevious.Equals(TankAfter));
+    Check(TEXT("Hunter detail pass stops when the hull and wheels stop"),
+        !TankBodies->bRenderCustomDepth && !HunterRoadWheels->bRenderCustomDepth && !HunterSprockets->bRenderCustomDepth);
+    Check(TEXT("stationary Hunter hull and wheels resume temporal accumulation"),
+        !HunterRespondsToMotion(TankBodies)&&!HunterRespondsToMotion(HunterRoadWheels)&&!HunterRespondsToMotion(HunterSprockets));
     FTransform StillWheel, StillRotor;
     Check(TEXT("refreshing without a simulation step holds the belt, wheels and rotors in place"),
         !TankBodies->PerInstanceSMCustomData.IsEmpty() && TankBodies->PerInstanceSMCustomData[0]==ScrollAfter &&
@@ -1194,8 +1235,9 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         AirTrails.IsEmpty() && TankDust.IsEmpty() && !TankTracks.IsEmpty() && TankTracks.First().Corners[0]==FirstMark);
     auto* HunterArmor=CombatModelMaterials[0].Get();
     auto* CopterArmor=CombatModelMaterials[1].Get();
-    Check(TEXT("copter and Hunter use the same metal shader and team palette"),
-        CopterArmor->GetMaterial()==HunterArmor->GetMaterial() &&
+    Check(TEXT("Hunter and copter use the same team palette and only Hunter rejects temporal history"),
+        HunterArmor->GetMaterial()->GetFName()==TEXT("M_HunterMotionArmor") &&
+        CopterArmor->GetMaterial()->GetFName()==TEXT("M_HunterArmor_R2") &&
         CopterArmor->K2_GetVectorParameterValue(TEXT("Team"))==HunterArmor->K2_GetVectorParameterValue(TEXT("Team")) &&
         CopterUpperRotors->GetMaterial(0)==CopterArmor && CopterLowerRotors->GetMaterial(0)==CopterArmor);
     Camera->SetWorldTransform(TrailCamera);
@@ -1817,11 +1859,20 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
         Orcs[0].KronexTowersBurned=2;
         const int32 LockedTower=Orcs[0].KronexTargetTowerId;
         const float TowerHealth=Pads[0].Health;
+        const auto FlyingParts=KronexDebris;
         const bool BossSaved=SaveSlot(3);
         const bool BossLoaded=BossSaved&&LoadSlot(3)&&Orcs.Num()==1;
         Check(TEXT("Kronex reload keeps damage stages, target lock and its remaining tower budget"),BossLoaded&&BurnTargetReady&&
             Orcs[0].KronexFiring&&Orcs[0].KronexTargetTowerId==LockedTower&&LockedTower==Pads[0].TowerId&&Pads[0].Health==TowerHealth&&
             Orcs[0].KronexTowersBurned==2&&TankDamageFire->GetInstanceCount()==4);
+        bool DebrisLoaded=BossLoaded&&FlyingParts.Num()==5&&KronexDebris.Num()==FlyingParts.Num();
+        for(int32 Index=0;DebrisLoaded&&Index<FlyingParts.Num();++Index) {
+            const auto& Before=FlyingParts[Index];
+            const auto& After=KronexDebris[Index];
+            DebrisLoaded=!Before.Settled&&!After.Settled&&After.Piece==Before.Piece&&After.BossId==Before.BossId&&
+                After.Pose.Equals(Before.Pose)&&After.Velocity.Equals(Before.Velocity)&&After.SpinAxis.Equals(Before.SpinAxis);
+        }
+        Check(TEXT("saving and loading preserves detached parts in flight"),DebrisLoaded);
         for(int32 Hit=0;Hit<ExpectedTeslaHits-1;++Hit)Damage(0,1.f,TeslaTower);
         const bool ChargeLoaded=SaveSlot(3)&&LoadSlot(3)&&Orcs.Num()==1&&Orcs[0].TeslaCharge==ExpectedTeslaHits-1;
         Damage(0,1.f,TeslaTower);
@@ -1959,6 +2010,15 @@ void ASiegeGameMode::ReviewCombat() {
             FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("KronexDeath_%02d.png"),KronexPreviewFrame),false,false);
         if(KronexPreviewFrame==161)
             FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexWreck.png"),false,false);
+        if(KronexPreviewFrame==164) {
+            Wave=TutorialWaveCount;
+            UpdateWaveProgress(0.f);
+            GameTime+=24.f;
+            ClearCombatExplosions();
+            UpdateCrowd();
+            UpdateWeaponFX(0.f);
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("KronexDebrisAfterVictory.png"),false,false);
+        }
         ++KronexPreviewFrame;
         return;
     }

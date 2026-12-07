@@ -211,6 +211,15 @@ FVector ShellPosition(const FSiegeEffect& E,float T) {
     return FMath::Lerp(E.A,E.B,T)+FVector(0,0,4*T*(1-T)*ShellArcHeight(E.A,E.B));
 }
 
+constexpr double SupportArc=11100.;
+
+FVector SupportShellPosition(FVector Origin,FVector Impact,double Progress) {
+    const double Remaining=1.-Progress;
+    FVector At=FMath::Lerp(Impact,Origin,Remaining*Remaining*Remaining);
+    At.Z=FMath::Lerp(Origin.Z,Impact.Z,Progress)+SupportArc*Progress*Remaining;
+    return At;
+}
+
 float HellcoreWaveFront(float Age) {
     return FMath::Lerp(.18f, 1.f, 1.f - FMath::Pow(1.f - Age, 1.35f));
 }
@@ -449,6 +458,99 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
     auto Volume=[&](FVector At,float Radius,float Density,FLinearColor Albedo,FLinearColor Emission=FLinearColor::Black) {
         Volumes.Add({At,Radius,Density,Albedo,Emission});
     };
+    const auto RenderArtilleryShell=[&](FVector P,FVector Direction,float Travel,bool bVeteran) {
+        constexpr float Scale=3.f,FrameTravel=600.f/30*Scale;
+        constexpr float Body=2.492308f*FrameTravel;
+        const FVector Head=P-Direction*(Body*.16f);
+        const float ExitFade=1-FMath::SmoothStep(0.f,FrameTravel,Travel);
+        const FQuat Rotation=FRotationMatrix::MakeFromZ(Direction).ToQuat();
+        if(bVeteran) {
+            if(Travel>.5f) {
+                const float Length=FMath::Min(Travel,135.f);
+                const float WidthScale=FMath::Lerp(.12f,1.f,1.f-ExitFade);
+                const FVector MeshScale=TracerScale*(3.25f*WidthScale*(FVector::OneVector-TracerAxis)+(Length/65.f)*TracerAxis);
+                const FQuat MeshRotation=FQuat::FindBetweenNormals(TracerAxis,Direction);
+                const FVector Center=P-Direction*(Length*.5f);
+                Hellcores.Emplace(MeshRotation,Center-MeshRotation.RotateVector(TracerCenter*MeshScale),MeshScale);
+                Quad(P-Direction*FMath::Min(Travel,152.f),P+Direction*(12.f*WidthScale),
+                    64.f*WidthScale,HellcoreHaloStyle,ExitFade);
+            }
+            Light(Head,HellcoreLight,.9f*(1-ExitFade),95,12,22,Rotation,.25f,5);
+            Light(Head,FLinearColor(.18f,.45f,1.f),.38f*(1-ExitFade),190,23,36,Rotation,.17f,4);
+            return;
+        }
+        // The EDF shell uses the same two crossed layers for the tower and for support fire.
+        constexpr float InnerGlow=2.243077f*FrameTravel;
+        const FVector ViewRay=(Camera->GetComponentLocation()-P).GetSafeNormal();
+        const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Direction,ViewRay).ToQuat();
+        const auto ShellLayer=[&](float Length,float HalfWidth,int32 Style) {
+            const FVector Center=P-Direction*(Length*.5f);
+            const FVector Dimensions(Length/100,HalfWidth*2*Scale/100,1);
+            for(float Roll:{PI*.25f,-PI*.25f}) {
+                FX.Emplace(FQuat(Direction,Roll)*ViewPlane,Center,Dimensions);
+                Data.Emplace(Style,ExitFade);
+            }
+        };
+        ShellLayer(Body,11.4f,1);
+        ShellLayer(InnerGlow,22.8f,25);
+        ShellLayer(1.121539f*FrameTravel,18.24f,26);
+        ShellLayer(2.367693f*FrameTravel,6.27f,27);
+        Sprite(P-Direction*(InnerGlow*.5f),28.f,28,ExitFade);
+        Light(Head,FLinearColor(1,.9f,.3f),.9f*(1-ExitFade),80,11,Body*.15f,Rotation,.25f,5);
+        Light(Head,FLinearColor(1,.8f,.2f),.4f*(1-ExitFade),150,22,Body*.25f,Rotation,.14f,4);
+        Light(Head,FLinearColor(1,.67f,.08f),.1f*(1-ExitFade),240,30,Body*.35f,Rotation,.05f,3);
+    };
+    for(const auto& Area:AbilityProgress.Areas) {
+        using E=ESiegeAbility;
+        using namespace SiegeStrike;
+        const bool Artillery=Area.Ability==E::Artillery;
+        if(!Area.FlightSequence||(!Artillery&&Area.Ability!=E::Bombardment))continue;
+        const float Age=GameTime-Area.StartedAt;
+        for(int32 Index=0;Index<SiegeAbilitySpec(Area.Ability).Impacts;++Index) {
+            const float HitAt=ImpactTime(Area,Index);
+            const float SinceHit=Age-HitAt;
+            const auto XY=Target(Area.Ability,Area.Center,Index);
+            const FVector Hit=WorldAt(XY.X,XY.Y,12.f);
+            if(Artillery&&SinceHit>-ShellFlight&&SinceHit<1.9f) {
+                const FVector Source(Area.Center.X-6300.+Index*220.,-TerrainRadius-320.-Index*160.,
+                    Height(Area.Center.X,Area.Center.Y)+110.);
+                const float Elapsed=SinceHit+ShellFlight;
+                if(SinceHit<0.f) {
+                    const float T=Elapsed/ShellFlight;
+                    const FVector At=SupportShellPosition(Source,Hit,T);
+                    FVector Tangent=(Hit-Source)*(3.f*FMath::Square(1.f-T));
+                    Tangent.Z=Hit.Z-Source.Z+SupportArc*(1.f-2.f*T);
+                    RenderArtilleryShell(At,Tangent.GetSafeNormal(),FVector::Dist(Source,At),false);
+                }
+                constexpr float Rate=28.f,Lifetime=1.9f;
+                const int32 First=FMath::Max(1,FMath::CeilToInt((Elapsed-Lifetime)*Rate));
+                const int32 Last=FMath::FloorToInt(FMath::Min(Elapsed,ShellFlight)*Rate);
+                for(int32 Sample=First;Sample<=Last;++Sample) {
+                    const float Born=Sample/Rate;
+                    const float Phase=Sample*2.399963f+Index;
+                    const float T=(Elapsed-Born)/Lifetime;
+                    const FVector Trail=SupportShellPosition(Source,Hit,Born/ShellFlight)+
+                        FVector(FMath::Cos(Phase)*T*27.,FMath::Sin(Phase)*T*32.,T*86.);
+                    if(FVector::DistSquared2D(Trail,Hit)>FMath::Square(6500.))continue;
+                    Wisp(Trail,88.f+T*133.f,T,Phase+.4f*T,1);
+                    if(Sample%4==0)Volume(Trail,42.f+T*58.f,.72f*(1.f-T),FLinearColor(.038f,.03f,.021f));
+                }
+            }
+            if(SinceHit<0.f||SinceHit>=SupportSmokeLifetime)continue;
+            const float Size=Artillery?1.22f:1.f;
+            for(int32 Puff=0;Puff<16;++Puff) {
+                const float Birth=Puff*.045f;
+                const float Normalized=(SinceHit-Birth)/(SupportSmokeLifetime-Birth);
+                if(Normalized<0.f)continue;
+                const float Angle=(Puff+Index*4)*2.399963f;
+                const float Spread=Size*(28.f+Puff*4.5f+Normalized*(118.f+Puff*8.f));
+                const FVector At=Hit+FVector(FMath::Cos(Angle)*Spread+Normalized*145.f,
+                    FMath::Sin(Angle)*Spread+Normalized*35.f,18.f+Size*Normalized*(220.f+Puff*13.f));
+                const float Diameter=Size*(90.f+Puff*8.f+Normalized*195.f);
+                Wisp(At,Diameter,Normalized,Angle+Normalized*.6f,Puff%4==0?2:1);
+            }
+        }
+    }
     BossSparkBursts.RemoveAllSwap([this](const FBossSparkBurst& Burst) {
         return GameTime-Burst.BirthTime>=BossSparkLifetime;
     });
@@ -545,47 +647,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         if(E.Kind==1) {
             const FVector P=ShellPosition(E,T);
             const FVector Direction=TowerShotDirection(1,E.A,E.B,T).GetSafeNormal();
-            constexpr float Scale=3.f,FrameTravel=600.f/30*Scale;
-            constexpr float Body=2.492308f*FrameTravel;
-            const FVector Head=P-Direction*(Body*.16f);
-            const float Travel=FVector::Dist(E.A,P);
-            const float ExitFade=1-FMath::SmoothStep(0.f,FrameTravel,Travel);
-            const FQuat Rotation=FRotationMatrix::MakeFromZ(Direction).ToQuat();
-            if (E.VeteranArtillery) {
-                if(Travel>.5f) {
-                    const float Length=FMath::Min(Travel,135.f);
-                    const float WidthScale=FMath::Lerp(.12f,1.f,1.f-ExitFade);
-                    const FVector MeshScale=TracerScale*(3.25f*WidthScale*(FVector::OneVector-TracerAxis)+(Length/65.f)*TracerAxis);
-                    const FQuat MeshRotation=FQuat::FindBetweenNormals(TracerAxis,Direction);
-                    const FVector Center=P-Direction*(Length*.5f);
-                    Hellcores.Emplace(MeshRotation,Center-MeshRotation.RotateVector(TracerCenter*MeshScale),MeshScale);
-                    Quad(P-Direction*FMath::Min(Travel,152.f),P+Direction*(12.f*WidthScale),
-                        64.f*WidthScale,HellcoreHaloStyle,ExitFade);
-                }
-                Light(Head,HellcoreLight,.9f*(1-ExitFade),95,12,22,Rotation,.25f,5);
-                Light(Head,FLinearColor(.18f,.45f,1.f),.38f*(1-ExitFade),190,23,36,Rotation,.17f,4);
-            } else {
-                // The EDF shell uses two perpendicular layers at 45 degrees to the view.
-                constexpr float InnerGlow=2.243077f*FrameTravel;
-                const FVector ViewRay=(Camera->GetComponentLocation()-P).GetSafeNormal();
-                const FQuat ViewPlane=FRotationMatrix::MakeFromXZ(Direction,ViewRay).ToQuat();
-                auto ShellLayer=[&](float Length,float HalfWidth,int32 Style) {
-                    const FVector Center=P-Direction*(Length*.5f);
-                    const FVector Dimensions(Length/100,HalfWidth*2*Scale/100,1);
-                    for(float Roll:{PI*.25f,-PI*.25f}) {
-                        FX.Emplace(FQuat(Direction,Roll)*ViewPlane,Center,Dimensions);
-                        Data.Emplace(Style,ExitFade);
-                    }
-                };
-                ShellLayer(Body,11.4f,1);
-                ShellLayer(InnerGlow,22.8f,25);
-                ShellLayer(1.121539f*FrameTravel,18.24f,26);
-                ShellLayer(2.367693f*FrameTravel,6.27f,27);
-                Sprite(P-Direction*(InnerGlow*.5f),28.f,28,ExitFade);
-                Light(Head,FLinearColor(1,.9f,.3f),.9f*(1-ExitFade),80,11,Body*.15f,Rotation,.25f,5);
-                Light(Head,FLinearColor(1,.8f,.2f),.4f*(1-ExitFade),150,22,Body*.25f,Rotation,.14f,4);
-                Light(Head,FLinearColor(1,.67f,.08f),.1f*(1-ExitFade),240,30,Body*.35f,Rotation,.05f,3);
-            }
+            RenderArtilleryShell(P,Direction,FVector::Dist(E.A,P),E.VeteranArtillery);
         } else if(E.Kind==13) {
             RenderNativeWeapon(E,E.A,D.Rotation().Quaternion());
             const int32 Count=FMath::Clamp(FMath::CeilToInt(FVector::Dist(E.A,E.B)/560),1,3);

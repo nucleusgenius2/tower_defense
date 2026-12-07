@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "Components/StaticMeshComponent.h"
 #include "SiegeHUDStyle.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -181,9 +182,11 @@ void ASiegeHUD::AbilityMenu(const FEdgeDocks& Docks) {
     const FBox2D Panel=Docks.SkillPanel;
     const float X=Panel.Min.X,Y=Panel.Min.Y,W=Panel.GetSize().X;
     const auto& Progress=Game->AbilityProgress;
+    const bool FreeLearning=Game->UsesTestRules();
     Frame(X,Y,W,Panel.GetSize().Y,Gold,.97f);
     Text(TEXT("СПОСОБНОСТИ"),X+14,Y+11,19,Ivory,false,true);
-    Text(FString::Printf(TEXT("ОПЫТ  %d"),Progress.AvailableXP(Game->Kills)),X+W-65,Y+14,14,Gold,true,true);
+    if(FreeLearning)Text(TEXT("ТЕСТОВЫЙ РЕЖИМ"),X+W-90,Y+14,14,Gold,true,true);
+    else Text(FString::Printf(TEXT("ОПЫТ  %d"),Progress.AvailableXP(Game->Kills)),X+W-65,Y+14,14,Gold,true,true);
     Rect(X+13,Y+38,W-26,1,EdgeColor);
     Text(TEXT("ЗАЩИТА"),X+14,Y+47,14,AbilityDefenseBlue,false,true);
     Text(TEXT("АТАКА"),X+14,Y+177,14,Danger,false,true);
@@ -198,7 +201,7 @@ void ASiegeHUD::AbilityMenu(const FEdgeDocks& Docks) {
         const bool Hover=FEdgeDocks::Contains(Bounds,Mouse);
         const bool Learned=Progress.Find(Ability)!=nullptr;
         const bool Available=Game->CanLearnAbility(Ability);
-        const bool Unlocked=Spec.Previous==E::None||Progress.Find(Spec.Previous);
+        const bool Unlocked=FreeLearning||Spec.Previous==E::None||Progress.Find(Spec.Previous);
         const bool Defense=Ability<E::Artillery;
         const FLinearColor Accent=Defense?AbilityDefenseBlue:Danger;
         if(Spec.Previous!=E::None) {
@@ -226,15 +229,19 @@ void ASiegeHUD::AbilityMenu(const FEdgeDocks& Docks) {
         }
         Text(Name.Left(Wrap),Center,Top+64,11,Unlocked?Ivory:Muted,true,Learned);
         if(Wrap<Name.Len())Text(Name.Mid(Wrap+1),Center,Top+75,11,Unlocked?Ivory:Muted,true,Learned);
-        const FString Status=Learned?TEXT("✓"):Unlocked?FString::Printf(TEXT("%d ОП"),Spec.Cost):TEXT("—");
+        const FString Status=Learned?TEXT("✓"):FreeLearning?TEXT("Бесплатно"):
+            Unlocked?FString::Printf(TEXT("%d ОП"),Spec.Cost):TEXT("—");
         Text(Status,Center,Top+87,11,Learned?Accent:Available?Gold:Muted,true,Learned);
         if(Hover)Hovered=Ability;
     }
 
     Rect(X+13,Y+306,W-26,1,EdgeColor);
     if(Hovered==E::None) {
-        Text(TEXT("За каждого убитого врага начисляется 1 очко опыта."),X+14,Y+315,13,Ivory);
-        Text(TEXT("Выберите первый доступный навык в любой ветке."),X+14,Y+337,13,Muted);
+        if(FreeLearning)Text(TEXT("Любую способность можно изучить сразу."),X+14,Y+315,13,Ivory);
+        else {
+            Text(TEXT("За каждого убитого врага начисляется 1 очко опыта."),X+14,Y+315,13,Ivory);
+            Text(TEXT("Выберите первый доступный навык в любой ветке."),X+14,Y+337,13,Muted);
+        }
         return;
     }
     const auto& Spec=SiegeAbilitySpec(Hovered);
@@ -248,6 +255,7 @@ void ASiegeHUD::AbilityMenu(const FEdgeDocks& Docks) {
     if(Split<Description.Len())Text(Description.Mid(Split+1),X+14,Y+330,13,Ivory);
     FString Hint;
     if(Progress.Find(Hovered))Hint=TEXT("Навык изучен");
+    else if(FreeLearning)Hint=TEXT("ЛКМ — изучить бесплатно");
     else if(Spec.Previous!=E::None&&!Progress.Find(Spec.Previous))
         Hint=FString::Printf(TEXT("Сначала изучите «%s»"),SiegeAbilitySpec(Spec.Previous).Name);
     else if(Game->CanLearnAbility(Hovered))Hint=FString::Printf(TEXT("ЛКМ — изучить за %d ОП"),Spec.Cost);
@@ -296,9 +304,10 @@ void ASiegeHUD::AbilityWorldEffects(bool PointerInWorld,FVector2D Screen) {
         Text(FString::Printf(TEXT("ВРЕМЯ ОСТАНОВЛЕНО  %d с"),FMath::CeilToInt(Remaining)),800,114,13,Teal,true,true);
     }
     for(const auto& Area:Progress.Areas) {
+        if(Area.FlightSequence||(Area.Ability==E::Shield&&Game->ShieldDome->GetStaticMesh()))continue;
         const auto& Spec=SiegeAbilitySpec(Area.Ability);
         const float Age=Game->GameTime-Area.StartedAt;
-        const float Fade=FMath::Clamp((Spec.Duration-Age)*1.6f,0.f,1.f);
+        const float Fade=FMath::Clamp((SiegeStrike::Duration(Area)-Age)*1.6f,0.f,1.f);
         const FLinearColor Accent=AbilityColor(Area.Ability);
         DrawAbilityArea(Area.Center,Spec.Radius,Accent.CopyWithNewOpacity(Fade*.64f),.095f);
         if(Area.Ability==E::Shield||Area.Ability==E::AreaRepair) {
@@ -306,7 +315,7 @@ void ASiegeHUD::AbilityWorldEffects(bool PointerInWorld,FVector2D Screen) {
             DrawAbilityArea(Area.Center,Spec.Radius*FMath::Lerp(.15f,1.f,Pulse),Accent.CopyWithNewOpacity(.48f*(1.f-Pulse)*Fade),.05f);
         } else if(Area.Ability==E::BlackSun||Area.Ability==E::NuclearStrike) {
             const bool Black=Area.Ability==E::BlackSun;
-            const float SinceImpact=Age-Area.ImpactsDone*Spec.ImpactInterval;
+            const float SinceImpact=Age-Area.ImpactsDone*(Black?.65f:Spec.ImpactInterval);
             const float Pulse=FMath::Clamp(SinceImpact/(Black?.6f:1.15f),0.f,1.f);
             if(Area.ImpactsDone>0)
                 DrawAbilityArea(Area.Center,Spec.Radius*FMath::Lerp(.17f,1.f,Pulse),Accent.CopyWithNewOpacity((1.f-Pulse)*Fade),.30f);
@@ -331,12 +340,13 @@ void ASiegeHUD::AbilityWorldEffects(bool PointerInWorld,FVector2D Screen) {
             if(Black)DrawBlackSun(*Canvas,Top,Scale*(21.f+12.f*(1.f-Pulse)),Accent,Fade);
         }
     }
-    if(!PointerInWorld||Game->AimedAbility==E::None)return;
-    FVector2D Ground;
-    if(Game->ScreenToWorld(Screen,Ground)) {
+    FVector2D Ground=FVector2D::ZeroVector;
+    const bool Aiming=PointerInWorld&&Game->AimedAbility!=E::None&&Game->ScreenToWorld(Screen,Ground);
+    Game->DrawStrikeReticle(Aiming?Game->AimedAbility:E::None,Ground);
+    if(Aiming) {
         const auto& Spec=SiegeAbilitySpec(Game->AimedAbility);
         const FLinearColor Accent=AbilityColor(Game->AimedAbility);
-        DrawAbilityArea(Ground,Spec.Radius,Accent,.12f);
+        if(!SiegeStrike::HasSequence(Game->AimedAbility))DrawAbilityArea(Ground,Spec.Radius,Accent,.12f);
         const FVector2D Cursor=Screen/Scale;
         const float Y=FMath::Clamp(float(Cursor.Y+19),9.f,Canvas->ClipY/Scale-36.f);
         const float X=FMath::Clamp(float(Cursor.X-96),6.f,1402.f);

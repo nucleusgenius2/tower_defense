@@ -25,6 +25,14 @@ float FlamePuffStretch(float Age) {
     return 83.f*(1.f-FMath::SmoothStep(.10f,.43f,Age));
 }
 
+void AddKronexFlame(TArray<FSiegeTankBurnSprite>& Fire,const FVector& Anchor,const FVector& Eye,
+    const FVector& Up,const FQuat& Rotation,float Size,float Opacity,float Frame) {
+    const FVector Ray=Anchor+Up*(Size*.43f)-Eye;
+    const double DepthScale=1.-FMath::Min(.14,45./FMath::Max(1.,Ray.Size()));
+    Fire.Add({FTransform(Rotation,Eye+Ray*DepthScale,FVector(Size*.0072,Size*.01,1)*DepthScale),
+        FVector2f(Frame,Opacity)});
+}
+
 void UploadBurnSprites(UInstancedStaticMeshComponent* Layer,const TArray<FSiegeTankBurnSprite>& Sprites) {
     if (Sprites.IsEmpty()) {
         if (Layer->GetInstanceCount()) Layer->ClearInstances();
@@ -123,10 +131,7 @@ void ASiegeGameMode::AddKronexBurn(FSiegeOrc& Unit,const FQuat& Billboard,TArray
         const FVector Anchor=(*Pose)[Site.Piece].TransformPosition(Site.Offset);
         const float Seed=FMath::Frac(Unit.Id*.173f+Step*.618f);
         const float Size=(Step==FKronexBoss::DamageStageCount-1?113.f:78.f)*(1.f+.22f*Seed);
-        const FVector Ray=Anchor+Up*(Size*.43f)-Eye;
-        const double DepthScale=1.-FMath::Min(.14,45./FMath::Max(1.,Ray.Size()));
-        const FTransform Card(Rotation,Eye+Ray*DepthScale,FVector(Size*.0072,Size*.01,1)*DepthScale);
-        Fire.Add({Card,FVector2f(FMath::Frac(GameTime*.64f+Seed)*64.f,Visibility*.96f)});
+        AddKronexFlame(Fire,Anchor,Eye,Up,Rotation,Size,Visibility*.96f,FMath::Frac(GameTime*.64f+Seed)*64.f);
     }
     if(Paused||MenuOpen||Finished)return;
     if(GameTime>=Unit.BossNextSmoke) {
@@ -143,6 +148,27 @@ void ASiegeGameMode::AddKronexBurn(FSiegeOrc& Unit,const FQuat& Billboard,TArray
         const auto& Site=FKronexBoss::DamageSites[Step];
         SpawnBossSparks((*Pose)[Site.Piece],Site);
         Unit.BossNextSpark=GameTime+.85f;
+    }
+}
+
+void ASiegeGameMode::AddKronexDebrisBurn(const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire) {
+    const FVector Eye=Camera->GetComponentLocation();
+    const FVector Up=-Billboard.GetAxisY();
+    for(auto& Debris:KronexDebris) {
+        if(!Debris.Settled)continue;
+        const FBoxSphereBounds Bounds=KronexMeshes[Debris.Piece]->GetStaticMesh()->GetBounds().TransformBy(Debris.Pose);
+        const FVector Anchor=Bounds.Origin+FVector(0,0,Bounds.BoxExtent.Z*.45);
+        const float CameraDistance=FVector::Dist(Eye,Anchor);
+        const float Visibility=1.f-FMath::SmoothStep(NearDistance,FarDistance,CameraDistance);
+        if(Visibility<=0.f)continue;
+        const float Seed=FMath::Frac(Debris.BossId*.173f+Debris.Piece*.618f);
+        const float Size=FMath::Clamp(float(Bounds.SphereRadius),30.f,68.f);
+        AddKronexFlame(Fire,Anchor,Eye,Up,Billboard,Size,Visibility*.96f,FMath::Frac(GameTime*.64f+Seed)*64.f);
+        if(!Paused&&!MenuOpen&&GameTime>=Debris.NextSmokeTime) {
+            if(TankBurnSmoke.Num()==SmokeBudget)TankBurnSmoke.PopFront();
+            TankBurnSmoke.Add({Anchor,GameTime,(Seed-.5f)*40.f});
+            Debris.NextSmokeTime=GameTime+.85f+Seed*.5f;
+        }
     }
 }
 

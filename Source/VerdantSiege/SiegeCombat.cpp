@@ -314,9 +314,15 @@ public:
 #endif
     }
 
-    UStaticMesh* Build(AActor* Owner,FMemoryReader& Source,int32 NearBytes,UMaterialInterface* Material) {
+    UStaticMesh* Build(AActor* Owner,FMemoryReader& Source,int32 NearBytes,UMaterialInterface* Material,
+        TArray<FVector3f>* DebrisVertices=nullptr) {
         FMeshDescription LODs[3];
         ReadKronexMesh(Source,NearBytes,LODs[0]);
+        if(DebrisVertices) {
+            const auto Positions=FStaticMeshConstAttributes(LODs[0]).GetVertexPositions();
+            DebrisVertices->Reserve(LODs[0].Vertices().Num());
+            for(FVertexID Vertex:LODs[0].Vertices().GetElementIDs()) DebrisVertices->Add(Positions[Vertex]);
+        }
         for(int32 Level=1;Level<=2;++Level) {
             if(bHasBakedLODs) {
                 int32 LODBytes=0;
@@ -370,6 +376,7 @@ void ASiegeGameMode::LoadKronex() {
     check(!Rig.IsError()&&FMemory::Memcmp(Magic,"KRN1",4)==0&&PieceCount>0&&PieceCount<=64&&
         KronexFrameCount>KronexLoopStart&&KronexFrameCount<=512&&KronexLoopStart>=0&&KronexSampleRate>0);
     FKronexMeshLODs LODs(Root/TEXT("KronexRigLODs.bin"),Data);
+    const uint64 DetachableParts=FKronexBoss::DetachedParts(FKronexBoss::DamageStageCount);
     KronexPieces.SetNum(PieceCount);
     KronexMeshes.SetNum(PieceCount);
     for(int32 Index=0;Index<PieceCount;++Index) {
@@ -381,7 +388,8 @@ void ASiegeGameMode::LoadKronex() {
         Piece.Pivot=FVector(Pivot);
         Piece.Sole=FVector(Sole);
         if(NearBytes==0) continue;
-        auto* Mesh=LODs.Build(this,Rig,NearBytes,KronexMaterials[Piece.Finish]);
+        auto* Mesh=LODs.Build(this,Rig,NearBytes,KronexMaterials[Piece.Finish],
+            DetachableParts&(1ull<<Index)?&Piece.DebrisVertices:nullptr);
         auto* Component=NewObject<UInstancedStaticMeshComponent>(this);
         KronexMeshes[Index]=Component;
         Component->SetMobility(EComponentMobility::Movable);
@@ -504,21 +512,51 @@ void ASiegeGameMode::RefreshKronex() {
             bTankRenderTransformsMoved|=!Pose[I].Equals(Previous);
         }
     }
-    KronexDebris.RemoveAllSwap([this](const FKronexDebris& Part){return GameTime-Part.SpawnTime>23.f;});
     for(auto& Debris:KronexDebris) {
         const FTransform Previous=Debris.Pose;
         const float Dt=FMath::Clamp(GameTime-Debris.LastTime,0.f,.1f);
         Debris.LastTime=GameTime;
         if(!Debris.Settled&&Dt>0.f) {
             const FBoxSphereBounds Bounds=KronexMeshes[Debris.Piece]->GetStaticMesh()->GetBounds();
-            const FQuat Rotation=FQuat(Debris.SpinAxis,Dt*3.75)*Previous.GetRotation();
-            FVector Center=Previous.TransformPosition(Bounds.Origin)+Debris.Velocity*Dt;
-            Debris.Velocity.Z-=800.f*Dt;
-            const FVector ZAxis=Rotation.UnrotateVector(FVector::UpVector).GetAbs();
-            const double Floor=Height(Center.X,Center.Y)+FVector::DotProduct(ZAxis,Bounds.BoxExtent)*KronexScale;
-            if(Center.Z<=Floor&&Debris.Velocity.Z<=0.) {
-                Center.Z=Floor;
-                Debris.Settled=true;
+            FQuat Rotation=Previous.GetRotation();
+            FVector Center=Previous.TransformPosition(Bounds.Origin);
+            if(Debris.SettleRemaining==0.f) {
+                Rotation=FQuat(Debris.SpinAxis,Dt*3.75)*Rotation;
+                Center+=Debris.Velocity*Dt;
+                Debris.Velocity.Z-=800.f*Dt;
+                const FVector ZAxis=Rotation.UnrotateVector(FVector::UpVector).GetAbs();
+                const double Floor=Height(Center.X,Center.Y)+FVector::DotProduct(ZAxis,Bounds.BoxExtent)*KronexScale;
+                if(Center.Z<=Floor&&Debris.Velocity.Z<=0.) Debris.SettleRemaining=FSiegeKronexDebris::SettleDuration;
+            }
+            if(Debris.SettleRemaining>0.f) {
+                // Tip onto the broad side of the part, following the slope beneath it.
+                constexpr double Sample=16.;
+                const FVector GroundUp=FVector(Height(Center.X-Sample,Center.Y)-Height(Center.X+Sample,Center.Y),
+                    Height(Center.X,Center.Y-Sample)-Height(Center.X,Center.Y+Sample),2.*Sample).GetSafeNormal();
+                int32 ThinAxis=0;
+                for(int32 Axis=1;Axis<3;++Axis) if(Bounds.BoxExtent[Axis]<Bounds.BoxExtent[ThinAxis]) ThinAxis=Axis;
+                FVector LocalUp=FVector::ZeroVector;
+                LocalUp[ThinAxis]=1.;
+                FVector PartUp=Rotation.RotateVector(LocalUp);
+                if(FVector::DotProduct(PartUp,GroundUp)<0.) PartUp=-PartUp;
+                const FQuat Rest=FQuat::FindBetweenNormals(PartUp,GroundUp)*Rotation;
+                Rotation=FQuat::Slerp(Rotation,Rest,FMath::Min(Dt/Debris.SettleRemaining,1.f));
+                Debris.SettleRemaining=FMath::Max(0.f,Debris.SettleRemaining-Dt);
+                Debris.Settled=Debris.SettleRemaining==0.f;
+
+                // Support the mesh itself so empty corners in its bounds cannot hold it above ground.
+                Center.Z=-TNumericLimits<double>::Max();
+                const double GroundZ=Height(Center.X,Center.Y);
+                const FVector LocalGroundUp=Rotation.UnrotateVector(GroundUp);
+                for(const FVector3f& Vertex:KronexPieces[Debris.Piece].DebrisVertices) {
+                    const FVector LocalOffset=(FVector(Vertex)-Bounds.Origin)*KronexScale;
+                    if(Debris.Settled) {
+                        const FVector Offset=Rotation.RotateVector(LocalOffset);
+                        Center.Z=FMath::Max(Center.Z,Height(Center.X+Offset.X,Center.Y+Offset.Y)-Offset.Z);
+                    } else {
+                        Center.Z=FMath::Max(Center.Z,GroundZ-FVector::DotProduct(LocalGroundUp,LocalOffset)/GroundUp.Z);
+                    }
+                }
             }
             Debris.Pose=FTransform(Rotation,Center-Rotation.RotateVector(Bounds.Origin*KronexScale),FVector(KronexScale));
         }
@@ -607,6 +645,19 @@ void ASiegeGameMode::CreateCombatMeshes() {
     auto* CoreMesh=NewObject<UStaticMesh>(this);CoreMesh->GetStaticMaterials().Add(FStaticMaterial(ProjectileCores->GetMaterial(0)));
     UStaticMesh::FBuildMeshDescriptionsParams CoreParams;CoreParams.bFastBuild=true;CoreParams.bBuildSimpleCollision=false;CoreParams.bCommitMeshDescription=false;
     check(CoreMesh->BuildFromMeshDescriptions({&CoreDescription},CoreParams));Resources.Add(CoreMesh);ProjectileCores->SetStaticMesh(CoreMesh);
+    StrikeBombers->SetStaticMesh(LoadCombatMesh(this,TEXT("VirexBomber"),StrikeBombers->GetMaterial(0),{}));
+    StrikeBombs->SetStaticMesh(LoadCombatMesh(this,TEXT("VirexBomb"),StrikeBombs->GetMaterial(0),{}));
+    if(auto* Surface=ShieldDome->GetMaterial(0)) {
+        FMeshDescription DomeDescription;
+        LoadCombatDescription(FPaths::ProjectContentDir()/TEXT("Art/TechFront/VirexProtectiveDome.mesh"),DomeDescription);
+        auto* Dome=NewObject<UStaticMesh>(this);
+        Dome->GetStaticMaterials().Add(FStaticMaterial(Surface));
+        UStaticMesh::FBuildMeshDescriptionsParams DomeParams;
+        DomeParams.bFastBuild=true;
+        DomeParams.bCommitMeshDescription=false;
+        if(Dome->BuildFromMeshDescriptions({&DomeDescription},DomeParams))ShieldDome->SetStaticMesh(Dome);
+    }
+    LoadVehiclePivots(TEXT("VirexBomberHardpoints.bin"),StrikeBomberHardpoints);
     ProjectileCores->AddInstance(FTransform(FRotator::ZeroRotator,FVector(100000,100000,0),FVector(1)));
     ProjectileCores->SetCustomDataValue(0,0,1,false);
     TArray<uint8> LampData;check(FFileHelper::LoadFileToArray(LampData,*(FPaths::ProjectContentDir()/TEXT("Art/TechFront/HunterHeadlights.lamps")))&&LampData.Num()==28);
@@ -734,13 +785,23 @@ void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Unit,float PreviousHealth) {
     AddWreckInstances(Wreck);
 }
 
+void ASiegeGameMode::SetHunterDetailEnabled(bool bEnabled) {
+    if(TankBodies->bRenderCustomDepth==bEnabled)return;
+    for(auto* Part : {TankBodies.Get(),HunterRoadWheels.Get(),HunterSprockets.Get()})
+        Part->SetRenderCustomDepth(bEnabled);
+    if(bEnabled)Camera->AddOrUpdateBlendable(HunterDetailMaterial.Get());
+    else Camera->RemoveBlendable(HunterDetailMaterial.Get());
+}
+
 void ASiegeGameMode::RefreshCombatMeshes() {
     FVehicleMeshPoses Tanks, RoadWheels, Sprockets, Air, UpperRotors, LowerRotors;
     TArray<FTransform> LensGlows;
-    TArray<float> TankCustomData, CopterCustomData;
+    TArray<float> TankCustomData, RoadWheelCustomData, SprocketCustomData, CopterCustomData;
     const double WheelRadii[]={HunterRoadWheels->GetStaticMesh()->GetBounds().BoxExtent.X,
         HunterSprockets->GetStaticMesh()->GetBounds().BoxExtent.X};
     bTankRenderTransformsMoved=false;
+    bool bHunterMoved=false;
+    const bool bRenderMovement=!Paused&&!MenuOpen&&!Finished;
     RefreshKronex();
     TArray<FSiegeTankBurnSprite> Fire;
     const FVector Eye=Camera->GetComponentLocation();
@@ -775,12 +836,15 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         if(O.Kind==1) {
             const FTransform& Tank=Tanks.Current.Add_GetRef(TankTransform(O));
             const FTransform& Previous=Tanks.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Tank));
-            bTankRenderTransformsMoved |= !Previous.Equals(Tank);
+            const bool bMoving=!Previous.Equals(Tank);
+            const float TemporalResponsiveness=bMoving&&bRenderMovement ? 1.f : 0.f;
+            bHunterMoved |= bMoving;
             O.LastVehicleRenderTransform=Tank;
             const double Scale=Tank.GetScale3D().X;
             // The bottom of the source belt spans 63.27 model units per U wrap.
             TankCustomData.Add(float(-FMath::Fmod(O.TravelDistance/(63.27*Scale),1.)));
             TankCustomData.Add(bScorched ? 1.f-.19f*O.Health/(MaxTankHealth*.3f) : 0.f);
+            TankCustomData.Add(TemporalResponsiveness);
             FQuat Roll[2], PreviousRoll[2];
             for (int32 Type=0; Type<2; ++Type) {
                 const double Radius=WheelRadii[Type]*Scale;
@@ -791,6 +855,8 @@ void ASiegeGameMode::RefreshCombatMeshes() {
                 const bool bSprocket=Axle==0 || Axle==UE_ARRAY_COUNT(HunterAxles)-1;
                 auto& Poses=bSprocket ? Sprockets : RoadWheels;
                 Poses.AddPart(Tank,Previous,HunterAxles[Axle],Roll[bSprocket],PreviousRoll[bSprocket]);
+                auto& CustomData=bSprocket ? SprocketCustomData : RoadWheelCustomData;
+                CustomData.Append({0.f,0.f,TemporalResponsiveness});
             }
             const FVector ToTank=Tank.GetLocation()-Eye;
             const double Depth=FVector::DotProduct(ToTank,ViewForward);
@@ -832,6 +898,7 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         O.LastRenderedTravelDistance=O.TravelDistance;
         if (!bBurning) O.NextBurnSmokeTime=0;
     }
+    bTankRenderTransformsMoved |= bHunterMoved;
     // Expired wrecks form a prefix both in simulation order and in each mesh's instances.
     TMap<UInstancedStaticMeshComponent*,int32,TInlineSetAllocator<8>> WreckIndices;
     int32 Expired=0;
@@ -872,17 +939,19 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     for(auto* Mesh:DirtyWreckMeshes) Mesh->MarkRenderInstancesDirty();
     // Keep motion history with the unit when the CPU array compacts after a death.
     Tanks.Upload(TankBodies,TankCustomData);
-    RoadWheels.Upload(HunterRoadWheels);
-    Sprockets.Upload(HunterSprockets);
+    RoadWheels.Upload(HunterRoadWheels,RoadWheelCustomData);
+    Sprockets.Upload(HunterSprockets,SprocketCustomData);
     Air.Upload(Copters,CopterCustomData);
     UpperRotors.Upload(CopterUpperRotors);
     LowerRotors.Upload(CopterLowerRotors);
+    SetHunterDetailEnabled(bHunterMoved&&bRenderMovement);
     if (TankLensGlows->GetInstanceCount()!=LensGlows.Num()) {
         TankLensGlows->ClearInstances();
         TankLensGlows->AddInstances(LensGlows,false,false,false);
     } else if (!LensGlows.IsEmpty()) {
         TankLensGlows->BatchUpdateInstancesTransforms(0,LensGlows,false,true,true);
     }
+    AddKronexDebrisBurn(Billboard,Fire);
     DrawTankBurn(Billboard,Fire);
 }
 

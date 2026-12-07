@@ -100,22 +100,44 @@ ASiegeGameMode::ASiegeGameMode() {
     TankDamageSmoke->SetTranslucentSortPriority(1);
     MissileWakeMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("EDFMissileWake"));
     ArtilleryWaveMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ArtilleryPressureWaves"));
+    StrikeVisuals=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("SupportStrikeEffects"));
+    StrikeReticle=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("SupportStrikeReticle"));
     AirTrailMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("CopterAirTrail"));
     TankTrackMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TankTrackMarks"));
     TankDustMesh=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TankTrackDust"));
-    for(auto* Mesh : {MissileWakeMesh.Get(),ArtilleryWaveMesh.Get(),AirTrailMesh.Get(),TankTrackMesh.Get(),TankDustMesh.Get()}) {
+    for(auto* Mesh : {MissileWakeMesh.Get(),ArtilleryWaveMesh.Get(),StrikeVisuals.Get(),StrikeReticle.Get(),
+                      AirTrailMesh.Get(),TankTrackMesh.Get(),TankDustMesh.Get()}) {
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Mesh->SetCanEverAffectNavigation(false);
         Mesh->SetCastShadow(false);
     }
     TankTrackMesh->SetTranslucentSortPriority(-1);
+    StrikeReticle->SetTranslucentSortPriority(2);
+    ShieldDome=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ProtectiveFieldDome"));
+    ShieldDome->SetMobility(EComponentMobility::Movable);
+    ShieldDome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ShieldDome->SetCanEverAffectNavigation(false);
+    ShieldDome->SetCastShadow(false);
+    ShieldDome->SetVisibility(false);
+    StrikeBombers=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("VirexSupportBombers"));
+    StrikeBombs=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("VirexAircraftBombs"));
+    StrikeBombers->NumCustomDataFloats=2;
+    for(auto* Part:{StrikeBombers.Get(),StrikeBombs.Get()}) {
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+    }
+    StrikeBombs->SetCastShadow(false);
     TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
     TankBodies->SetLightingChannels(true,false,true);
     TankBodies->SetMobility(EComponentMobility::Movable);
     TankBodies->SetHasPerInstancePrevTransforms(true);
-    TankBodies->NumCustomDataFloats=2;
     HunterRoadWheels=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterRoadWheels"));
     HunterSprockets=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterSprockets"));
+    for(auto* Part : {TankBodies.Get(),HunterRoadWheels.Get(),HunterSprockets.Get()}) {
+        Part->SetCustomDepthStencilValue(1);
+        Part->NumCustomDataFloats=3; // Belt scroll, scorch and temporal responsiveness.
+    }
     TankLensGlows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterLensGlows"));
     TankLensGlows->SetCastShadow(false);
     HunterWrecks=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterWrecks"));
@@ -187,6 +209,7 @@ void ASiegeGameMode::BeginPlay() {
     Camera->PostProcessSettings.bOverride_AmbientOcclusionIntensity=true;Camera->PostProcessSettings.AmbientOcclusionIntensity=.8f;
     Camera->PostProcessSettings.bOverride_AmbientOcclusionRadius=true;Camera->PostProcessSettings.AmbientOcclusionRadius=95;
     auto* PC=GetWorld()->GetFirstPlayerController();PC->bShowMouseCursor=true;PC->SetViewTarget(View);
+    PrimeStrikeMaterials();
 #if WITH_EDITOR
     // Prime the fireball and volume shaders while the loading screen is visible.
     for (UNiagaraSystem* System : TankExplosionSystems) {
@@ -639,6 +662,8 @@ void ASiegeGameMode::Reset() {
     SetTowerCommand(ESiegeTowerCommand::None);
     CancelAbilityInput();
     AbilityProgress={};
+    ShieldDome->SetVisibility(false);
+    StrikeVisuals->SetMeshSectionVisible(SiegeStrike::BomberFlameSection,false);
     AbilityLearnedAt=-1.;
     StopKronexBeamAudio();
     ClearCombatExplosions();
@@ -654,6 +679,7 @@ void ASiegeGameMode::Reset() {
     MissileWakes.Reset();MissileWakeTime=0;NextMissileWakeId=0;
     ClearVehicleTrails();
     bTankRenderTransformsMoved=false;
+    SetHunterDetailEnabled(false);
     HunterWrecks->ClearInstances();
     for(const auto& Mesh:KronexWreckMeshes) Mesh->ClearInstances();
     TankWrecks.Reset();
@@ -1266,6 +1292,7 @@ void ASiegeGameMode::Tick(float Dt) {
 #endif
         // Remove the transparent surfaces used to compile the trail materials.
         DrawVehicleTrails();
+        DrawStrikeEffects();
         PuddleMesh->SetVisibility(false);
         ReadyToPlay=true;
         UE_LOG(LogTemp,Display,TEXT("Startup resources ready: shaders, textures, scene and build icons prepared before gameplay."));
@@ -1306,6 +1333,7 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::F8))SpawnTestCopters();
     if(PC->WasInputKeyJustPressed(EKeys::F7))LaunchKronexAttack();
     const float SimDt=FMath::Min(Dt,.05f)*Speed;
+    if(!Paused)UpdateFireLaserPreview(SimDt);
     if(!Paused&&!Finished) {
         GameTime+=SimDt;
         if(WaveRemaining>0&&!EnemiesStopped())SpawnWaveUnits(SimDt);
@@ -1329,11 +1357,11 @@ void ASiegeGameMode::Tick(float Dt) {
     }
     else {
         const bool bCameraMoved=!CrowdViewRotation.Equals(Camera->GetComponentQuat())||!PreviousViewLocation.Equals(Camera->GetComponentLocation());
-        const bool bFinishCleanup=Finished&&!Paused&&
-            (!CorpseExpirations.IsEmpty()||!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty()||
+        const bool bFinishedEffects=Finished&&!Paused&&
+            (!CorpseExpirations.IsEmpty()||!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty()||!KronexDebris.IsEmpty()||
              Orcs.ContainsByPredicate([this](const FSiegeOrc& O) { return O.BurnUntil>GameTime; }));
-        if(bFinishCleanup)GameTime+=SimDt;
-        if(bCameraMoved||bFinishCleanup)UpdateCrowd();
+        if(bFinishedEffects)GameTime+=SimDt;
+        if(bCameraMoved||bFinishedEffects)UpdateCrowd();
         else if(bTankRenderTransformsMoved)RefreshCombatMeshes();
         if(bCameraMoved){DrawVehicleTrails();UpdateWeaponFX(0);}
     }
@@ -1341,6 +1369,7 @@ void ASiegeGameMode::Tick(float Dt) {
         Number.Age+=SimDt;
         return Number.Age>=(Number.Reward>0?FSiegeNumber::RewardDuration:FSiegeNumber::DamageDuration);
     });
+    DrawStrikeEffects();
     if(VerifyMode)Verify();
     // Optional evidence from an ordinary playable launch, without verify mode.
     static bool StartupCaptured=false;

@@ -13,7 +13,7 @@ import math
 import struct
 import zipfile
 import zlib
-from PIL import Image
+from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'Content/Art/TechFront'
@@ -107,16 +107,16 @@ def distant_wheel_faces(vertices, pivot, radius, triangles):
     return faces
 
 
-def main(source):
+def main(source, abilities_only=False):
     assert ROOT.drive.upper() == source.drive.upper() == 'F:'
     OUT.mkdir(parents=True, exist_ok=True)
-    records = import_muzzle_textures(source)
+    records = [] if abilities_only else import_muzzle_textures(source)
 
     def record(src, target, **extra):
         records.append(dict(source=str(src), output=str(target.relative_to(ROOT)).replace('\\', '/'),
                             sha256=hashlib.sha256(src.read_bytes()).hexdigest(), **extra))
 
-    def texture(src, name, data=False):
+    def texture(src, name, data=False, neutralize_yellow=False, grayscale=False):
         target = OUT / (name + '.png')
         im = Image.open(src).convert('RGBA')
         original_size = im.size
@@ -126,20 +126,23 @@ def main(source):
             rgb = im.convert('RGB').resize(size, Image.Resampling.LANCZOS)
             alpha = im.getchannel('A').resize(size, Image.Resampling.BOX)
             im = rgb.convert('RGBA'); im.putalpha(alpha)
+        if grayscale:
+            gray = ImageOps.grayscale(im)
+            im = Image.merge('RGBA', (gray, gray, gray, im.getchannel('A')))
+        elif neutralize_yellow:
+            # Keep markings, wear and the team mask. Neutralize only the warm paint in RGB.
+            def neutral(pixel):
+                r,g,b,a = pixel
+                if r > 30 and r > b * 1.2 and g > b * 1.16 and g >= r * .65:
+                    gray = round(.2126*r + .7152*g + .0722*b)
+                    return round(gray*.76), round(gray*.79), round(gray*.83), a
+                return pixel
+            im.putdata([neutral(pixel) for pixel in im.getdata()])
         im.save(target)
         record(src, target, original_size=original_size, size=im.size, data=data,
                channel_extrema=im.getextrema())
 
-    for src, name in [('ng/trail_guardian2.tga', 'GuardianTrail'), ('glow3.tga', 'Glow'),
-                      ('ng/ng_beam_4.png', 'GiantBeam'), ('ng/edf_dreadnought.png', 'FortressBeam'),
-                      ('ng/ng_beam_1.png', 'CommanderBeam'),
-                      ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps'),
-                      ('ng/ng_virex_artillery_shockwave.png', 'HellcoreShockwave')]:
-        texture(source / 'Bitmaps' / src, name)
-    texture(source / 'Bitmaps/ng/graysmoke.png', 'VehicleTrailSmoke', data=True)
-    texture(source / 'Bitmaps/tracks/EdfTrack1.bmp', 'HunterGroundTrack', data=True)
-
-    def model(rel, name, normal=None):
+    def model(rel, name, normal=None, use_maps=None):
         src = source / 'Objects3d' / rel
         blob = src.read_bytes()
         def u(at): return struct.unpack_from('<I', blob, at)[0]
@@ -203,6 +206,12 @@ def main(source):
             target = OUT / (asset + '.bin')
             target.write_bytes(b''.join(struct.pack('<3f', *pivot) for pivot in pivots))
             record(src, target, offsets=pivots, **metadata)
+
+        if name == 'VirexBomber':
+            hardpoints = ('EngineL', 'EngineR', 'Flare1')
+            origins = {piece['name']: piece['origin'] for piece in pieces}
+            save_pivots('VirexBomberHardpoints', [(z-cx, x-cy, y-minz) for x,y,z in
+                        (origins[point] for point in hardpoints)], pieces=hardpoints)
 
         moving_faces = set()
         if name == 'Hunter':
@@ -268,9 +277,34 @@ def main(source):
             burn_target = OUT/'HunterBurnPoints.bin'
             burn_target.write_bytes(b''.join(struct.pack('<3f', *p) for p in offsets))
             record(src, burn_target, pieces=burn_points, offsets=offsets)
-        texture(source/'UnitTextures'/tex1,name+'Color')
+        if use_maps: tex1, tex2 = use_maps
+        if tex1:
+            texture(source/'UnitTextures'/tex1, name+'Color',
+                    neutralize_yellow=name=='VirexBomber', grayscale=name=='VirexBomb')
         if tex2: texture(source/'UnitTextures'/tex2,name+'Surface',True)
         if normal: texture(source/normal,name+'Normal',True)
+
+    if abilities_only:
+        model('Virex/air/Bomber.s3o', 'VirexBomber', 'UnitTextures/Virex/air/Bomber_Normal.dds',
+              ('Virex/air/Bomber.dds', 'Virex/air/Bomber_2.dds'))
+        model('dead/Virex/air/dead_Bomber.s3o', 'VirexBomberWreck')
+        model('Virex/missile/Bomber_Projectile.s3o', 'VirexBomb')
+        references = ['Weapons/Virex/BomberWeapon.lua', 'LuaRules/Configs/ng_black_sun_vfx.lua',
+                      'Shaders/custom/unit_ng_black_sun_beams.lua', 'Shaders/new/ng_black_sun_flashes.frag.glsl',
+                      'GameData/explosions/NG_EDF_black_sun_impact.lua', 'LuaUI/Shaders/ng_cursor_area_gl4.frag.glsl']
+        (OUT/'AbilitySources.json').write_text(json.dumps(dict(source_game=str(source), files=records,
+            references={ref: hashlib.sha256((source/ref).read_bytes()).hexdigest() for ref in references}),
+            indent=2)+'\n', encoding='utf-8')
+        return
+
+    for src, name in [('ng/trail_guardian2.tga', 'GuardianTrail'), ('glow3.tga', 'Glow'),
+                      ('ng/ng_beam_4.png', 'GiantBeam'), ('ng/edf_dreadnought.png', 'FortressBeam'),
+                      ('ng/ng_beam_1.png', 'CommanderBeam'),
+                      ('ng/techfront_halo_smoke_wisps.png', 'SmokeWisps'),
+                      ('ng/ng_virex_artillery_shockwave.png', 'HellcoreShockwave')]:
+        texture(source / 'Bitmaps' / src, name)
+    texture(source / 'Bitmaps/ng/graysmoke.png', 'VehicleTrailSmoke', data=True)
+    texture(source / 'Bitmaps/tracks/EdfTrack1.bmp', 'HunterGroundTrack', data=True)
 
     model('EDF/land/Hunter.s3o','Hunter','UnitTextures/EDF/land/Hunter_Normal.dds')
     model('dead/EDF/dead_Hunter.s3o','HunterWreck')
@@ -305,4 +339,6 @@ def main(source):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--source',type=Path,default=Path('F:/game3/games/techfront.sdd'))
-    main(parser.parse_args().source)
+    parser.add_argument('--abilities-only', action='store_true')
+    args = parser.parse_args()
+    main(args.source, args.abilities_only)

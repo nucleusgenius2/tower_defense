@@ -76,9 +76,13 @@ void ASiegeGameMode::OnKronexDamaged(const FSiegeOrc& Unit,float PreviousHealth)
             if(!(Site.DetachedParts&(1ull<<Piece)))continue;
             const FTransform& Part=(*Pose)[Piece];
             const double Side=Part.GetLocation().Y>=Unit.Position.Y?1.:-1.;
-            const FVector Velocity(44.+Piece%4*16.+Unit.Velocity.X,Side*(98.+Piece%3*23.),115.+Piece%5*12.);
-            const FVector Spin=FVector(.45+Piece%3*.29,Side,.72).GetSafeNormal();
-            KronexDebris.Add({Piece,Part,Velocity,Spin,GameTime,GameTime});
+            auto& Debris=KronexDebris.AddDefaulted_GetRef();
+            Debris.Piece=Piece;
+            Debris.BossId=Unit.Id;
+            Debris.Pose=Part;
+            Debris.Velocity=FVector(44.+Piece%4*16.+Unit.Velocity.X,Side*(98.+Piece%3*23.),115.+Piece%5*12.);
+            Debris.SpinAxis=FVector(.45+Piece%3*.29,Side,.72).GetSafeNormal();
+            Debris.LastTime=GameTime;
         }
     }
 }
