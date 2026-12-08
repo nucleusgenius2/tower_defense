@@ -5,7 +5,7 @@
 const TCHAR* ASiegeGameMode::TowerModelId(int32 Kind) {
     static const TCHAR* Models[TowerTypes]={
         TEXT("B01"), TEXT("A01"), TEXT("A03"), TEXT("C03"),
-        TEXT("A05"), TEXT("D05"), TEXT("C02"), TEXT("D01")
+        TEXT("A05"), TEXT("D05"), TEXT("C02"), TEXT("D01"), TEXT("D04")
     };
     return Models[Kind];
 }
@@ -72,8 +72,7 @@ void ASiegeGameMode::ApplyTowerBarrelAim(const FSiegePad& Pad) const {
     Pad.Barrel->SetWorldLocationAndRotation(Origin,Rotation);
 }
 
-bool ASiegeGameMode::TurnTower(FSiegePad& Pad,const FVector& Target,float Dt) {
-    constexpr double TurnRate=240.; // Degrees per simulation second.
+bool ASiegeGameMode::TurnTower(FSiegePad& Pad,const FVector& Target,float Dt,double TurnRate) {
     const double TargetYaw=(Target-Pad.Position).Rotation().Yaw;
     const double Delta=FRotator::NormalizeAxis(TargetYaw-Pad.Aim);
     if(FMath::IsNearlyZero(Delta,.001))return true;
@@ -84,7 +83,14 @@ bool ASiegeGameMode::TurnTower(FSiegePad& Pad,const FVector& Target,float Dt) {
     return FMath::Abs(Delta)<=MaxStep;
 }
 
-FVector ASiegeGameMode::AimTowerBarrel(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target) {
+bool ASiegeGameMode::TurnTowerBarrel(FSiegePad& Pad,const FRotator& Desired,float Dt) {
+    constexpr float BarrelTurnRate=160.f;
+    Pad.BarrelAim=FMath::RInterpConstantTo(Pad.BarrelAim,Desired,Dt,BarrelTurnRate);
+    ApplyTowerBarrelAim(Pad);
+    return Pad.BarrelAim.Equals(Desired,.05);
+}
+
+FRotator ASiegeGameMode::TowerBarrelRotation(const FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target) const {
     const auto& Model=TowerModels[Pad.Kind];
     const FTransform& HeadToWorld=Pad.Head->GetComponentTransform();
     const FVector Pivot=HeadToWorld.TransformPosition(Model.BarrelPivot);
@@ -110,7 +116,27 @@ FVector ASiegeGameMode::AimTowerBarrel(FSiegePad& Pad,int32 MuzzleIndex,const FV
             Rotation=AimThroughMuzzle(Origin+TowerShotDirection(Pad.Kind,Origin,Target));
         }
     }
-    Pad.BarrelAim=FRotator(Rotation.Pitch,FMath::FindDeltaAngleDegrees(double(Pad.Aim),Rotation.Yaw),0);
+    return FRotator(Rotation.Pitch,FMath::FindDeltaAngleDegrees(double(Pad.Aim),Rotation.Yaw),0);
+}
+
+FVector ASiegeGameMode::AimTowerBarrel(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target) {
+    Pad.BarrelAim=TowerBarrelRotation(Pad,MuzzleIndex,Target);
     ApplyTowerBarrelAim(Pad);
     return TowerMuzzle(Pad,MuzzleIndex);
+}
+
+void ASiegeGameMode::FirePulseTower(FSiegePad& Pad,const FVector& Destination,float Dt) {
+    constexpr float ShellSpeed=4600.f;
+    const int32 MuzzleIndex=Pad.NextMuzzle;
+    const FVector Muzzle=TowerMuzzle(Pad,MuzzleIndex);
+    const float FlightTime=FMath::Max(.06f,float(FVector::Dist(Muzzle,Destination))/ShellSpeed);
+    const int32 Shell=MuzzleIndex==1?FSiegeEffect::BluePulseShell:FSiegeEffect::PulseShell;
+    Effects.Add_GetRef({Muzzle,Destination,FlightTime+Dt,FlightTime,Shell,TowerDamage(Pad)}).SourceTowerId=Pad.TowerId;
+    Pad.ArtilleryOffset.Reset();
+
+    constexpr float MuzzleLife=FSiegeEffect::PulseMuzzleDuration;
+    Effects.Add({Muzzle,Muzzle+Pad.Barrel->GetForwardVector(),MuzzleLife+Dt,MuzzleLife,FSiegeEffect::PulseMuzzle});
+    PlayTowerShot(Pad,Muzzle);
+    Pad.NextMuzzle=(MuzzleIndex+1)%PulseBarrelCount;
+    Pad.Cooldown=Pad.NextMuzzle==0?TowerReload(PulseTower,Pad.Level):PulseShotInterval;
 }

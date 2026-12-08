@@ -88,6 +88,21 @@
         12
       ]
     },
+    "D04": {
+      "triangles": {
+        "Barrel": 2958,
+        "Head": 232,
+        "Base": 372
+      },
+      "muzzles": 3,
+      "armor_reference_srgb": [
+        18,
+        16,
+        13
+      ],
+      "pitch_group": "The original D04 gunhouse and three barrels share the FBX C-D04b pivot.",
+      "portrait": "Orthographic studio render of the imported D04 geometry and original material maps, matched to the construction portraits. The 256 px master is loaded with 128 and 64 px mip levels."
+    },
     "D05": {
       "triangles": {
         "Barrel": 4846,

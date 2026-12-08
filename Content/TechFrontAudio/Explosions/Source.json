@@ -80,6 +80,30 @@
       "source_sha256": "63D689537B907D60C9E3E34A103845CCA3C6744AC05D6CEC68679E04E1F40DC3",
       "duration_seconds": 1.3555,
       "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/explosion_8_small.uasset",
+      "sha256": "A1CDAE8C60D91AF3A9A288F5AF2543D54F2ABD1A63F1AFCF695757C5FB098A26",
+      "source": "Sounds/NG_Weapons/explosion/explosion_8_small.wav",
+      "source_sha256": "C94D35FBA8BABBEAAFF88B9A1C5259C0E1DBDF47053B0435F460D8799BCD989F",
+      "duration_seconds": 0.6842,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/explosion_9.uasset",
+      "sha256": "0E1722501EE17858563622319BA27A3AC1E0BC14E67EB8E01FCF2D913FFB8FA2",
+      "source": "Sounds/NG_Weapons/explosion/explosion_9.wav",
+      "source_sha256": "1275DF8C20F4EAEEF8A54C6F5C0543873904DDAAC4EB5DFC293E892922E8C22F",
+      "duration_seconds": 0.5383,
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/TechFrontAudio/Explosions/destroy_unit_big_2.uasset",
+      "sha256": "31108F35306A5C51499C9C120EF751880D0DB19D38EAC4C48F6CC0DFFCE1A36F",
+      "source": "Sounds/NG_unit_explosions/destroy_unit_big_2.wav",
+      "source_sha256": "771E161592AB9E4FCB9CB859F146BB830B392C819C6404C59B5B980B9F062530",
+      "duration_seconds": 1.2436,
+      "registry_dependencies": []
     }
   ]
 }

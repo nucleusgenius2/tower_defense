@@ -1,0 +1,57 @@
+#ifndef VS_GROUND_CRATER
+#define VS_GROUND_CRATER
+
+float VSCraterHash(float2 Cell)
+{
+    float3 P = frac(Cell.xyx * float3(.1031, .11369, .13787));
+    P += dot(P, P.yzx + 19.19);
+    return frac((P.x + P.y) * P.z);
+}
+
+float VSCraterNoise(float2 Point)
+{
+    float2 Cell = floor(Point);
+    float2 Blend = frac(Point);
+    Blend *= Blend * (3 - 2 * Blend);
+    return lerp(lerp(VSCraterHash(Cell), VSCraterHash(Cell + float2(1, 0)), Blend.x),
+        lerp(VSCraterHash(Cell + float2(0, 1)), VSCraterHash(Cell + 1), Blend.x), Blend.y);
+}
+
+float VSCraterRadius(float2 Point)
+{
+    float Distance = length(Point);
+    float Edge = (VSCraterNoise(Point * 5 + 13.5) - .5) * .19;
+    Edge += (VSCraterNoise(Point * 16 - 4.1) - .5) * .055;
+    return Distance + smoothstep(.18, .64, Distance) * Edge;
+}
+
+float VSCraterHeight(float2 Point, float Radius)
+{
+    float Bowl = -.22 * (1 - smoothstep(.08, .73, Radius));
+    float Rim = smoothstep(.49, .72, Radius) * (1 - smoothstep(.72, .92, Radius));
+    float Fragments = VSCraterNoise(Point * 23 + 16) - .5;
+    return Bowl + Rim * (.035 + .032 * Fragments) + Fragments * .008 * (1 - smoothstep(.68, .99, Radius));
+}
+
+float3 VSGroundCrater(float2 UV, float3 Soil, float Fade, out float3 Normal, out float Coverage, out float Matte)
+{
+    float Radius = VSCraterRadius(UV);
+    float Height = VSCraterHeight(UV, Radius);
+    float2 Right = UV + float2(.012, 0);
+    float2 Up = UV + float2(0, .012);
+    float2 Slope = (float2(VSCraterHeight(Right, VSCraterRadius(Right)),
+        VSCraterHeight(Up, VSCraterRadius(Up))) - Height) / .012;
+    Normal = normalize(float3(-Slope, 1));
+
+    float Grain = VSCraterNoise(UV * 37 + 8.5);
+    float Debris = VSCraterNoise(UV * 13 - 21);
+    float Ash = 1 - smoothstep(.24, .69, Radius);
+    float Rim = smoothstep(.45, .70, Radius) * (1 - smoothstep(.71, .91, Radius));
+    float LooseSoil = .82 + .28 * Debris + .15 * Grain;
+    float Edge = .95 + (Grain - .5) * .085;
+    Coverage = Fade * (1 - smoothstep(.74, Edge, Radius)) * lerp(.69, .95, Ash);
+    Matte = lerp(.96, .78, Ash) + .035 * Grain;
+    return Soil * LooseSoil * lerp(1, .24, Ash) + Soil * Rim * (.29 + .23 * Grain);
+}
+
+#endif

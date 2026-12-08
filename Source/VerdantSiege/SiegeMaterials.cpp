@@ -72,6 +72,7 @@ constexpr int32 BomberWakeMaterialKind = 45;
 constexpr int32 VirexShieldMaterialKind = 46;
 constexpr int32 BomberFlameMaterialKind = 48;
 constexpr int32 SunRayMaterialKind = 49;
+constexpr int32 GroundCraterMaterialKind = 50;
 
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
@@ -751,6 +752,36 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
         return M;
     };
+    if(Kind==GroundCraterMaterialKind) {
+        M->MaterialDomain=MD_DeferredDecal;
+        M->BlendMode=BLEND_Translucent;
+        auto* Crater=Expr<UMaterialExpressionCustom>(M);
+        Crater->OutputType=CMOT_Float3;
+        Crater->IncludeFilePaths.Add(TEXT("/VerdantSiege/GroundCrater.ush"));
+        Crater->Code=TEXT("return VSGroundCrater(UV, Soil.rgb, Fade, CraterNormal, Coverage, Matte);");
+        auto* Soil=Expr<UMaterialExpressionVectorParameter>(M);
+        Soil->ParameterName=TEXT("Soil");
+        Soil->DefaultValue=FLinearColor(.20f,.123f,.073f);
+        auto* Fade=Expr<UMaterialExpressionScalarParameter>(M);
+        Fade->ParameterName=TEXT("Fade");
+        Fade->DefaultValue=1.f;
+        for(const auto& [InputName,Input]:{TPair<FName,UMaterialExpression*>(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M)),
+                {TEXT("Soil"),Soil},{TEXT("Fade"),Fade}}) {
+            auto& Slot=Crater->Inputs.AddDefaulted_GetRef();
+            Slot.InputName=InputName;
+            Slot.Input.Connect(0,Input);
+        }
+        Crater->AdditionalOutputs={
+            {TEXT("CraterNormal"),CMOT_Float3},{TEXT("Coverage"),CMOT_Float1},{TEXT("Matte"),CMOT_Float1}
+        };
+        Crater->RebuildOutputs();
+        auto* Data=M->GetEditorOnlyData();
+        Data->BaseColor.Connect(0,Crater);
+        Data->Normal.Connect(1,Crater);
+        Data->Opacity.Connect(2,Crater);
+        Data->Roughness.Connect(3,Crater);
+        return SaveMaterial();
+    }
     if(Kind==VirexShieldMaterialKind) {
         M->SetShadingModel(MSM_Unlit);
         M->BlendMode=BLEND_Additive;
@@ -1437,7 +1468,7 @@ void ASiegeGameMode::CreateTowerMaterials(UMaterialInterface* GrayParent, UMater
     TMap<FString, TPair<UTexture2D*,UTexture2D*>> Textures;
     const FLinearColor Accent[TowerTypes]={
         {.95f,.65f,.19f}, {1.f,.10f,.025f}, {.10f,.54f,1.f}, {.30f,1.f,.45f},
-        {1.f,.055f,.025f}, {.12f,.66f,1.f}, {1.f,.34f,.065f}, {1.f,.58f,.045f}
+        {1.f,.055f,.025f}, {.12f,.66f,1.f}, {1.f,.34f,.065f}, {1.f,.58f,.045f}, {1.f,.31f,.10f}
     };
     for(int32 Kind=0; Kind<TowerTypes; ++Kind) {
         const FString Id=TowerModelId(Kind);
@@ -1490,6 +1521,7 @@ void ASiegeGameMode::CreateMaterials() {
 #endif
     };
     auto* Ground=Get(TEXT("M_SurfaceTerrain_OrganicHighlands_R1"),0);auto* Sprite=Get(TEXT("M_InfantryRun_Directions_R2"),1);auto* Solid=Get(TEXT("M_StoneMetal"),2);auto* Dead=Get(TEXT("M_Corpse_R2"),CorpseMaterialKind);
+    GroundCraterMaterial=Get(TEXT("M_GroundCrater"),GroundCraterMaterialKind);
     RainMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherRain"),21),this);
     PuddleMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherPuddleWater"),22),this);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
@@ -1545,6 +1577,9 @@ void ASiegeGameMode::CreateMaterials() {
     auto* FX=UMaterialInstanceDynamic::Create(Get(TEXT("M_TechFrontWeapons_R2"),5),this);Resources.Add(FX);
     for(auto Pair:{TPair<FName,FString>(TEXT("Guardian"),TEXT("GuardianTrail")),{TEXT("Giant"),TEXT("GiantBeam")},{TEXT("Fortress"),TEXT("FortressBeam")},{TEXT("Commander"),TEXT("CommanderBeam")},{TEXT("Glow"),TEXT("Glow")}}){auto* T=LoadArt(TEXT("TechFront/")+Pair.Value+TEXT(".png"),false,false,TF_Bilinear);Resources.Add(T);FX->SetTextureParameterValue(Pair.Key,T);}
     WeaponFX->SetMaterial(0,FX);
+    auto* PulseParticle=LoadArt(TEXT("Effects/SpaceFleetParticle.png"),false,false,TF_Trilinear);
+    Resources.Add(PulseParticle);
+    FX->SetTextureParameterValue(TEXT("Hellcore"),PulseParticle);
     auto* MuzzleMaterial=Get(TEXT("M_TechFrontMuzzle_R6"),MuzzleMaterialKind);
     auto* Muzzle=UMaterialInstanceDynamic::Create(MuzzleMaterial,this);
     Resources.Add(Muzzle);
@@ -1711,7 +1746,7 @@ void ASiegeGameMode::CreateMaterials() {
     CreateTowerMaterials(Get(TEXT("M_TurretPack"),TowerMaterialKind),Get(TEXT("M_TurretPackBlue"),BlueTowerMaterialKind));
     static constexpr const TCHAR* PortraitNames[]={
         TEXT("AntiInfantry"), TEXT("Artillery"), TEXT("FortressLaser"), TEXT("AirDefense"),
-        TEXT("SiegeLaser"), TEXT("Tesla"), TEXT("Tracer"), TEXT("Flamethrower")
+        TEXT("SiegeLaser"), TEXT("Tesla"), TEXT("Tracer"), TEXT("Flamethrower"), TEXT("Pulse")
     };
     static_assert(UE_ARRAY_COUNT(PortraitNames)==TowerTypes);
     BuildPortraits.Reset(TowerTypes);

@@ -211,11 +211,12 @@ void ASiegeGameMode::BeginPlay() {
     auto* PC=GetWorld()->GetFirstPlayerController();PC->bShowMouseCursor=true;PC->SetViewTarget(View);
     PrimeStrikeMaterials();
 #if WITH_EDITOR
-    // Prime the fireball and volume shaders while the loading screen is visible.
+    // Prime the fireball, volume and mesh decal shaders while the loading screen is visible.
     for (UNiagaraSystem* System : TankExplosionSystems) {
         SpawnCombatExplosion(System, WorldAt(CameraFocus.X, CameraFocus.Y, 75.f));
     }
     SpawnArtilleryDust(WorldAt(CameraFocus.X, CameraFocus.Y, 0.f), .2f);
+    SpawnGroundCrater(WorldAt(CameraFocus.X,CameraFocus.Y,0.f),57.f);
 #endif
     AddTickPrerequisiteActor(PC);
     FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
@@ -654,6 +655,7 @@ void ASiegeGameMode::Upgrade(int32 Pad) {
     if(!CanAfford(Cost)){Notice=TEXT("Недостаточно долларов для улучшения.");NoticeTime=2;return;}
     if(!UsesTestRules())Gold-=Cost;
     ++P.Level;
+    if(P.Kind==TracerTower&&P.Level==2)P.NextShotSound=0;
     if(P.Kind!=FortressTower)CreateTower(Pad);
     Notice=FString::Printf(TEXT("%s: улучшение %d / 3"),TowerSpec(P.Kind).Name,P.Level-1);NoticeTime=3;
 }
@@ -667,6 +669,7 @@ void ASiegeGameMode::Reset() {
     AbilityLearnedAt=-1.;
     StopKronexBeamAudio();
     ClearCombatExplosions();
+    ClearGroundCraters();
     for(auto C:NativeParticles){C->DeactivateSystem();C->ResetParticles(true);C->SetVisibility(false);}
     NativeParticleIds.Init(0,NativeParticles.Num());NativeParticlesUsed.Reset();
     Orcs.Reset();Crowd->ClearInstances();TankBodies->ClearInstances();Copters->ClearInstances();Corpses->ClearInstances();CorpseExpirations.Reset();Effects.Reset();Numbers.Reset();
@@ -1029,7 +1032,7 @@ int32 ASiegeGameMode::FindTowerTarget(const FSiegePad& Pad,bool InfantryOnly) co
     const FVector2f Position(Pad.Position.X,Pad.Position.Y);
     const float RangeSquared=FMath::Square(TowerRange(Pad.Kind,Pad.Level));
     int32 Target=INDEX_NONE;
-    float Best=-1.f;
+    float Best=TNumericLimits<float>::Lowest();
     for(int32 I=0;I<Orcs.Num();++I) {
         const auto& O=Orcs[I];
         if(!O.Alive||!(O.Position.X>Best)||(InfantryOnly&&O.Kind!=0)||!CanTarget(Pad.Kind,O.Kind))continue;
@@ -1098,6 +1101,7 @@ void ASiegeGameMode::UpdateSustainedLaser(FSiegeEffect& Effect,int32 Target,floa
 }
 
 void ASiegeGameMode::UpdateTowers(float Dt) {
+    constexpr double FiringFlamethrowerTurnRate=720.;
     for(auto& P:Pads) {
         if(P.Kind<0)continue;
         P.Cooldown=FMath::Max(0.f,P.Cooldown)-Dt;
@@ -1106,27 +1110,42 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
             return Effect.SourceTowerId==P.TowerId&&Effect.IsSustainedLaser();
         }))continue; // An active beam keeps tracking its own target in UpdateSustainedLaser.
         const int32 Target=FindTowerTarget(P);
-        if(Target<0) {
-            if(P.Kind==FlamethrowerTower&&P.Cooldown<=0)P.Cooldown=.08f;
+        const bool HasTarget=Target!=INDEX_NONE;
+        const bool Flamethrower=P.Kind==FlamethrowerTower;
+        if(!HasTarget) {
+            P.ArtilleryOffset.Reset();
+            if(Flamethrower&&P.Cooldown<=0)P.Cooldown=.08f;
+        }
+        const bool FlameActive=Flamethrower&&HasTarget&&Effects.ContainsByPredicate([&P](const FSiegeEffect& Effect) {
+            return Effect.Kind==FSiegeEffect::Flamethrower&&Effect.SourceTowerId==P.TowerId&&
+                Effect.MaxLife-Effect.Life<FlameEmissionTime;
+        });
+        const FVector Destination=HasTarget?TowerAimPoint(P,Orcs[Target]):P.Position+FVector::ForwardVector;
+        const bool HeadReady=TurnTower(P,Destination,Dt,FlameActive?FiringFlamethrowerTurnRate:TowerTurnRate);
+        const int32 MuzzleIndex=P.NextMuzzle;
+        FRotator DesiredBarrel=HasTarget&&!Flamethrower?TowerBarrelRotation(P,MuzzleIndex,Destination):FRotator::ZeroRotator;
+        if(!HeadReady)DesiredBarrel.Yaw=0.; // The head traverses while the barrel adjusts elevation.
+        const bool BarrelReady=TurnTowerBarrel(P,DesiredBarrel,Dt);
+        if(!HasTarget||!HeadReady||!BarrelReady||P.Cooldown>0)continue;
+        if(P.Kind==PulseTower) {
+            FirePulseTower(P,Destination,Dt);
             continue;
         }
-        const FVector Destination=TowerAimPoint(P,Orcs[Target]);
-        if(!TurnTower(P,Destination,Dt)||P.Cooldown>0)continue;
-        const int32 MuzzleIndex=P.NextMuzzle;
+        const FVector Muzzle=TowerMuzzle(P,MuzzleIndex);
         P.NextMuzzle=(P.NextMuzzle+1)%TowerModels[P.Kind].Muzzles.Num();
-        if(P.Kind==FlamethrowerTower) {
+        if(Flamethrower) {
             // Keep the damage cadence when several render frames elapse per pulse.
             P.Cooldown=FMath::Max(0.f,P.Cooldown+TowerReload(P.Kind,P.Level));
-            FireFlamethrower(P,TowerMuzzle(P,MuzzleIndex));
+            FireFlamethrower(P,Muzzle);
             continue;
         }
-        const FVector Muzzle=AimTowerBarrel(P,MuzzleIndex,Destination);
         P.Cooldown=TowerReload(P.Kind,P.Level)+(SustainedLaser?LaserDuration:0.f);
         PlayTowerShot(P,Muzzle);
         const float Amount=TowerDamage(P),Radius=TowerSpec(P.Kind).Splash;
+        const int32 ShotProfile=TowerShotProfile(P);
         const int32 FXKind=SustainedLaser?FortressBeamKind(P):P.Kind==3?5:
-            P.Kind==SiegeLaserTower?4:P.Kind==TeslaTower?13:P.Kind==TracerTower?14:P.Kind;
-        const bool MachineGun=P.Kind==0||P.Kind==TracerTower;
+            P.Kind==SiegeLaserTower?4:P.Kind==TeslaTower?13:ShotProfile==TracerTower?14:ShotProfile;
+        const bool MachineGun=ShotProfile==GuardianTower||ShotProfile==TracerTower;
         const bool Projectile=MachineGun||P.Kind==1||P.Kind==3;
         const bool VeteranBeam=P.Kind==TeslaTower&&IsVeteran(P);
         const float Life=Projectile?FMath::Max(.08f,float(FVector::Dist(Muzzle,Destination))/(MachineGun?5200.f:P.Kind==1?1800.f:2300.f)):
@@ -1152,7 +1171,7 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
                 constexpr float Duration=FSiegeEffect::ArtilleryMuzzleSmokeDuration;
                 const FVector Forward=P.Barrel->GetForwardVector();
                 Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::ArtilleryMuzzle});
-            } else if(P.Kind==TracerTower) {
+            } else if(ShotProfile==TracerTower) {
                 constexpr float Duration=FSiegeEffect::TracerMuzzleDuration;
                 const FVector Forward=P.Barrel->GetForwardVector();
                 Effects.Add({Muzzle,Muzzle+Forward,Duration+Dt,Duration,FSiegeEffect::TracerMuzzle});
@@ -1240,7 +1259,7 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
         const double HUDScale=Size.X/1600.;
         const bool ShowBossButton=UsesTestRules()&&!Stress;
         const float LearnSlide=FMath::SmoothStep(0.f,.18f,float(GetWorld()->GetRealTimeSeconds()-AbilityLearnedAt));
-        const SiegeHUDStyle::FEdgeDocks Docks(float(Size.Y/HUDScale),TowerTypes,AbilityProgress.Learned.Num(),LearnSlide,ShowBossButton);
+        const SiegeHUDStyle::FEdgeDocks Docks(float(Size.Y/HUDScale),BuildTowerCount,AbilityProgress.Learned.Num(),LearnSlide,ShowBossButton);
         const bool OverDock=Docks.Covers(Input.Cursor/HUDScale,ShowBossButton,AbilityMenuOpen);
         if(Inside&&!Input.Dragging&&!Input.OtherMouseButton&&!OverDock) {
             const double Edge=FMath::Min(22.,FMath::Min(Size.X,Size.Y)*.025);
@@ -1289,6 +1308,7 @@ void ASiegeGameMode::Tick(float Dt) {
         TankDamageSmoke->ClearInstances();
 #if WITH_EDITOR
         ClearCombatExplosions();
+        ClearGroundCraters();
 #endif
         // Remove the transparent surfaces used to compile the trail materials.
         DrawVehicleTrails();
@@ -1316,14 +1336,10 @@ void ASiegeGameMode::Tick(float Dt) {
     if(MenuOpen)return;
     if(PC->WasInputKeyJustPressed(EKeys::P))SetPaused(!Paused);
     if(PC->WasInputKeyJustPressed(EKeys::F))SetSpeed();
-    if(PC->WasInputKeyJustPressed(EKeys::One))BeginPlacement(0);
-    if(PC->WasInputKeyJustPressed(EKeys::Two))BeginPlacement(1);
-    if(PC->WasInputKeyJustPressed(EKeys::Three))BeginPlacement(FortressTower);
-    if(PC->WasInputKeyJustPressed(EKeys::Four))BeginPlacement(3);
-    if(PC->WasInputKeyJustPressed(EKeys::Five))BeginPlacement(SiegeLaserTower);
-    if(PC->WasInputKeyJustPressed(EKeys::Six))BeginPlacement(TeslaTower);
-    if(PC->WasInputKeyJustPressed(EKeys::Seven))BeginPlacement(TracerTower);
-    if(PC->WasInputKeyJustPressed(EKeys::Eight))BeginPlacement(FlamethrowerTower);
+    static const FKey BuildKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight};
+    static_assert(UE_ARRAY_COUNT(BuildKeys)==BuildTowerCount);
+    for(int32 I=0;I<BuildTowerCount;++I)
+        if(PC->WasInputKeyJustPressed(BuildKeys[I]))BeginPlacement(BuildTowerKinds[I]);
     if(PC->WasInputKeyJustPressed(EKeys::U))Upgrade(Selected);
     if(PC->WasInputKeyJustPressed(EKeys::R))Reset();
     if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)){CancelPlacement();CancelAbilityInput();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;}
@@ -1361,13 +1377,14 @@ void ASiegeGameMode::Tick(float Dt) {
     else {
         const bool bCameraMoved=!CrowdViewRotation.Equals(Camera->GetComponentQuat())||!PreviousViewLocation.Equals(Camera->GetComponentLocation());
         const bool bFinishedEffects=Finished&&!Paused&&
-            (!CorpseExpirations.IsEmpty()||!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty()||!KronexDebris.IsEmpty()||
+            (!CorpseExpirations.IsEmpty()||!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty()||!KronexDebris.IsEmpty()||!GroundCraters.IsEmpty()||
              Orcs.ContainsByPredicate([this](const FSiegeOrc& O) { return O.BurnUntil>GameTime; }));
         if(bFinishedEffects)GameTime+=SimDt;
         if(bCameraMoved||bFinishedEffects)UpdateCrowd();
         else if(bTankRenderTransformsMoved)RefreshCombatMeshes();
         if(bCameraMoved){DrawVehicleTrails();UpdateWeaponFX(0);}
     }
+    if(!Paused)UpdateGroundCraters();
     if(!Paused)Numbers.RemoveAll([SimDt](FSiegeNumber& Number) {
         Number.Age+=SimDt;
         return Number.Age>=(Number.Reward>0?FSiegeNumber::RewardDuration:FSiegeNumber::DamageDuration);

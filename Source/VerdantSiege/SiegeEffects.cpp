@@ -8,11 +8,11 @@
 #include "ProceduralMeshComponent.h"
 
 namespace {
-constexpr int32 GuardianImpactKind=15;
 constexpr int32 HellcoreHaloStyle=35;
 constexpr int32 KronexLaserStyle=36,KronexLaserHitStyle=39;
 constexpr float KronexScanStyle=18.f,KronexScanSpotStyle=19.f;
 constexpr int32 BossSparkStyle=40,BossSparksPerBurst=6,BossSparkBurstBudget=8;
+constexpr int32 PulseTailStyle=41,PulseHeadStyle=43;
 constexpr float BossSparkLifetime=.24f;
 constexpr int32 KronexImpactPalette=4;
 const FLinearColor EnergyColors[]={FLinearColor(.75f,.25f,1),FLinearColor(.3f,.7f,1),
@@ -44,10 +44,12 @@ void DrawMuzzleSmoke(const FSiegeEffect& Effect,const FVector& Direction,const F
     const float Age=FMath::Max(0.f,Effect.MaxLife-Effect.Life);
     const float Frames=Age*30.f;
     const bool bArtillery=Effect.Kind==FSiegeEffect::ArtilleryMuzzle;
-    const float Scale=bArtillery?2.05f:.27f;
+    const bool bPulse=Effect.Kind==FSiegeEffect::PulseMuzzle;
+    const bool bShellMuzzle=bArtillery||bPulse;
+    const float Scale=bArtillery?2.05f:bPulse?1.23f:.27f;
     constexpr float ArtillerySmokeDelayFrames=.25f*30.f;
-    const float SmokeFrames=bArtillery?(Frames-ArtillerySmokeDelayFrames)*.68f:Frames*2.75f;
-    const int32 PuffCount=bArtillery?16:1;
+    const float SmokeFrames=bArtillery?(Frames-ArtillerySmokeDelayFrames)*.68f:bPulse?(Frames-2.f)*2.f:Frames*2.75f;
+    const int32 PuffCount=bArtillery?16:bPulse?6:1;
     FRandomStream Random(int32(GetTypeHash(Effect.A)));
     for(int32 Puff=0;Puff<PuffCount;++Puff) {
         const int32 LayerIndex=(Puff/2)%UE_ARRAY_COUNT(Layers);
@@ -55,10 +57,10 @@ void DrawMuzzleSmoke(const FSiegeEffect& Effect,const FVector& Direction,const F
         const float Life=Layer.Life+Random.FRand()*Layer.LifeSpread;
         const float Size=Layer.Size+Random.FRand()*Layer.SizeSpread;
         const float Speed=Layer.Speed+Random.FRand()*Layer.SpeedSpread;
-        const float Spread=Layer.Spread*(bArtillery?1.65f:1.f);
+        const float Spread=Layer.Spread*(bShellMuzzle?1.65f:1.f);
         const FVector Axis=Random.VRandCone(Direction,FMath::DegreesToRadians(Spread));
-        const float Rotation=Random.FRandRange(-1.f,1.f)*(bArtillery?.47f:.12f);
-        const float FrameOffset=bArtillery?Random.FRandRange(5.f,11.f):Random.FRandRange(0.f,5.f);
+        const float Rotation=Random.FRandRange(-1.f,1.f)*(bShellMuzzle?.47f:.12f);
+        const float FrameOffset=bShellMuzzle?Random.FRandRange(5.f,11.f):Random.FRandRange(0.f,5.f);
         const float PuffAge=SmokeFrames-(Puff>=8?1.25f:0.f);
         if(PuffAge<0.f||PuffAge>=Life)continue;
 
@@ -70,7 +72,7 @@ void DrawMuzzleSmoke(const FSiegeEffect& Effect,const FVector& Direction,const F
         const float Frame=FMath::Lerp(FrameOffset,62.f,Progress);
         const FQuat Pose=Billboard*FQuat(FVector::UpVector,Rotation*(1.f+Progress));
         Instances.Emplace(Pose,At,FVector(Diameter/100.f,Diameter*.85f/100.f,1));
-        CustomData.Append({bArtillery?4.f+LayerIndex:8.f,Progress,Frame});
+        CustomData.Append({bShellMuzzle?4.f+LayerIndex:8.f,Progress,Frame});
     }
 }
 
@@ -376,16 +378,18 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
         const FSiegeEffect Hit=E;Effects.RemoveAtSwap(I);
         if(Hit.Kind==13) {
             FadeEnergyImpact(Hit,Hit.MaxLife,-Hit.Life);
-        } else if(Hit.Kind==1) {
+        } else if(Hit.Kind==1||Hit.IsPulseShell()) {
+            const bool Artillery=Hit.Kind==1;
+            const int32 TowerKind=Artillery?1:PulseTower;
             // In-flight shells from older saves also use the current balance.
-            const float Radius = TowerSpec(1).Splash;
-            const float RadiusSquared = FMath::Square(Radius);
+            const float RadiusSquared=FMath::Square(TowerSpec(TowerKind).Splash);
             const FVector2f Center(Hit.B.X, Hit.B.Y);
-            SpawnArtilleryExplosion(WorldAt(Center.X, Center.Y, 15.f), Hit.VeteranArtillery, -Hit.Life);
+            if(Artillery)SpawnArtilleryExplosion(WorldAt(Center.X,Center.Y,15.f),Hit.VeteranArtillery,-Hit.Life);
+            else SpawnPulseImpact(Hit.B,-Hit.Life);
             for (int32 J = 0; J < Orcs.Num(); ++J) {
                 const FSiegeOrc& Orc = Orcs[J];
-                if (Orc.Alive && CanTarget(1, Orc.Kind) && FVector2f::DistSquared(Orc.Position, Center) <= RadiusSquared) {
-                    Damage(J, Hit.Damage, 1, Hit.SourceTowerId);
+                if (Orc.Alive && CanTarget(TowerKind, Orc.Kind) && FVector2f::DistSquared(Orc.Position, Center) <= RadiusSquared) {
+                    Damage(J, Hit.Damage, TowerKind, Hit.SourceTowerId);
                 }
             }
         } else if(Hit.Kind==5) {
@@ -402,7 +406,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
                 const int32 J=*Index;
                 if(FVector::DistSquared(EnemyLocation(Orcs[J]),Hit.B)<FMath::Square(90.f))Damage(J,Hit.Damage,Hit.Kind==14?TracerTower:0,Hit.SourceTowerId);
             }
-            if(Hit.Kind==0)Effects.Add({Hit.B,Hit.B,.18f,.18f,GuardianImpactKind});
+            if(Hit.Kind==0)Effects.Add({Hit.B,Hit.B,.18f,.18f,FSiegeEffect::GuardianImpact});
         }
     }
     if(!Camera)return;
@@ -648,6 +652,18 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             const FVector P=ShellPosition(E,T);
             const FVector Direction=TowerShotDirection(1,E.A,E.B,T).GetSafeNormal();
             RenderArtilleryShell(P,Direction,FVector::Dist(E.A,P),E.VeteranArtillery);
+        } else if(E.IsPulseShell()) {
+            const FVector Head=FMath::Lerp(E.A,E.B,T);
+            const float Travel=FVector::Dist(E.A,Head);
+            const float Length=FMath::Min(Travel,FSiegeEffect::PulseTrailLength);
+            const float Brightness=FMath::SmoothStep(0.f,20.f,Travel);
+            const int32 Palette=int32(E.Kind==FSiegeEffect::BluePulseShell);
+            if(Length>.5f) {
+                Quad(Head-D*Length,Head,34.f,PulseTailStyle+Palette,1.f-Brightness);
+                Sprite(Head,32.f,PulseHeadStyle+Palette,1.f-Brightness);
+                const FLinearColor Color=Palette?FLinearColor(.025f,.43f,1):FLinearColor(1,.24f,.025f);
+                Light(Head,Color,.36f*Brightness,145.f,6.f,0.f,FQuat::Identity,.12f,4.f);
+            }
         } else if(E.Kind==13) {
             RenderNativeWeapon(E,E.A,D.Rotation().Quaternion());
             const int32 Count=FMath::Clamp(FMath::CeilToInt(FVector::Dist(E.A,E.B)/560),1,3);
@@ -796,17 +812,18 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             }
             Sprite(Nozzle-Forward*8,23,34,Phase);
             Light(Nozzle-Forward*14,FLinearColor(1,.73f,.45f),.115f+.018f*Pulse,146,5,0,FQuat::Identity,.28f,4);
-        } else if(E.Kind==FSiegeEffect::ArtilleryMuzzle||E.Kind==FSiegeEffect::TracerMuzzle) {
+        } else if(E.Kind==FSiegeEffect::ArtilleryMuzzle||E.Kind==FSiegeEffect::TracerMuzzle||E.Kind==FSiegeEffect::PulseMuzzle) {
             const bool bArtillery=E.Kind==FSiegeEffect::ArtilleryMuzzle;
+            const bool bPulse=E.Kind==FSiegeEffect::PulseMuzzle;
             constexpr float PeakTime=FSiegeEffect::ArtilleryMuzzlePeakTime;
             constexpr float Duration=FSiegeEffect::ArtilleryMuzzleDuration;
-            const float PlaybackRate=bArtillery?1.f:Duration/FSiegeEffect::TracerMuzzleDuration;
+            const float PlaybackRate=bArtillery?1.f:bPulse?Duration/.16f:Duration/FSiegeEffect::TracerMuzzleDuration;
             const float Age=FMath::Max(0.f,E.MaxLife-E.Life)*PlaybackRate;
             if(Age<Duration) {
                 // Reach the authored peak promptly and show the taper over a longer interval.
                 const float Frame=Age<PeakTime?29.f*Age/PeakTime:
                     29.f+30.f*(Age-PeakTime)/(Duration-PeakTime);
-                const double Span=bArtillery?140.:35.;
+                const double Span=bArtillery?140.:bPulse?100.:35.;
                 // Project the source canvas with its nozzle at local x = 0.
                 const FVector Center=E.A+D*(.52*Span);
                 const FVector Size(1.20*Span/100.,1.02*Span/100.,1.);
@@ -814,13 +831,14 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
                 const FQuat Pose=FRotationMatrix::MakeFromXZ(D,View).ToQuat();
                 Muzzles.Emplace(Pose,Center,Size);
                 MuzzleData.Append({9.f,Frame/59.f,Frame});
-                if(bArtillery) {
+                if(bArtillery||bPulse) {
                     const float Glow=FMath::SmoothStep(0.f,PeakTime*.8f,Age)*
                         (1.f-FMath::SmoothStep(PeakTime,PeakTime+.12f,Age));
-                    Light(E.A+D*18.f,FLinearColor(1.f,.65f,.29f),Glow,450.f,12.f,0.f,FQuat::Identity,.23f,7.f);
+                    Light(E.A+D*(bPulse?14.f:18.f),FLinearColor(1.f,.65f,.29f),Glow*(bPulse?.72f:1.f),
+                        bPulse?300.f:450.f,12.f,0.f,FQuat::Identity,.23f,7.f);
                 }
             }
-            if(bArtillery)DrawMuzzleSmoke(E,D,Billboard,Muzzles,MuzzleData);
+            if(bArtillery||bPulse)DrawMuzzleSmoke(E,D,Billboard,Muzzles,MuzzleData);
         } else if(E.Kind==FSiegeEffect::MachineGunMuzzle) {
             DrawMuzzleSmoke(E,D,Billboard,Muzzles,MuzzleData);
             DrawMachineGunFlash(E,D,Camera->GetComponentLocation(),Muzzles,MuzzleData);
@@ -862,7 +880,7 @@ void ASiegeGameMode::UpdateWeaponFX(float Dt) {
             const int32 Palette=Electric?(E.Kind==FSiegeEffect::VeteranElectricImpact?3:1):E.Kind-FSiegeEffect::VioletLaserImpact;
             EnergyImpact(E.A,Palette,FSiegeEffect::LaserImpactFrame(Age,Cycle),FMath::SmoothStep(0.f,Fade,E.Life),
                 Electric,Red&&E.Radius<=0);
-        } else if(E.Kind==11||E.Kind==GuardianImpactKind) {
+        } else if(E.Kind==11||E.Kind==FSiegeEffect::GuardianImpact) {
             const bool Blast=E.Kind==11;
             const float Size=Blast?(55+T*E.Radius*.85f):32+T*26;
             if(Blast) {

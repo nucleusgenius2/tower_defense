@@ -156,6 +156,59 @@ float3 VSSunPlasmaFilaments(float3 p, float age, float detail)
          + float3(1, .83, .52) * lerp(.20, hot * 2.9, detail);
 }
 
+float VSEclipseRimPlasma(float3 direction, float age)
+{
+    // PowerOfGravity layers two scrolling cloud patterns under offset masks.
+    float3 flow = direction * float3(3.2, 3.2, 4.7);
+    float outer = VSSunPlasmaNoise(flow + age * float3(.75, -.39, .50));
+    float inner = VSSunPlasmaNoise(flow * 1.28 + float3(11, 5, 3) + age * float3(-.44, .68, -.3));
+    float outerMask = 1 - smoothstep(.35, .97, abs(direction.z + .16));
+    float innerMask = 1 - smoothstep(.32, .91, abs(direction.z - .24));
+    return saturate(smoothstep(.45, .78, outer) * outerMask
+        + .58 * smoothstep(.47, .81, inner) * innerMask);
+}
+
+float3 VSSunContactTint(float3 light, float amount)
+{
+    float peak = max(light.r, max(light.g, light.b));
+    float neutral = min(light.r, min(light.g, light.b));
+    float redDominance = (light.r - max(light.g, light.b)) / max(peak, .001);
+    float redMask = smoothstep(.11, .33, redDominance);
+    float glow = (peak - neutral) * .64;
+    float3 violet = float3(.75, .15, 1.25) * glow;
+    return lerp(light, neutral.xxx + violet, saturate(amount) * redMask);
+}
+
+float3 VSSunOverheadHitTint(float3 light, float amount)
+{
+    float peak = max(light.r, max(light.g, light.b));
+    float neutral = min(light.r, min(light.g, light.b));
+    float blueMask = smoothstep(.035, .24, (light.b - light.r) / max(peak, .001));
+    float3 violet = (peak - neutral) * float3(.72, .23, .95);
+    return lerp(light, neutral.xxx + violet, saturate(amount) * blueMask);
+}
+
+float3 VSEclipseSurface(float3 normal, float age, float facing)
+{
+    // Shear the plasma in the sphere's space so adjacent bands travel at different speeds.
+    float spin = age * (.90 + .42 * normal.z) + 1.65 * normal.z;
+    float s, c;
+    sincos(spin, s, c);
+    float3 flow = float3(c * normal.x - s * normal.y, s * normal.x + c * normal.y, normal.z);
+    float eddy = VSSunPlasmaNoise(flow * 3.8 + age * float3(.38, -.21, .27));
+    float detail = VSSunPlasmaNoise(flow * 8.5 + float3(eddy * 2.0, age * .44, -age * .32));
+
+    float phase = dot(flow, float3(.27, .58, .77)) * 15 + eddy * 6 + detail * 1.55 - age * 3.2;
+    float strip = abs(sin(phase));
+    float bands = 1 - smoothstep(.08, .73, strip);
+    float threads = 1 - smoothstep(.025, .32, strip);
+    float energy = smoothstep(.24, .68, eddy * .64 + detail * .36);
+    float directional = .80 + .20 * saturate(dot(normal, float3(-.42, .33, .845)));
+    float body = directional * lerp(.58, 1, facing) * (.84 + .19 * energy + .24 * bands * energy);
+    float3 core = float3(5.2, 4.40, 5.85) * body;
+    return core + float3(1.18, .19, 1.55) * (threads * energy);
+}
+
 float4 VSSiegeSunVolume(float2 anchorXY, float2 anchorZHeight, float2 shape, float2 motion,
     float3 proxy, float3 eye, float sceneDepth, float proxyDepth, float4 tint)
 {
@@ -198,13 +251,23 @@ float4 VSSiegeSunVolume(float2 anchorXY, float2 anchorZHeight, float2 shape, flo
 
     if (eclipseCorona) {
         float bodyRadius = radius / 1.64;
-        float radial = sqrt(distanceSquared) / bodyRadius;
-        float lap = VSSunPlasmaNoise(closestPoint / bodyRadius * 7.5 + motion.x * float3(.25, -.21, .17));
-        float edge = smoothstep(.975, 1.022, radial) * (1 - smoothstep(1.24, 1.64, radial));
-        float corona = edge * exp(-max(0, radial - 1) * lerp(18, 8, lap));
+        float radialDistance = sqrt(distanceSquared);
+        float radial = radialDistance / bodyRadius;
+        float3 rimDirection = closestPoint / max(radialDistance, .001);
+        float plasma = VSEclipseRimPlasma(rimDirection, motion.x);
+        float rimRadius = lerp(.973, 1.028, plasma);
+        float rimProfile = (radial - rimRadius) / lerp(.077, .086, plasma);
+        float innerFade = smoothstep(.875, .965, radial);
+        float rim = innerFade * exp2(-rimProfile * rimProfile);
+        float haloDistance = max(0, radial - 1);
+        float halo = innerFade * exp(-haloDistance * lerp(6.6, 5.9, plasma))
+            * (1 - smoothstep(1.36, 1.64, radial));
         float2 depth = (interval - closest) / (radius * .36);
         float visibility = .5 * (VSStrikeErf(depth.y) - VSStrikeErf(depth.x));
-        return float4(tint.rgb * corona * visibility * lerp(1.7, 3.9, lap) * motion.y, 1);
+        float3 rimColor = lerp(float3(1.35, .24, 1.22), float3(1.42, .47, 1.30), plasma);
+        float3 light = rimColor * rim * lerp(1.70, 2.80, plasma)
+            + tint.rgb * float3(1.36, .86, 2.16) * halo * lerp(.88, 1.10, plasma);
+        return float4(light * visibility * motion.y, 1);
     }
 
     if (sphere && shape.y > 1.5) {
@@ -356,14 +419,9 @@ float4 VSSiegeStrikeCloud(float2 uv, float2 state, float4 color)
         float longitude = uv.x * 6.2831853;
         float latitude = uv.y * 3.14159265;
         float3 normal = float3(cos(longitude) * sin(latitude), sin(longitude) * sin(latitude), cos(latitude));
-        float plasma = VSSunPlasmaNoise(normal * 7.8 + age * float3(.21, -.28, .16));
-        float flow = VSSunPlasmaNoise(normal * 15.2 + float3(plasma * .75, -.17 * age, .23 * age));
         float facing = saturate(state.x);
-        float directional = .24 + .76 * saturate(dot(normal, float3(-.42, .33, .845)));
-        float3 body = float3(.002, .001, .005) + color.rgb * directional * (.011 + .060 * plasma * flow);
-        float rim = exp(-facing * facing * lerp(29, 17, plasma));
-        float veins = smoothstep(.42, .70, flow);
-        return float4(body + color.rgb * rim * lerp(1.6, 6.4, veins), color.a);
+        // Blend the mesh into the moving corona across the tangent of the sphere.
+        return float4(VSEclipseSurface(normal, age, facing), color.a * smoothstep(.06, .43, facing));
     }
     float2 p = uv * 2 - 1;
     float r = length(p);

@@ -139,7 +139,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
     };
     auto* PC=Game.GetWorld()->GetFirstPlayerController();int32 Width=0,Height=0;PC->GetViewportSize(Width,Height);
     const double Scale=Width/1600.,H=Height/Scale;
-    const SiegeHUDStyle::FEdgeDocks Docks(float(H),Game.TowerTypes);
+    const SiegeHUDStyle::FEdgeDocks Docks(float(H),Game.BuildTowerCount);
     const FVector2D Repair=Docks.CommandTile(1).GetCenter(),Sell=Docks.CommandTile(0).GetCenter();
     const FVector2D Boss=Docks.Kronex.GetCenter();
     auto Click=[&](double X,double Y){Game.PreviewPointer=FVector2D(X,Y)*Scale;Game.PreviewClick=true;};
@@ -185,13 +185,13 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.TestMode=true;
         Game.Build(4,0);
         Game.SetPaused(true);
-        Game.BeginPlacement(0);
+        Game.BeginPlacement(Game.TracerTower);
         Click(Boss.X,Boss.Y);
         break;
     case -25:
         Check(TEXT("Kronex attack button starts the boss immediately from a paused match"),
             !Game.Paused&&Game.Wave==0&&Game.Alive==1&&Game.Orcs.Num()==1&&
-            Game.Orcs[0].Kind==FSiegeOrc::KronexKind&&Game.BuildKind==0&&!Game.PlacementVisible);
+            Game.Orcs[0].Kind==FSiegeOrc::KronexKind&&Game.BuildKind==Game.TracerTower&&!Game.PlacementVisible);
         Game.Simulate(.025f);
         Game.UpdateCrowd();
         Game.UpdateWeaponFX(.025f);
@@ -213,7 +213,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Click(Docks.TowerTile(0).Min.X+1,Docks.TowerTile(0).Max.Y-1);
         break;
     case -22: {
-        Check(TEXT("clicking the bottom row of the docked tower tile enters placement"),Game.BuildKind==0);
+        Check(TEXT("the first construction tile selects Tracer"),Game.BuildKind==Game.TracerTower);
         CommandOverview=Game.Camera->GetComponentTransform();
         WeatherOverview=CommandOverview;
         PreviousTestMode=Game.TestMode;
@@ -223,7 +223,7 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.Pads[4].Health=500.f;
         BalanceBeforeRepair=Game.Gold;
         FocusWeather(Game.Pads[4].Position+FVector(0,0,80),3600.f);
-        Game.BeginPlacement(0);
+        Game.BeginPlacement(Game.TracerTower);
         Click(Repair.X,Repair.Y);
         break;
     }
@@ -325,10 +325,10 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Shot(TEXT("WeatherDay.png"));break;
     }
     case -9:
-        Game.BeginPlacement(0);Click(1529,45);WeatherClickTime=WorldTime;break;
+        Game.BeginPlacement(Game.TracerTower);Click(1529,45);WeatherClickTime=WorldTime;break;
     case -8:
         Check(TEXT("clicking Rain while paused switches weather without placing a tower"),
-            Game.IsRainyWeather()&&Game.Paused&&Game.BuildKind==0
+            Game.IsRainyWeather()&&Game.Paused&&Game.BuildKind==Game.TracerTower
             &&!Game.PlacementVisible&&Game.Gold==600&&Game.Selected==-1&&Game.WeatherCycleElapsed==660.0);
         Game.CancelPlacement();Game.PreviewPointer=FVector2D(-1,-1);break;
     case -7:

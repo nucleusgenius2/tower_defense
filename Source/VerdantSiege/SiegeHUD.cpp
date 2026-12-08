@@ -202,7 +202,8 @@ void DrawPlacementMarker(UCanvas& Canvas,const APlayerController& Controller,con
 
 template <int32 PointCount, int32 RingCount>
 void DrawFeatheredPolygon(UCanvas& Canvas, const FVector2D& Center, const FVector2D (&Points)[PointCount],
-                          const float (&Distances)[RingCount], const FLinearColor (&Colors)[RingCount], FLinearColor CenterColor) {
+                          const float (&Distances)[RingCount], const FLinearColor (&Colors)[RingCount], FLinearColor CenterColor,
+                          bool bRadial=false) {
     FVector2D Normals[PointCount];
     for(int32 I=0;I<PointCount;++I) {
         const FVector2D Edge=(Points[(I+1)%PointCount]-Points[I]).GetSafeNormal();
@@ -212,9 +213,9 @@ void DrawFeatheredPolygon(UCanvas& Canvas, const FVector2D& Center, const FVecto
     for(int32 I=0;I<PointCount;++I) {
         const FVector2D& Previous=Normals[(I+PointCount-1)%PointCount];
         const FVector2D& Next=Normals[I];
-        const FVector2D Miter=(Previous+Next)/(1+FVector2D::DotProduct(Previous,Next));
+        const FVector2D Direction=bRadial?Points[I].GetSafeNormal():(Previous+Next)/(1+FVector2D::DotProduct(Previous,Next));
         for(int32 Ring=0;Ring<RingCount;++Ring)
-            Rings[Ring][I]=Center+Points[I]+Miter*Distances[Ring];
+            Rings[Ring][I]=Center+Points[I]+Direction*Distances[Ring];
     }
 
     FCanvasTriangleItem Polygon(FCanvasUVTri{},GWhiteTexture);
@@ -489,20 +490,24 @@ void ASiegeHUD::DrawTowerRange(FVector Position,float Radius,float Opacity) {
     const FMatrix ViewProjection=Projection.ComputeViewProjectionMatrix();
     const FIntRect ViewRect=Projection.GetConstrainedViewRect();
 
-    Position.Z+=3.;
+    constexpr float GroundOffset=3.f;
     FVector2D Center;
-    if(!FSceneView::ProjectWorldToScreen(Position,ViewRect,ViewProjection,Center))return;
+    const FVector Origin=Game->WorldAt(Position.X,Position.Y,GroundOffset);
+    if(!FSceneView::ProjectWorldToScreen(Origin,ViewRect,ViewProjection,Center))return;
 
     FVector2D Points[Segments];
     double MinRadiusSquared=TNumericLimits<double>::Max();
     for(int32 I=0;I<Segments;++I) {
         const double Angle=2.*PI*I/Segments;
-        const FVector WorldPoint=Position+FVector(FMath::Cos(Angle)*Radius,FMath::Sin(Angle)*Radius,0.);
+        const FVector WorldPoint=Game->WorldAt(Position.X+FMath::Cos(Angle)*Radius,
+            Position.Y+FMath::Sin(Angle)*Radius,GroundOffset);
         if(!FSceneView::ProjectWorldToScreen(WorldPoint,ViewRect,ViewProjection,Points[I]))return;
         Points[I]-=Center;
         MinRadiusSquared=FMath::Min(MinRadiusSquared,Points[I].SizeSquared());
     }
-    if(FVector2D::CrossProduct(Points[0],Points[1])<0.) {
+    double SignedArea=0.;
+    for(int32 I=0;I<Segments;++I)SignedArea+=FVector2D::CrossProduct(Points[I],Points[(I+1)%Segments]);
+    if(SignedArea<0.) {
         for(int32 I=0;I<Segments/2;++I)Swap(Points[I],Points[Segments-1-I]);
     }
 
@@ -511,7 +516,7 @@ void ASiegeHUD::DrawTowerRange(FVector Position,float Radius,float Opacity) {
     const float RimWidth=FMath::Min(.055f*InnerGlow,3.2f*Scale);
     const float Distances[]={
         -InnerGlow,-.64f*InnerGlow,-.37f*InnerGlow,-.19f*InnerGlow,-.09f*InnerGlow,
-        -RimWidth,-.34f*RimWidth,.28f*RimWidth
+        -RimWidth,-.34f*RimWidth,0.f
     };
     const FLinearColor Colors[]={
         {1,.018f,.010f,.045f*Opacity},{1,.020f,.010f,.075f*Opacity},
@@ -519,7 +524,8 @@ void ASiegeHUD::DrawTowerRange(FVector Position,float Radius,float Opacity) {
         {1,.069f,.044f,.41f*Opacity},{1,.155f,.112f,.70f*Opacity},
         {1,.44f,.36f,Opacity},{1,.44f,.36f,0}
     };
-    DrawFeatheredPolygon(*Canvas,Center,Points,Distances,Colors,FLinearColor(1,.018f,.010f,.035f*Opacity));
+    // Keep the fill bands on their spokes as the projected rim crosses steep slopes.
+    DrawFeatheredPolygon(*Canvas,Center,Points,Distances,Colors,FLinearColor(1,.018f,.010f,.035f*Opacity),/*bRadial=*/true);
 }
 void ASiegeHUD::DrawHUD() {
     Super::DrawHUD();if(!Canvas||!PlayerOwner)return;
@@ -554,7 +560,7 @@ void ASiegeHUD::DrawHUD() {
     const float Bottom=H-172;
     const float LearnSlide=FMath::SmoothStep(0.f,.18f,float(GetWorld()->GetRealTimeSeconds()-Game->AbilityLearnedAt));
     const bool ShowKronexAttack=Game->UsesTestRules()&&!Game->Stress;
-    const FEdgeDocks Docks(H,ASiegeGameMode::TowerTypes,Game->AbilityProgress.Learned.Num(),LearnSlide,ShowKronexAttack);
+    const FEdgeDocks Docks(H,ASiegeGameMode::BuildTowerCount,Game->AbilityProgress.Learned.Num(),LearnSlide,ShowKronexAttack);
     const float BuildY=Docks.Build.Min.Y,BuildScale=Docks.BuildScale;
     const ESiegeTowerCommand Commands[]={ESiegeTowerCommand::Sell,ESiegeTowerCommand::Repair};
     const TCHAR* CommandLabels[]={TEXT("Продать"),TEXT("Ремонт")};
@@ -689,24 +695,25 @@ void ASiegeHUD::DrawHUD() {
     Rect(8*BuildScale,BuildY+28*BuildScale,Docks.Build.GetSize().X-16*BuildScale,BuildScale,EdgeColor);
     int32 HoverBuild=-1;
     const float Tile=FEdgeDocks::TileSize*BuildScale,Footer=FEdgeDocks::PriceHeight*BuildScale,ArtSize=Tile-2*BuildScale;
-    for(int32 I=0;I<ASiegeGameMode::TowerTypes;++I) {
+    for(int32 I=0;I<ASiegeGameMode::BuildTowerCount;++I) {
+        const int32 Kind=ASiegeGameMode::BuildTowerKinds[I];
         const FBox2D Bounds=Docks.TowerTile(I);
         const float X=Bounds.Min.X,CardY=Bounds.Min.Y;
         const bool Hover=FEdgeDocks::Contains(Bounds,Mouse);
-        if(Hover)HoverBuild=I;
-        const bool Selected=Game->BuildKind==I;
+        if(Hover)HoverBuild=Kind;
+        const bool Selected=Game->BuildKind==Kind;
         const FLinearColor Border=Selected?Gold:Hover?Ivory:Bronze;
         Rect(X,CardY,Tile,Tile+Footer,Border);
         // Keep the original portrait, including its background and full UV rectangle.
-        DrawTexture(Game->BuildPortraits[I],(X+BuildScale)*Scale,(CardY+BuildScale)*Scale,
+        DrawTexture(Game->BuildPortraits[Kind],(X+BuildScale)*Scale,(CardY+BuildScale)*Scale,
             ArtSize*Scale,ArtSize*Scale,0,0,1,1,FLinearColor::White,BLEND_Opaque);
         Rect(X+BuildScale,CardY+Tile,ArtSize,Footer-BuildScale,
             Selected?FMath::Lerp(GlassDark,Gold,.19f):GlassDark);
         Rect(X+Tile-21*BuildScale,CardY+Tile+3*BuildScale,BuildScale,12*BuildScale,EdgeColor);
         const float LabelY=CardY+Tile+3*BuildScale;
-        Text(FString::Printf(TEXT("$%d"),ASiegeGameMode::TowerCost(I)),X+5*BuildScale,LabelY,11*BuildScale,Gold);
+        Text(FString::Printf(TEXT("$%d"),ASiegeGameMode::TowerCost(Kind)),X+5*BuildScale,LabelY,11*BuildScale,Gold);
         Text(FString::FromInt(I+1),X+49*BuildScale,LabelY,11*BuildScale,Selected?Ivory:Muted,true);
-        if(Hover&&WasClick)Game->BeginPlacement(I);
+        if(Hover&&WasClick)Game->BeginPlacement(Kind);
     }
     if(Game->Pads.IsValidIndex(Game->Selected)&&Game->Pads[Game->Selected].Kind>=0) {
         auto& P=Game->Pads[Game->Selected];const auto& Spec=ASiegeGameMode::TowerSpec(P.Kind);
@@ -723,13 +730,15 @@ void ASiegeHUD::DrawHUD() {
         const TCHAR* Bonus=ASiegeGameMode::IsVeteran(P)?TEXT(" (+30%)"):TEXT("");
         const bool bFlamethrower=P.Kind==ASiegeGameMode::FlamethrowerTower;
         FString DamageText=FString::Printf(TEXT("%s урон %.0f%s"),DamageLabel(Spec.DamageType),Damage,Bonus);
-        DamageText+=bFlamethrower?FString::Printf(TEXT(" каждые %.2f с"),Reload):bFortress?
+        DamageText+=P.Kind==ASiegeGameMode::PulseTower?FString::Printf(TEXT(" за попадание   ·   Перезарядка %.2f с"),Reload):
+            bFlamethrower?FString::Printf(TEXT(" каждые %.2f с"),Reload):bFortress?
             FString::Printf(TEXT(" за 4 с   ·   Перезарядка %.2f с"),Reload):FString::Printf(TEXT("   ·   %.2f с / выстрел"),Reload);
         DrawCombatIcon(int32(Spec.DamageType),{X+30,Y+61},26);
         Text(DamageText,X+51,Y+54,12,Ivory);
         const TCHAR* Targeting=P.Kind==3?TEXT("Только воздух"):bFlamethrower?TEXT("Конус огня"):
             Spec.Splash>0?TEXT("По площади"):P.Kind==ASiegeGameMode::TeslaTower?TEXT("Оглушает экспериментальные цели"):TEXT("Одна цель");
         FString RangeText=FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),Targeting);
+        if(P.Kind==ASiegeGameMode::PulseTower)RangeText+=FString::Printf(TEXT("   ·   Радиус %.0f"),Spec.Splash);
         if(Spec.ScatterRadius>0.f)RangeText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
         Text(RangeText,X+18,Y+78,11,Muted);
         if(P.Level<ASiegeGameMode::MaxTowerLevel) {
@@ -757,7 +766,9 @@ void ASiegeHUD::DrawHUD() {
         Text(Spec.Description,X+20,Y+75,10,Ivory);
         DrawCombatIcon(int32(Spec.DamageType),{X+31,Y+105},26);
         FString DamageText=FString::Printf(TEXT("%s урон %.0f"),DamageLabel(Spec.DamageType),Spec.Damage);
-        if(I==ASiegeGameMode::FlamethrowerTower) {
+        if(I==ASiegeGameMode::PulseTower) {
+            DamageText+=FString::Printf(TEXT(" за попадание   ·   Перезарядка %.2f с"),Spec.Reload);
+        } else if(I==ASiegeGameMode::FlamethrowerTower) {
             DamageText+=FString::Printf(TEXT(" каждые %.2f с"),Spec.Reload);
             Text(TEXT("Поражает несколько целей одной струёй"),X+20,Y+120,11,Muted);
         } else if(I==ASiegeGameMode::FortressTower) {
@@ -768,11 +779,11 @@ void ASiegeHUD::DrawHUD() {
             if(I==ASiegeGameMode::TeslaTower)
                 Text(FString::Printf(TEXT("Попаданий для стана %d   ·   Стан %.0f с   ·   Интервал %.0f с"),
                     FSiegeOrc::TeslaHitsToStun,FSiegeOrc::StunDuration,FSiegeOrc::StunInterval),X+20,Y+120,11,Muted);
-            else if(Spec.Splash>0) {
-                FString AreaText=FString::Printf(TEXT("Радиус поражения %.0f"),Spec.Splash);
-                if(Spec.ScatterRadius>0.f)AreaText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
-                Text(AreaText,X+20,Y+120,11,Muted);
-            }
+        }
+        if(Spec.Splash>0) {
+            FString AreaText=FString::Printf(TEXT("Радиус поражения %.0f"),Spec.Splash);
+            if(Spec.ScatterRadius>0.f)AreaText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
+            Text(AreaText,X+20,Y+120,11,Muted);
         }
         Text(DamageText,X+52,Y+98,12,Ivory);
         Text(FString::Printf(TEXT("Дальность %.0f    ·    Цена $%d"),Spec.Range,Spec.Cost),X+20,Y+144,12,Gold);

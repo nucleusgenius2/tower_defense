@@ -19,6 +19,7 @@ constexpr int32 FirstLegacyLaserTankImpact=20;
 constexpr int32 LastLegacyLaserTankImpact=22;
 constexpr int32 LegacyGiantTower=2;
 constexpr int32 LegacyFortressTower=4;
+constexpr int32 LegacyPulseShotsPerBarrel=3;
 
 bool UsesPreviousWavePlan(const USiegeSaveGame& Save) {
     return Save.Version<USiegeSaveGame::TutorialWavePlanVersion||Save.PreviousWavePlan;
@@ -45,9 +46,17 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
     if(Save->Version>=USiegeSaveGame::AbilityVersion&&!Save->AbilityProgress.IsValid(Save->GameTime,Save->Kills))return false;
-    const int32 TowerCount=ASiegeGameMode::TowerTypes+int32(Save->Version<USiegeSaveGame::UnifiedLaserVersion);
-    for(const auto& P:Save->Pads)if(P.Kind< -1||P.Kind>=TowerCount||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
-        !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim)||P.BarrelAim.ContainsNaN()||P.NextMuzzle<0||P.NextMuzzle>3)return false;
+    const bool HasPulseTower=Save->Version>=USiegeSaveGame::PulseTowerVersion;
+    const int32 TowerCount=HasPulseTower?ASiegeGameMode::TowerTypes:
+        ASiegeGameMode::PulseTower+int32(Save->Version<USiegeSaveGame::UnifiedLaserVersion);
+    const int32 PulseMuzzleStates=ASiegeGameMode::PulseBarrelCount*
+        (Save->Version<USiegeSaveGame::PulseSingleShotVersion?LegacyPulseShotsPerBarrel:1);
+    for(const auto& P:Save->Pads) {
+        const int32 MuzzleStates=HasPulseTower&&P.Kind==ASiegeGameMode::PulseTower?PulseMuzzleStates:4;
+        if(P.Kind< -1||P.Kind>=TowerCount||P.Level<1||P.Level>ASiegeGameMode::MaxTowerLevel||
+            !FMath::IsFinite(P.Cooldown)||!FMath::IsFinite(P.Aim)||P.BarrelAim.ContainsNaN()||
+            P.NextMuzzle<0||P.NextMuzzle>=MuzzleStates)return false;
+    }
     if(Save->Version>=9)for(const auto& P:Save->Pads) {
         if(!FMath::IsFinite(P.Health)||P.Health<=0.f||P.Health>FSiegePad::MaxHealth||
            (P.Repairing&&(P.Kind<0||P.Health>=FSiegePad::MaxHealth))||
@@ -98,9 +107,12 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
             (O.Kind!=FSiegeOrc::KronexKind&&(O.TeslaCharge!=0||O.NextStunTime!=0.f))||
             (O.TeslaCharge!=0&&O.NextStunTime>Save->GameTime))return false;
     }
-    for(const auto& E:Save->Effects)if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||E.Kind>FSiegeEffect::VeteranElectricImpact||
-        !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
-        !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
+    for(const auto& E:Save->Effects) {
+        const bool PulseShell=HasPulseTower&&(E.Kind==FSiegeEffect::PulseShell||E.Kind==FSiegeEffect::BluePulseShell);
+        if(E.A.ContainsNaN()||E.B.ContainsNaN()||E.Kind<0||(E.Kind>FSiegeEffect::VeteranElectricImpact&&!PulseShell)||
+            !FMath::IsFinite(E.Life)||E.Life<=0||!FMath::IsFinite(E.MaxLife)||E.MaxLife<=0||
+            !FMath::IsFinite(E.Damage)||E.Damage<0||!FMath::IsFinite(E.Radius)||E.Radius<0||E.Radius>2000)return false;
+    }
     for(const auto& E:Save->Effects)if(E.VeteranArtillery&&E.Kind!=1&&E.Kind!=FSiegeEffect::ArtilleryWave&&E.Kind!=FSiegeEffect::ArtilleryWake)return false;
     if(Save->Version>=6)for(const auto& E:Save->Effects) {
         const bool SustainedLaser=(E.Kind==FSiegeEffect::VioletLaserBeam||E.Kind==FSiegeEffect::BlueLaserBeam)&&E.Damage>0;
@@ -244,7 +256,8 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
         S.Health=O.Health;S.Phase=O.Phase;S.Slow=O.Slow;S.Alive=O.Alive;S.Kind=O.Kind;S.Id=O.Id;S.TankLane=O.TankLane;Save->Orcs.Add(S);
     }
     for(const auto& E:Effects) {
-        if(E.Kind==FSiegeEffect::TracerMuzzle||E.Kind==FSiegeEffect::MachineGunMuzzle)continue;
+        if(E.Kind==FSiegeEffect::TracerMuzzle||E.Kind==FSiegeEffect::MachineGunMuzzle||
+            E.Kind==FSiegeEffect::GuardianImpact||E.Kind==FSiegeEffect::PulseMuzzle)continue;
         FSiegeSavedEffect S;S.A=E.A;S.B=E.B;S.Life=E.Life;S.MaxLife=E.MaxLife;
         S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;
         S.RetargetInfantry=E.RetargetInfantry;S.VeteranArtillery=E.VeteranArtillery;Save->Effects.Add(S);
@@ -307,6 +320,12 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         P.TowerId=Save->Version>=3?S.TowerId:P.Kind>=0?NextTowerId++:0;
         P.Experience=Save->Version>=3?S.Experience:0;
         P.NextMuzzle=P.Kind>=0?S.NextMuzzle%TowerModels[P.Kind].Muzzles.Num():0;
+        if(P.Kind==PulseTower&&Save->Version<USiegeSaveGame::PulseSingleShotVersion) {
+            // A barrel that has already fired in the old salvo is finished.
+            const int32 NextBarrel=FMath::DivideAndRoundUp(S.NextMuzzle,LegacyPulseShotsPerBarrel);
+            P.NextMuzzle=NextBarrel%PulseBarrelCount;
+            if(NextBarrel==PulseBarrelCount)P.Cooldown=TowerReload(P.Kind,P.Level);
+        }
         P.Health=Save->Version>=9?S.Health:FSiegePad::MaxHealth;
         P.Repairing=Save->Version>=9&&S.Repairing;
         CreateTower(I);

@@ -18,7 +18,7 @@
     },
     {
       "file": "Content/CinematicFX/Material/M_BlackSunImpactShape.uasset",
-      "sha256": "AD887C713AE34C594EDF84A1C2A759F0CB63DFD9E54FE44D3AD02672F97C5FB6",
+      "sha256": "2E5A47B4D5509B5E385ED26C07BA92B8731E36E89FEEAF1CE7008B1442F5D29C",
       "registry_dependencies": [
         "/Game/CinematicFX/Textures/T_BlackSunImpactShape",
         "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
@@ -52,7 +52,7 @@
     },
     {
       "file": "Content/CinematicFX/Material/M_Pyro_01.uasset",
-      "sha256": "EE848811C314A57BC437BF9689ABA1E2902D8B729996BA10DCC76CF79C27DD34",
+      "sha256": "7343BE917B0ED763893FDEB73568E265062A195E7F4B5A7008F487677D70F95A",
       "registry_dependencies": [
         "/Game/CinematicFX/Textures/T_SideExplosion_2_diffuse",
         "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
@@ -67,7 +67,7 @@
     },
     {
       "file": "Content/CinematicFX/Material/M_Sparks.uasset",
-      "sha256": "5C9EBE4F89246884C7995EC25E0A040E5BD80D93B2F476FC1F649EE3DAAE8847",
+      "sha256": "74D326EDB99E98C784D1E3316FD52F6D405C955FD285B3F76B7B29BCF4BC2F08",
       "registry_dependencies": []
     },
     {

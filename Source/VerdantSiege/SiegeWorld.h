@@ -134,6 +134,10 @@ struct FSiegeEffect {
     static constexpr int32 ElectricImpact=19;
     static constexpr int32 VeteranElectricImpact=20;
     static constexpr int32 TracerMuzzle=21;
+    static constexpr int32 PulseShell=23, BluePulseShell=24, PulseMuzzle=25;
+    static constexpr int32 GuardianImpact=28;
+    static constexpr float PulseTrailLength=112.f;
+    static constexpr float PulseMuzzleDuration=.62f;
     static constexpr float LaserImpactLifetime=.28f;
     static constexpr float LaserImpactCycle=.48f;
     static constexpr float LaserImpactFrameCount=30.f;
@@ -160,6 +164,7 @@ struct FSiegeEffect {
     bool IsSustainedLaser() const { return (Kind==VioletLaserBeam||Kind==BlueLaserBeam)&&Damage>0; }
     bool IsElectricImpact() const { return Kind==ElectricImpact||Kind==VeteranElectricImpact; }
     bool IsEnergyImpact() const { return (Kind>=VioletLaserImpact&&Kind<=RedLaserImpact)||IsElectricImpact(); }
+    bool IsPulseShell() const { return Kind==PulseShell||Kind==BluePulseShell; }
     static float LaserImpactFrame(float Age,float Cycle=LaserImpactCycle) {
         const float Frame=FMath::Fmod(FMath::Max(Age,0.f),Cycle)*(LaserImpactFrameCount/Cycle);
         return FMath::Min(Frame,LaserImpactFrameCount-.001f);
@@ -269,8 +274,15 @@ public:
     static float Edge(float X,int32 Side);
     static float RoadCenter(float X);
     static bool Walkable(float X,float Y,float Margin=0);
-    static constexpr int32 FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
-    static constexpr int32 TowerTypes=FlamethrowerTower+1,MaxTowerLevel=4;
+    static constexpr int32 GuardianTower=0,FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
+    static constexpr int32 PulseTower=8;
+    static constexpr int32 TowerTypes=PulseTower+1,MaxTowerLevel=4;
+    // Guardian keeps its saved kind for towers built before it left the menu.
+    static constexpr int32 BuildTowerKinds[]={TracerTower,1,FortressTower,3,SiegeLaserTower,TeslaTower,FlamethrowerTower,PulseTower};
+    static constexpr int32 BuildTowerCount=UE_ARRAY_COUNT(BuildTowerKinds);
+    static int32 TowerShotProfile(const FSiegePad& Pad){return Pad.Kind==TracerTower&&Pad.Level>=2?GuardianTower:Pad.Kind;}
+    static constexpr int32 PulseBarrelCount=3;
+    static constexpr float PulseShotInterval=.18f;
     static const FSiegeTowerSpec& TowerSpec(int32 Kind);
     static float DamageMultiplier(ESiegeDamageType DamageType,ESiegeArmorType ArmorType);
     static float TowerRange(int32 Kind,int32 Level=1){return TowerSpec(Kind).Range+(Level-1)*(Kind==FlamethrowerTower?75:100);}
@@ -452,6 +464,10 @@ public:
     UPROPERTY() TObjectPtr<USoundWave> BombImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> BlackSunChargeSound;
     UPROPERTY() TObjectPtr<USoundWave> BlackSunImpactSound;
+    UPROPERTY() TArray<TObjectPtr<USoundWave>> BlackSunOverheadExplosionSounds;
+    UPROPERTY() TObjectPtr<USoundWave> BlackSunFinalExplosionSound;
+    double BlackSunNextExplosionAudioTime=0.;
+    int32 BlackSunNextOverheadSound=0;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> AirTrailMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankTrackMesh;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TankDustMesh;
@@ -612,6 +628,9 @@ private:
     int32 LastCopterColumn=INDEX_NONE;
     float LastCopterRowX=0.f;
     void PutCopterInFormation(FSiegeOrc& Copter,float FirstRowX);
+    static constexpr int32 TerrainTileQuads=128;
+    TArray<float> TerrainColumns,TerrainRows;
+    UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> TerrainTiles;
     void CreateTerrain();
     void CreateFoundation(FVector Position);
     void CreateScenery();
@@ -625,17 +644,28 @@ private:
     void SpawnKronexExplosion(const FSiegeOrc& Unit);
     void SpawnCopterExplosion(FVector Position);
     void SpawnCopterMissileImpact(FVector Position);
+    void SpawnPulseImpact(FVector Position,float Age);
     void SpawnArtilleryExplosion(FVector Position, bool bVeteran, float WaveAge = 0.f);
-    void SpawnArtilleryDust(FVector Position,float Age,bool bVeteran=false,float ScaleOverride=0.f,float PlaybackRate=1.f);
+    void SpawnArtilleryDust(FVector Position,float Age,bool bVeteran=false,float ScaleOverride=0.f,float PlaybackRate=1.f,bool bGrounded=true);
     void UpdateArtilleryDust(float Dt);
+    struct FGroundCrater {
+        TWeakObjectPtr<UProceduralMeshComponent> Mesh;
+        float CreatedAt;
+    };
+    UPROPERTY() TObjectPtr<UMaterialInterface> GroundCraterMaterial;
+    TArray<FGroundCrater> GroundCraters;
+    void SpawnGroundCrater(FVector Position,float Radius);
+    void UpdateGroundCraters();
+    void ClearGroundCraters();
     void SpawnCombatExplosion(UNiagaraSystem* System,FVector Position,float ScaleOverride=0.f,
-        float PlaybackOverride=0.f,float EmissionOverride=0.f);
+        float PlaybackOverride=0.f,float EmissionOverride=0.f,bool bVioletSunContact=false);
     void ActivateCombatExplosion(UNiagaraComponent* Component, float EmissionWindow, float PlaybackRate,
         bool bStopImmediately = false);
     struct FFireLaserShot;
     void LoadFireLaserPreview();
     UStaticMeshComponent* CreateFireLaserCore(UStaticMesh* Mesh, UMaterialInterface* Material, FName Name);
-    FFireLaserShot LaunchFireLaserShot(const FVector& Start, const FVector& End, const FVector& Impact, float LaunchAge, float Scale);
+    FFireLaserShot LaunchFireLaserShot(const FVector& Start, const FVector& End, const FVector& Impact,
+        float LaunchAge, float Scale, float TrailScaleMultiplier = 1.f);
     bool AdvanceFireLaserShot(FFireLaserShot& Shot, float Age, bool bCompactImpact=false);
     void SpawnFireLaserImpact(const FFireLaserShot& Shot, bool bCompactImpact);
     void DrawFireLaserShot(UStaticMeshComponent& Core, const FFireLaserShot& Shot, float Age);
@@ -647,9 +677,12 @@ private:
     void DrawBlackSunLaserCores();
     void LaunchBlackSunLaser(const FVector& Origin, const FVector& Target, float LaunchAge, int32 GroundRay);
     UNiagaraComponent* SpawnFireLaserEffect(UNiagaraSystem* System, const FVector& Position,
-        const FRotator& Rotation, float Scale, float EmissionWindow);
+        const FRotator& Rotation, float Scale, float EmissionWindow, bool bViolet=false);
     void SpawnSupportImpact(ESiegeAbility Ability,FVector Position,int32 Index);
-    void SpawnSunContact(FVector Position,int32 Index,bool bOrbital,float Strength=1.f);
+    static constexpr int32 SunContactTintDataIndex=8;
+    void SpawnSunBeamBursts(FSiegeAbilityArea& Area,float Age,bool bVioletPreview=false);
+    void SpawnSunContact(FVector Position,int32 Index,bool bOrbital,float Strength=1.f,bool bViolet=false);
+    bool PlayBlackSunPreviewExplosion(USoundWave* Sound,FVector Position,float Volume);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
     void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
@@ -667,14 +700,16 @@ private:
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserImpact;
     UPROPERTY() TObjectPtr<UNiagaraSystem> BlackSunLaserImpact;
     UPROPERTY() TObjectPtr<UNiagaraSystem> BlackSunOverheadBeam;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> BlackSunOverheadHit;
     UPROPERTY() TObjectPtr<UMaterialParameterCollection> BlackSunBeamParameters;
     UPROPERTY() TArray<TObjectPtr<UNiagaraComponent>> BlackSunOverheadBeams;
+    UPROPERTY() TArray<TObjectPtr<UNiagaraComponent>> BlackSunOverheadHits;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserShockwave;
     static constexpr float FireLaserFlightDuration = .56f;
     static constexpr float FireLaserEffectScale = 1.65f;
     static constexpr float FireLaserImpactScaleMultiplier = 1.2f;
     static constexpr float BlackSunLaserEffectScale = .5f * FireLaserEffectScale;
-    static constexpr float BlackSunLaserImpactScaleMultiplier = .64f;
+    static constexpr float BlackSunLaserParticleScaleMultiplier = .512f * .8f;
     static constexpr float BlackSunAirImpactScaleMultiplier = .75f;
     struct FFireLaserShot {
         FVector Start, End, Impact;
@@ -696,7 +731,8 @@ private:
     static constexpr int32 BlackSunLaserRayCount = BlackSunLaserAirRayCount + BlackSunLaserGroundRayCount;
     static constexpr float BlackSunLaserLaunchInterval = .085f;
     static constexpr float BlackSunLaserSalvoDuration = (BlackSunLaserRayCount-1) * BlackSunLaserLaunchInterval;
-    static constexpr float BlackSunLaserDarkenStart = BlackSunLaserSalvoDuration + FireLaserFlightDuration + .60f;
+    static constexpr float BlackSunLaserFinalImpact = BlackSunLaserSalvoDuration + FireLaserFlightDuration;
+    static constexpr float BlackSunLaserDarkenStart = BlackSunLaserFinalImpact + .60f;
     static constexpr float BlackSunLaserDarkenEnd = BlackSunLaserDarkenStart + SiegeStrike::SunDarkenEnd - SiegeStrike::SunDarkenStart;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BlackSunLaserCores;
     FSiegeAbilityArea BlackSunLaserArea;
@@ -733,6 +769,7 @@ private:
     UPROPERTY() TMap<TObjectPtr<UNiagaraComponent>, FTimerHandle> ActiveCombatExplosions;
     FRandomStream TankExplosionRandom;
     FRandomStream CopterExplosionRandom;
+    FRandomStream PulseImpactRandom;
     void CreateWeather();
     void CreatePuddles(const TArray<float>& Columns,const TArray<float>& Rows,const TArray<FVector>& Surface);
     void UpdateWeather(float DeltaSeconds);
@@ -758,8 +795,12 @@ private:
     void CreateTowerMaterials(UMaterialInterface* GrayParent, UMaterialInterface* BlueParent);
     UMaterialInstanceDynamic* TowerMaterial(const FSiegePad& Pad) const;
     FVector TowerMuzzle(const FSiegePad& Pad, int32 Index) const;
-    bool TurnTower(FSiegePad& Pad,const FVector& Target,float Dt);
+    static constexpr double TowerTurnRate=240.; // Degrees per simulation second.
+    bool TurnTower(FSiegePad& Pad,const FVector& Target,float Dt,double TurnRate=TowerTurnRate);
+    bool TurnTowerBarrel(FSiegePad& Pad,const FRotator& Desired,float Dt);
     FVector AimTowerBarrel(FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target);
+    FRotator TowerBarrelRotation(const FSiegePad& Pad,int32 MuzzleIndex,const FVector& Target) const;
+    void FirePulseTower(FSiegePad& Pad,const FVector& Destination,float Dt);
     void ApplyTowerBarrelAim(const FSiegePad& Pad) const;
     static FVector TowerShotDirection(int32 Kind,const FVector& Origin,const FVector& Target,float Progress=0.f);
     void Simulate(float Dt);

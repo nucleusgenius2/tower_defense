@@ -1,0 +1,9 @@
+{
+  "archive": "100 Special Skills Effects Pack 22.10.zip",
+  "archive_sha256": "0754aa328ac1b5313976d897aa36f151e58de563494c3ce68570179681b88540",
+  "effect": "Effect_10_SpaceFleetCall",
+  "source_asset": "Assets/SpecialSkillsEffectsPack/Textures/SimpleTextures/Particle_01.png",
+  "asset_guid": "1071ab01a543d1c4a91150e2ed7bbb08",
+  "sha256": "79a4ab26d27888f878ba80bd44e432d1ed9fc230327b00db0a91ff0d825deee5",
+  "adaptation": "The D04 projectile samples the original particle alpha for its round head. Verdant Siege draws a tapered trail with a 112 cm length limit and reuses the artillery muzzle flash and smoke at a smaller scale."
+}

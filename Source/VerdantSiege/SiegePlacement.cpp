@@ -60,7 +60,7 @@ bool ASiegeGameMode::ScreenToWorld(FVector2D Screen,FVector2D& Out) const {
 }
 
 void ASiegeGameMode::BeginPlacement(int32 Kind) {
-    if(Kind<0||Kind>=TowerTypes||Finished)return;
+    if(!TConstArrayView<int32>(BuildTowerKinds).Contains(Kind)||Finished)return;
     CancelAbilityInput();
     SetTowerCommand(ESiegeTowerCommand::None);
     CancelPlacement();BuildKind=Kind;Selected=-1;

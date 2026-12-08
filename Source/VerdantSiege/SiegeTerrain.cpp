@@ -174,8 +174,10 @@ void ASiegeGameMode::CreateTerrain() {
     }
     PrepareGroundCover();
     PrepareTerrainControl();
-    const TArray<float> Columns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
-    const TArray<float> Rows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
+    TerrainColumns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
+    TerrainRows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
+    const auto& Columns=TerrainColumns;
+    const auto& Rows=TerrainRows;
     const int32 ColumnCount=Columns.Num();
     TArray<FVector> Surface,SurfaceNormals;
     Surface.SetNumUninitialized(ColumnCount*Rows.Num());SurfaceNormals.SetNumZeroed(Surface.Num());
@@ -196,13 +198,12 @@ void ASiegeGameMode::CreateTerrain() {
         SurfaceNormals[A]+=N0;SurfaceNormals[B]+=N0+N1;SurfaceNormals[C]+=N0+N1;SurfaceNormals[D]+=N1;
     }
     for(FVector& Normal:SurfaceNormals)Normal.Normalize();
-    constexpr int32 TileQuads=128;
     TArray<FVector> Vertices,Normals;TArray<FVector2D> UV;TArray<int32> Indices;TArray<FLinearColor> Colors;TArray<FProcMeshTangent> Tangents;
     // Parts share identical boundary positions and normals. Separate bounds let
     // the renderer cull terrain outside the camera and shadow cascades.
-    for(int32 Y0=0;Y0<Rows.Num()-1;Y0+=TileQuads) for(int32 X0=0;X0<Columns.Num()-1;X0+=TileQuads) {
-        const int32 W=FMath::Min(TileQuads+1,Columns.Num()-X0);
-        const int32 H=FMath::Min(TileQuads+1,Rows.Num()-Y0);
+    for(int32 Y0=0;Y0<Rows.Num()-1;Y0+=TerrainTileQuads) for(int32 X0=0;X0<Columns.Num()-1;X0+=TerrainTileQuads) {
+        const int32 W=FMath::Min(TerrainTileQuads+1,Columns.Num()-X0);
+        const int32 H=FMath::Min(TerrainTileQuads+1,Rows.Num()-Y0);
         Vertices.Reset(W*H);Normals.Reset(W*H);UV.Reset(W*H);Colors.Reset(W*H);
         Indices.Reset((W-1)*(H-1)*6);
         for(int32 Y=0;Y<H;++Y) for(int32 X=0;X<W;++X) {
@@ -226,6 +227,7 @@ void ASiegeGameMode::CreateTerrain() {
         Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Colors,Tangents,false);
         Mesh->SetMaterial(0,GroundMaterial);
         Mesh->RegisterComponent();
+        TerrainTiles.Add(Mesh);
     }
     // Approved design: concrete slabs without bolts. Rock props must never
     // replace the build pads (Design/ConcretePlatform-Proposal/Approved.txt).

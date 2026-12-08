@@ -58,14 +58,15 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
         const FVector At=Pads[0].Position;
         for(int32 I=0;I<3;++I){Orcs[I].Position=FVector2f(At.X+400+I*18,At.Y);Orcs[I].Kind=I;Orcs[I].Health=1;}
         // Keep every target inside the intended splash when verifying kill attribution.
-        if(Kind==1)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
-        UpdateTowers(.11f);UpdateWeaponFX(4);
-        AllKills&=Pads[0].Experience==(Kind==1||Kind==SiegeLaserTower||Kind==FlamethrowerTower?2:1);
+        if(Kind==1||Kind==PulseTower)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
+        FireVerificationTowers(.11f);UpdateWeaponFX(4);
+        const int32 ExpectedKills=TowerSpec(Kind).Splash>0||Kind==FlamethrowerTower?2:1;
+        AllKills&=Pads[0].Experience==ExpectedKills;
         Reset();Gold=100000;Build(0,Kind);for(int32 T=1;T<MaxTowerLevel;++T)Upgrade(0);
         Pads[0].Experience=VeteranKills;SpawnHorde(1);Orcs[0].Kind=Kind==3?2:0;
         Orcs[0].Position=FVector2f(Pads[0].Position.X+400,Pads[0].Position.Y);Orcs[0].Health=2000;
-        if(Kind==1)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
-        UpdateTowers(.11f);UpdateWeaponFX(4);
+        if(Kind==1||Kind==PulseTower)Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
+        FireVerificationTowers(.11f);UpdateWeaponFX(4);
         const float BaseHit=TowerDamage(Kind,4)*(Kind==SiegeLaserTower?1.2f:1.f);
         AllDamage&=FMath::IsNearlyEqual(2000-Orcs[0].Health,BaseHit*1.3f,.002f);
     }
@@ -141,7 +142,7 @@ void ASiegeGameMode::VerifyVeterancy(TFunctionRef<void(const TCHAR*,bool)> Check
     Reset();Gold=100000;Build(0,1);SpawnHorde(2);
     for(auto& O:Orcs){O.Position=FVector2f(Pads[0].Position.X+400,Pads[0].Position.Y);O.Health=1;}
     Pads[0].ArtilleryOffset=FVector2f::ZeroVector;
-    UpdateTowers(.11f);const int32 OldId=Pads[0].TowerId;Sell(0);Build(0,1);UpdateWeaponFX(4);
+    FireVerificationTowers(.11f);const int32 OldId=Pads[0].TowerId;Sell(0);Build(0,1);UpdateWeaponFX(4);
     Check(TEXT("a sold turret projectile still hits but never credits a replacement turret"),Kills==2&&Pads[0].Experience==0&&Pads[0].TowerId!=OldId);
     Reset();Gold=100000;Build(0,TracerTower);Pads[0].Experience=19;SpawnHorde(2);
     for(int32 I=0;I<2;++I){Orcs[I].Position=FVector2f(Pads[0].Position.X+400+I*18,Pads[0].Position.Y);Orcs[I].Health=10000;}

@@ -13,6 +13,7 @@
 namespace {
 constexpr float ShotInterval = 1.45f;
 constexpr float BlackSunLaserTimingJitter = .012f;
+constexpr float BlackSunLaserTrailScaleMultiplier = .8f;
 constexpr float FireLaserMeshScale = .4f;
 
 UNiagaraSystem* LoadFireLaserSystem(const TCHAR* Name) {
@@ -42,6 +43,8 @@ void ASiegeGameMode::LoadFireLaserPreview() {
     BlackSunLaserImpact = LoadFireLaserSystem(TEXT("NS_BlackSunImpact"));
     BlackSunOverheadBeam = LoadObject<UNiagaraSystem>(nullptr,
         TEXT("/Game/BeamPack/Niagara/LaserBeam/NS_Laser_Beam6_Continuous.NS_Laser_Beam6_Continuous"));
+    BlackSunOverheadHit = LoadObject<UNiagaraSystem>(nullptr,
+        TEXT("/Game/BeamPack/Niagara/HitPoint/NS_Beam_Hit1.NS_Beam_Hit1"));
     BlackSunBeamParameters = LoadObject<UMaterialParameterCollection>(nullptr,
         TEXT("/Game/BeamPack/Materials/MPC_BlackSunBeam.MPC_BlackSunBeam"));
     FireLaserShockwave = LoadFireLaserSystem(TEXT("NS_Shockwave_03"));
@@ -51,7 +54,8 @@ void ASiegeGameMode::LoadFireLaserPreview() {
         FireLaserImpact && FireLaserShockwave,
         TEXT("Cinematic Fire Laser preview assets failed to load"))) return;
     ensureMsgf(BlackSunLaserImpact, TEXT("The compact Black Sun explosion asset failed to load"));
-    ensureMsgf(BlackSunOverheadBeam && BlackSunBeamParameters, TEXT("The Black Sun overhead beam assets failed to load"));
+    ensureMsgf(BlackSunOverheadBeam && BlackSunOverheadHit && BlackSunBeamParameters,
+        TEXT("The Black Sun overhead beam and hit assets failed to load"));
     FireLaserCore = CreateFireLaserCore(Mesh, Material, TEXT("FireLaserPreviewCore"));
 
 #if WITH_EDITOR
@@ -64,7 +68,7 @@ void ASiegeGameMode::LoadFireLaserPreview() {
         SpawnFireLaserEffect(System, WarmupPosition, FRotator::ZeroRotator, FireLaserEffectScale, .5f);
     if (BlackSunLaserImpact)
         SpawnFireLaserEffect(BlackSunLaserImpact, WarmupPosition, FRotator::ZeroRotator,
-            BlackSunLaserEffectScale * BlackSunLaserImpactScaleMultiplier * FireLaserImpactScaleMultiplier, .5f);
+            BlackSunLaserEffectScale * BlackSunLaserParticleScaleMultiplier * FireLaserImpactScaleMultiplier, .5f, true);
 #endif
 }
 
@@ -73,7 +77,7 @@ bool ASiegeGameMode::CanPreviewFireLaser() const {
 }
 
 UNiagaraComponent* ASiegeGameMode::SpawnFireLaserEffect(UNiagaraSystem* System, const FVector& Position,
-    const FRotator& Rotation, float Scale, float EmissionWindow) {
+    const FRotator& Rotation, float Scale, float EmissionWindow, bool bViolet) {
     auto* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
         this, System, Position, Rotation, FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
     if (Component) {
@@ -87,6 +91,10 @@ UNiagaraComponent* ASiegeGameMode::SpawnFireLaserEffect(UNiagaraSystem* System, 
             Component->SetEmitterEnable(TEXT("Light"), false);
             Component->SetEmitterEnable(TEXT("Fuel001"), false);
         }
+        if (System == BlackSunLaserImpact || System == FireLaserSparks || System == FireLaserShockwave ||
+            System == FireLaserProjectile) {
+            Component->SetCustomPrimitiveDataFloat(SunContactTintDataIndex, bViolet ? 1.f : 0.f);
+        }
         Component->SetVariableFloat(TEXT("User.Scaler"), Scale);
         ActivateCombatExplosion(Component, EmissionWindow, 1.f);
     }
@@ -94,17 +102,20 @@ UNiagaraComponent* ASiegeGameMode::SpawnFireLaserEffect(UNiagaraSystem* System, 
 }
 
 ASiegeGameMode::FFireLaserShot ASiegeGameMode::LaunchFireLaserShot(const FVector& Start, const FVector& End,
-    const FVector& Impact, float LaunchAge, float Scale) {
+    const FVector& Impact, float LaunchAge, float Scale, float TrailScaleMultiplier) {
     const FRotator Heading = (End - Start).Rotation();
     return {Start, End, Impact, Heading, LaunchAge, Scale,
-        SpawnFireLaserEffect(FireLaserProjectile, Start, Heading, Scale, ShotInterval)};
+        SpawnFireLaserEffect(FireLaserProjectile, Start, Heading, Scale * TrailScaleMultiplier, ShotInterval)};
 }
 
 bool ASiegeGameMode::AdvanceFireLaserShot(FFireLaserShot& Shot, float Age, bool bCompactImpact) {
     if (auto* Trail = Shot.Trail.Get()) Trail->SetWorldLocation(Shot.PositionAt(Age));
     if (Age < Shot.LaunchAge + FireLaserFlightDuration) return true;
 
-    if (auto* Trail = Shot.Trail.Get()) Trail->Deactivate();
+    if (auto* Trail = Shot.Trail.Get()) {
+        if (bCompactImpact) Trail->SetCustomPrimitiveDataFloat(SunContactTintDataIndex, 1.f);
+        Trail->Deactivate();
+    }
     Shot.Trail.Reset();
     SpawnFireLaserImpact(Shot, bCompactImpact);
     return false;
@@ -113,14 +124,17 @@ bool ASiegeGameMode::AdvanceFireLaserShot(FFireLaserShot& Shot, float Age, bool 
 void ASiegeGameMode::SpawnFireLaserImpact(const FFireLaserShot& Shot, bool bCompactImpact) {
     if (bCompactImpact) {
         const bool bGround = Shot.GroundRay != INDEX_NONE;
-        const float ImpactScale = Shot.Scale * BlackSunLaserImpactScaleMultiplier;
+        const float ImpactScale = Shot.Scale * BlackSunLaserParticleScaleMultiplier;
         const float Height = bGround ? 50.f * ImpactScale : 0.f;
         const float Scale = ImpactScale * (bGround ? FireLaserImpactScaleMultiplier : BlackSunAirImpactScaleMultiplier);
         SpawnFireLaserEffect(BlackSunLaserImpact, Shot.Impact + FVector(0, 0, Height),
-            FRotator::ZeroRotator, Scale, bGround ? .78f : .55f);
+            FRotator::ZeroRotator, Scale, bGround ? .78f : .55f, true);
+        if (BlackSunLaserAge >= 0.f)
+            PlayBlackSunPreviewExplosion(BlackSunFinalExplosionSound, Shot.Impact, .88f);
         if (bGround && Shot.GroundRay % 3 == 0) {
-            SpawnFireLaserEffect(FireLaserShockwave, Shot.Impact, FRotator::ZeroRotator, ImpactScale, .85f);
-            SpawnFireLaserEffect(FireLaserSparks, Shot.Impact, FRotator::ZeroRotator, ImpactScale, .85f);
+            SpawnGroundCrater(Shot.Impact,57.f);
+            SpawnFireLaserEffect(FireLaserShockwave, Shot.Impact, FRotator::ZeroRotator, ImpactScale, .85f, true);
+            SpawnFireLaserEffect(FireLaserSparks, Shot.Impact, FRotator::ZeroRotator, ImpactScale, .85f, true);
         }
         if (bGround && Shot.GroundRay % 8 == 0)
             SpawnFireLaserEffect(FireLaserSmoke, Shot.Impact, FRotator::ZeroRotator, ImpactScale, 1.f);
@@ -175,7 +189,7 @@ void ASiegeGameMode::ClearFireLaserPreview() {
 }
 
 bool ASiegeGameMode::CanPreviewBlackSunLaser() const {
-    return FireLaserCore && BlackSunLaserImpact && BlackSunOverheadBeam && BlackSunBeamParameters &&
+    return FireLaserCore && BlackSunLaserImpact && BlackSunOverheadBeam && BlackSunOverheadHit && BlackSunBeamParameters &&
         StrikeVisuals && Camera && BlackSunLaserAge < 0.f && !Paused && !MenuOpen && !Finished;
 }
 
@@ -186,16 +200,19 @@ void ASiegeGameMode::PreviewBlackSunLaser() {
     BlackSunLaserArea = {ESiegeAbility::BlackSun, Center, float(GetWorld()->GetRealTimeSeconds()), 0, true};
     BlackSunLaserArea.bExpandedSun = true;
     BlackSunNextAirRay = BlackSunNextGroundRay = 0;
+    BlackSunNextOverheadSound = 0;
     BlackSunLaserAge = 0.f;
 }
 
 void ASiegeGameMode::ClearBlackSunOverheadBeams() {
-    for (const auto& Beam : BlackSunOverheadBeams) {
-        Beam->SetVisibility(false);
-        Beam->DeactivateImmediate();
-        Beam->DestroyComponent();
+    for (auto* Components : {&BlackSunOverheadBeams, &BlackSunOverheadHits}) {
+        for (const auto& Component : *Components) {
+            Component->SetVisibility(false);
+            Component->DeactivateImmediate();
+            Component->DestroyComponent();
+        }
+        Components->Reset();
     }
-    BlackSunOverheadBeams.Reset();
 }
 
 void ASiegeGameMode::DrawBlackSunOverheadBeams() {
@@ -222,8 +239,8 @@ void ASiegeGameMode::DrawBlackSunOverheadBeams() {
             return;
         }
         const FVector Source(XY.X, XY.Y, SkyZ);
-        const FVector Contact = WorldAt(XY.X, XY.Y, -BlackSunBeamGroundDepth);
-        const FVector Axis = Contact - Source;
+        const FVector Surface = WorldAt(XY.X, XY.Y);
+        const FVector Axis = Surface - FVector(0, 0, BlackSunBeamGroundDepth) - Source;
         const double Length = Axis.Size();
         const FRotator Rotation = FRotationMatrix::MakeFromZ(Axis).Rotator();
         // Niagara samples the mesh length at spawn. The component scale keeps the live tip on the terrain.
@@ -239,15 +256,33 @@ void ASiegeGameMode::DrawBlackSunOverheadBeams() {
             Beam->SetCanRenderWhileSeeking(true);
             Beam->SetVariableFloat(TEXT("User.Z_Mesh Scale"), SunBeamSkyHeight / BeamMeshLength);
             Beam->SetSystemFixedBounds(FBox(FVector(-256.), FVector(256., 256., SunBeamSkyHeight + 256.)));
+
+            auto* Hit = BlackSunOverheadHits.Add_GetRef(NewObject<UNiagaraComponent>(this)).Get();
+            Hit->SetAsset(BlackSunOverheadHit);
+            Hit->SetAutoActivate(false);
+            Hit->SetForceSolo(true);
+            Hit->SetEmitterEnable(TEXT("refr"), false);
+            Hit->SetCustomPrimitiveDataFloat(SunContactTintDataIndex, 1.f);
         }
         auto* Beam = BlackSunOverheadBeams[Index].Get();
+        auto* Hit = BlackSunOverheadHits[Index].Get();
         Beam->SetWorldTransform(FTransform(Rotation, Source, FVector(1., 1., Length / SunBeamSkyHeight)));
         Beam->SetDesiredAge(BlackSunLaserAge);
+
+        constexpr float NormalSample = 16.f;
+        const FVector GroundNormal(Height(XY.X - NormalSample, XY.Y) - Height(XY.X + NormalSample, XY.Y),
+            Height(XY.X, XY.Y - NormalSample) - Height(XY.X, XY.Y + NormalSample), 2.f * NormalSample);
+        Hit->SetWorldLocationAndRotation(Surface, FRotationMatrix::MakeFromZ(GroundNormal).Rotator());
+        Hit->SetCustomTimeDilation(Speed);
         if (bNewBeam) {
             Beam->RegisterComponent();
             Beam->Activate(true);
+            Hit->RegisterComponent();
+            Hit->Activate(true);
         }
-        Beam->SetPaused(Paused || MenuOpen || Finished);
+        const bool bPaused = Paused || MenuOpen || Finished;
+        Beam->SetPaused(bPaused);
+        Hit->SetPaused(bPaused);
     }
 }
 
@@ -260,7 +295,8 @@ void ASiegeGameMode::LaunchBlackSunLaser(const FVector& Origin, const FVector& T
     const float CoreRadius = SiegeStrike::SunCoreRadius(1.f);
     const FVector Start = Origin + Offset * FMath::Min((bAirborne ? .80f : 1.f) * CoreRadius / RayLength, .85);
     const FVector End = Target + FVector(0, 0, bAirborne ? 0.f : 25.f * BlackSunLaserEffectScale / FireLaserEffectScale);
-    auto& Shot = BlackSunLaserShots.Add_GetRef(LaunchFireLaserShot(Start, End, Target, LaunchAge, BlackSunLaserEffectScale));
+    auto& Shot = BlackSunLaserShots.Add_GetRef(LaunchFireLaserShot(Start, End, Target, LaunchAge,
+        BlackSunLaserEffectScale, BlackSunLaserTrailScaleMultiplier));
     Shot.GroundRay = GroundRay;
 }
 
@@ -270,6 +306,7 @@ void ASiegeGameMode::UpdateBlackSunLaserPreview(float Dt) {
 
     BlackSunLaserAge += Dt;
     const float Age = BlackSunLaserAge;
+    SpawnSunBeamBursts(BlackSunLaserArea, Age, true);
     const FVector2D Center = BlackSunLaserArea.Center;
     const FVector Orb = WorldAt(Center.X, Center.Y, BlackSunLaserCoreHeight);
     const double Phase = FMath::Sin(Center.X * .012 + Center.Y * .019) * UE_PI;

@@ -303,20 +303,7 @@ void ASiegeGameMode::UpdateAbilities() {
                     Area.CuesPlayed=Cue+1;
                 }
             }
-            while(Area.SunBeamBursts<SunBeamBurstCount) {
-                const int32 Burst=Area.SunBeamBursts;
-                const float ContactAge=SunBeamImpactTime(Burst);
-                if(Age<ContactAge)break;
-                ++Area.SunBeamBursts;
-                for(int32 Beam=0;Beam<SunBeamCount;++Beam) {
-                    float Strength;
-                    const auto At=SunBeamContact(Area.Center,ContactAge/SunCharge,Beam,Strength);
-                    if(Strength>.003f) {
-                        SpawnSunContact(WorldAt(At.X,At.Y,12.f),Burst+Beam,true,Strength);
-                        if(Area.bExpandedSun)ApplySunBlastDamage(Area,At,SunOrbitalSplashRadius,.50f);
-                    }
-                }
-            }
+            SpawnSunBeamBursts(Area,Age);
             while(Area.SunGroundContacts<SunRayCount(Area)) {
                 const int32 Ray=Area.SunGroundContacts;
                 const float ContactAge=SunRayHit(Ray);
@@ -324,6 +311,7 @@ void ASiegeGameMode::UpdateAbilities() {
                 ++Area.SunGroundContacts;
                 const FVector Position=SunRayContact(Area.Center,Ray);
                 SpawnSunContact(Position,Ray,false);
+                if(Ray%3==0)SpawnGroundCrater(Position,57.f);
                 if(Area.bExpandedSun)ApplySunBlastDamage(Area,FVector2D(Position),SunGroundSplashRadius,.55f);
             }
         }
@@ -335,6 +323,29 @@ void ASiegeGameMode::UpdateAbilities() {
     AbilityProgress.Areas.RemoveAll([this](const auto& Area) {
         return GameTime-Area.StartedAt>=SiegeStrike::Duration(Area);
     });
+}
+
+void ASiegeGameMode::SpawnSunBeamBursts(FSiegeAbilityArea& Area,float Age,bool bVioletPreview) {
+    using namespace SiegeStrike;
+    while(Area.SunBeamBursts<SunBeamBurstCount) {
+        const int32 Burst=Area.SunBeamBursts;
+        const float ContactAge=SunBeamImpactTime(Burst);
+        if(Age<ContactAge)break;
+        ++Area.SunBeamBursts;
+        for(int32 Beam=0;Beam<SunBeamCount;++Beam) {
+            float Strength;
+            const auto At=SunBeamContact(Area.Center,ContactAge/SunCharge,Beam,Strength);
+            if(Strength>.003f) {
+                const FVector Position=WorldAt(At.X,At.Y,12.f);
+                SpawnSunContact(Position,Burst+Beam,true,Strength,bVioletPreview);
+                if(bVioletPreview&&Beam==Burst%SunBeamCount&&!BlackSunOverheadExplosionSounds.IsEmpty()) {
+                    if(PlayBlackSunPreviewExplosion(BlackSunOverheadExplosionSounds[BlackSunNextOverheadSound],Position,.72f))
+                        BlackSunNextOverheadSound=(BlackSunNextOverheadSound+1)%BlackSunOverheadExplosionSounds.Num();
+                }
+                if(!bVioletPreview&&Area.bExpandedSun)ApplySunBlastDamage(Area,At,SunOrbitalSplashRadius,.50f);
+            }
+        }
+    }
 }
 
 void ASiegeGameMode::ApplySunBlastDamage(const FSiegeAbilityArea& Area,FVector2D Center,float Radius,float PowerScale) {
@@ -364,6 +375,13 @@ void ASiegeGameMode::ImpactAbility(const FSiegeAbilityArea& Area,int32 Impact) {
     }
 
     const FVector Position=WorldAt(Center.X,Center.Y,12);
+    switch(Area.Ability) {
+    case E::Artillery: SpawnGroundCrater(Position,108.f); break;
+    case E::Bombardment: SpawnGroundCrater(Position,Impact%3==0?102.f:82.f); break;
+    case E::BlackSun: SpawnGroundCrater(Position,Impact==0?184.f:120.f); break;
+    case E::NuclearStrike: SpawnGroundCrater(Position,215.f); break;
+    default: break;
+    }
     if(Area.Ability==E::NuclearStrike) {
         SpawnCombatExplosion(VeteranArtilleryExplosion,Position,2.3f);
         SpawnCombatExplosion(ArtilleryGroundWave,Position);

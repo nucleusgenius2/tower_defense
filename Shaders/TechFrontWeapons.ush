@@ -26,7 +26,7 @@ struct FTechFrontWeapons {
     float4 color(Texture2D Guardian,SamplerState GuardianSampler,
         Texture2D Giant,SamplerState GiantSampler,Texture2D Fortress,SamplerState FortressSampler,
         Texture2D Commander,SamplerState CommanderSampler,Texture2D Glow,SamplerState GlowSampler,
-        Texture2D LegacyImpact,SamplerState LegacyImpactSampler,
+        Texture2D PulseParticle,SamplerState PulseParticleSampler,
         float2 UV,float Kind,float Age,float Time) {
         float2 D=(UV-.5)*2;
         // Keep the beam bright up to the impact. Only the lip inside the flash feathers out.
@@ -120,6 +120,22 @@ struct FTechFrontWeapons {
             float tip=smoothstep(.18,.92,UV.x);
             float3 tint=lerp(float3(1,.24,.026),float3(1,.73,.22),tip);
             return float4(tint*profile*tip*(1-Age)*9.5,1);
+        }
+        if(Kind>40.5&&Kind<44.5) {
+            bool Blue=Kind<42.5?Kind>41.5:Kind>43.5;
+            float3 Tint=Blue?float3(.025,.43,1):float3(1,.24,.025);
+            float3 Hot=Blue?float3(.63,.91,1):float3(1,.91,.65);
+            if(Kind<42.5) {
+                float Tip=smoothstep(0,.8,UV.x);
+                float Cross=abs(D.y)/lerp(.18,1,Tip);
+                float Halo=exp2(-7*Cross*Cross);
+                float Core=exp2(-140*Cross*Cross);
+                return float4((Tint*Halo*4+Hot*Core*7)*Tip*(1-Age),1);
+            }
+            float Radius=length(D);
+            float Halo=exp2(-6*Radius*Radius)*(1-smoothstep(.75,1,Radius));
+            float Particle=Texture2DSample(PulseParticle,PulseParticleSampler,.5+D*1.7).a;
+            return float4((Tint*Halo*5+Hot*Particle*11)*(1-Age),1);
         }
         return float4(0,0,0,0);
     }

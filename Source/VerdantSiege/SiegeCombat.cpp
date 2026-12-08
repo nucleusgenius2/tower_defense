@@ -34,8 +34,9 @@ const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
         {TEXT("ПВО EDF"),TEXT("Ракета крейсера EDF. Только воздушные цели."),2000,.85f,100,0,200,FLinearColor(1,.65f,.24f),ESiegeDamageType::Medium},
         {TEXT("ОСАДНЫЙ ЛАЗЕР EDF"),TEXT("Красный луч командира. Удар по площади."),2100,2.4f,100,225,360,FLinearColor(1,.2f,.2f),ESiegeDamageType::Powerful},
         {TEXT("ЭЛЕКТРИЧЕСКАЯ"),TEXT("Луч M5 накапливает заряд на экспериментальной броне."),1650,1.15f,115,0,240,FLinearColor(.25f,.65f,1),ESiegeDamageType::Electric},
-        {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Трассирующие пули. Одна наземная цель."),1800,.14f,18,0,120,FLinearColor(1,.42f,.08f),ESiegeDamageType::Light},
-        {TEXT("ОГНЕМЁТНАЯ"),TEXT("Короткая струя накрывает наземные цели в конусе."),1250,.22f,18,0,180,FLinearColor(1,.46f,.12f),ESiegeDamageType::Light}
+        {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Ур. 1: трассирующие пули. С ур. 2: пули Guardian II."),1800,.14f,18,0,120,FLinearColor(1,.42f,.08f),ESiegeDamageType::Light},
+        {TEXT("ОГНЕМЁТНАЯ"),TEXT("Короткая струя накрывает наземные цели в конусе."),1250,.22f,18,0,180,FLinearColor(1,.46f,.12f),ESiegeDamageType::Light},
+        {TEXT("ИМПУЛЬСНАЯ D04"),TEXT("По одному снаряду из каждого ствола. Урон по площади."),2150,1.65f,38,110,300,FLinearColor(1,.44f,.14f),ESiegeDamageType::Medium,45.f}
     };
     static_assert(UE_ARRAY_COUNT(Specs)==TowerTypes);
     return Specs[FMath::Clamp(Kind,0,TowerTypes-1)];
@@ -585,7 +586,7 @@ void ASiegeGameMode::LoadTowerModels() {
         {TEXT("A05"),FVector(0,0,37.553)},
         {TEXT("B01"),FVector(0,0,37.263)}, {TEXT("C02"),FVector(0,0,62.742)},
         {TEXT("C03"),FVector(-3.735,0,67.738)}, {TEXT("D01"),FVector(.600,0,70.132)},
-        {TEXT("D05"),FVector(0,0,65.686)},
+        {TEXT("D04"),FVector(0,-58.47554,67.87740)}, {TEXT("D05"),FVector(0,0,65.686)},
     };
     TMap<FString, int32> Loaded;
     auto LoadPart=[&](const FString& ModelPath, const TCHAR* Part, UMaterialInterface* Material,bool bSplitFortressAccent=false) {
@@ -623,6 +624,7 @@ void ASiegeGameMode::LoadTowerModels() {
         if(!bLoaded || Bytes.Num()==0 || Bytes.Num()>4*sizeof(FVector3f) || Bytes.Num()%sizeof(FVector3f)!=0)
             UE_LOG(LogTemp,Fatal,TEXT("Invalid muzzle positions for turret %s"),*Id);
         Model.Muzzles.SetNumUninitialized(Bytes.Num()/sizeof(FVector3f));
+        check(Kind!=PulseTower||Model.Muzzles.Num()==PulseBarrelCount);
         FMemory::Memcpy(Model.Muzzles.GetData(),Bytes.GetData(),Bytes.Num());
         Loaded.Add(Id,Kind);
     }

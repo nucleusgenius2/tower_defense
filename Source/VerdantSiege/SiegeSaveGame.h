@@ -77,7 +77,9 @@ public:
     static constexpr int32 ArmorVersion=20;
     static constexpr int32 AbilityVersion=21;
     static constexpr int32 WaveBalanceVersion=22;
-    static constexpr int32 CurrentVersion=23;
+    static constexpr int32 PulseTowerVersion=24;
+    static constexpr int32 PulseSingleShotVersion=25;
+    static constexpr int32 CurrentVersion=PulseSingleShotVersion;
     UPROPERTY() int32 Version=CurrentVersion;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;

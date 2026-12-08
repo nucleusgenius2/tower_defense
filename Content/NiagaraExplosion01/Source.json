@@ -329,7 +329,7 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Materials/M_Explosion_001.uasset",
-      "sha256": "FC999D0E8217FC19073037A8657C5EED66878C23C523CBFE48D15506628EB16A",
+      "sha256": "D36BE6299797640C74BC9CD74BCB2C8E34802259ACEB2BE1554260ECE91389CD",
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Curves/Atlas/CurveAtlas",
         "/Game/NiagaraExplosion01/Curves/Curves/Curve_FireBall1",
@@ -1293,7 +1293,7 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Hunter/M_HunterDeathAlternate.uasset",
-      "sha256": "CE4500704E8BFAA29F7BD748C654FCDFB2FDDCE95AB59A9C8B281C36DD5380EF",
+      "sha256": "B0F7FF95084B9BD69E94167A3F491D500E16CED7CD82EFF2C8C1AAF954B4E1BB",
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateDensity",
         "/Game/NiagaraExplosion01/Hunter/T_HunterAlternateHeat"
@@ -1319,7 +1319,7 @@
     },
     {
       "file": "Content/NiagaraExplosion01/Hunter/M_CombatFireball.uasset",
-      "sha256": "5BAA7164EAB1CAF20B785A725C6061F4BD1BC4FAECCE6A8ED0ADFEE7D2514474",
+      "sha256": "FFA8481A5FA505CC09A3EF2C8139B106118409AAACD3B8D27903AE40A2BF0110",
       "registry_dependencies": [
         "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015",
         "/Game/NiagaraExplosion01/Textures/T_Explosion_SubUV_8x8_015_E"

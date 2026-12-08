@@ -299,8 +299,10 @@ void ASiegeGameMode::Verify() {
         Check(TEXT("placement starts inactive"),BuildKind==-1&&!PlacementVisible&&PlacementGhost.Parts.IsEmpty());
         auto* PC=GetWorld()->GetFirstPlayerController();
         auto PadScreen=[&](int32 Pad){FVector2D S;PC->ProjectWorldLocationToScreen(Pads[Pad].Position+FVector(0,0,18),S);return S;};
-        Selected=2;int32 PlacementGold=Gold;BeginPlacement(0);
-        Check(TEXT("menu selection starts preview without building or charging"),BuildKind==0&&Selected==-1&&Gold==PlacementGold&&Pads[2].Kind<0);
+        BeginPlacement(GuardianTower);
+        Check(TEXT("the legacy Guardian cannot enter construction placement"),BuildKind==INDEX_NONE);
+        Selected=2;int32 PlacementGold=Gold;BeginPlacement(TracerTower);
+        Check(TEXT("menu selection starts preview without building or charging"),BuildKind==TracerTower&&Selected==-1&&Gold==PlacementGold&&Pads[2].Kind<0);
         FVector2D RoadScreen;PC->ProjectWorldLocationToScreen(WorldAt(2400,0,8),RoadScreen);UpdatePlacement(RoadScreen,true);
         Check(TEXT("road shows invalid ghost and rejects construction"),PlacementVisible&&!PlacementValid&&PlacementPad==-1&&!ConfirmPlacement()&&Gold==PlacementGold);
         // Unreal deprojection truncates fractional screen coordinates to a
@@ -317,12 +319,12 @@ void ASiegeGameMode::Verify() {
         UpdatePlacement(Center,false);
         Check(TEXT("UI hides preview and cannot place a tower"),!PlacementVisible&&!ConfirmPlacement()&&Gold==PlacementGold&&PlacementGhost.Parts[0]->bHiddenInGame);
         UpdatePlacement(Assisted,true);bool Placed=ConfirmPlacement();UpdatePlacement(Center,true);
-        Check(TEXT("one click constructs snapped tower and charges once"),Placed&&Pads[2].Kind==0&&Gold==PlacementGold-120&&BuildKind==0);
+        Check(TEXT("one click constructs snapped tower and charges once"),Placed&&Pads[2].Kind==TracerTower&&Gold==PlacementGold-120&&BuildKind==TracerTower);
         PlacementGold=Gold;
         Check(TEXT("occupied platform is red and cannot charge twice"),PlacementVisible&&!PlacementValid&&PlacementPad==2&&PlacementMaterial->K2_GetVectorParameterValue(TEXT("Tint")).R>.9f&&!ConfirmPlacement()&&Gold==PlacementGold);
         bool AllTypes=true;
-        for(int32 Kind=1;Kind<TowerTypes;++Kind){BeginPlacement(Kind);UpdatePlacement(PadScreen(6+Kind),true);AllTypes&=PlacementValid&&PlacementGhost.Kind==Kind&&ConfirmPlacement()&&Pads[6+Kind].Kind==Kind;}
-        Check(TEXT("all tower types can be placed from their previews"),AllTypes);
+        for(int32 Kind:BuildTowerKinds){BeginPlacement(Kind);UpdatePlacement(PadScreen(6+Kind),true);AllTypes&=PlacementValid&&PlacementGhost.Kind==Kind&&ConfirmPlacement()&&Pads[6+Kind].Kind==Kind;}
+        Check(TEXT("all eight construction options can be placed from their previews"),AllTypes);
         BeginPlacement(2);Gold=0;UpdatePlacement(PadScreen(3),true);
         Check(TEXT("insufficient gold makes preview invalid without constructing"),PlacementVisible&&!PlacementValid&&!ConfirmPlacement()&&Gold==0&&Pads[3].Kind<0);
         Gold=5000;FVector OldEye=Camera->GetComponentLocation();FRotator OldRotation=Camera->GetComponentRotation();bool CameraSnap=true;
@@ -342,7 +344,7 @@ void ASiegeGameMode::Verify() {
         bool PortraitsReady=BuildPortraits.Num()==TowerTypes;
         for(const UTexture2D* Portrait:BuildPortraits)
             PortraitsReady&=Portrait&&Portrait->GetSizeX()==256&&Portrait->GetSizeY()==256;
-        Check(TEXT("all eight original tower portraits are loaded at 256x256"),PortraitsReady);
+        Check(TEXT("all nine tower portraits are loaded at 256x256"),PortraitsReady);
         bool CombatIconsReady=CombatIcons.Num()==int32(ESiegeDamageType::Count)+int32(ESiegeArmorType::Count);
         for(const UTexture2D* Icon:CombatIcons)
             CombatIconsReady&=Icon&&Icon->GetResource()&&Icon->GetSizeX()==Icon->GetSizeY();
@@ -478,7 +480,7 @@ void ASiegeGameMode::Verify() {
         UE_LOG(LogTemp,Display,TEXT("SIEGE VERIFY %s: 8000 orcs, %.1f FPS, sim %.3f ms"),All?TEXT("PASS"):TEXT("FAIL"),1000/FMath::Max(.1f,Mean),SimMilliseconds);
         Reset();Gold=1500;Wave=3;
         const int32 DemoPads[]={1,3,5,10,12,14};
-        for(int32 I=0;I<6;++I)Build(DemoPads[I],I%TowerTypes);
+        for(int32 I=0;I<6;++I)Build(DemoPads[I],BuildTowerKinds[I]);
         SpawnHorde(140,true);NoticeTime=0;Stage=4;Start=Now;return;
     }
     if(Stage==4&&Now-Start>1.5) {
@@ -495,7 +497,7 @@ void ASiegeGameMode::Verify() {
             CorpseBurnExpirations.Reset();InfantryBurnFire->ClearInstances();
             FVector Eye(2900,2230,2600),Target(2400,0,60);Camera->SetWorldLocation(Eye);Camera->SetWorldRotation((Target-Eye).Rotation());Stage=7;Start=Now;return;
         }
-        PreviewTooltip=-1;NoticeTime=0;Paused=true;BeginPlacement(0);
+        PreviewTooltip=-1;NoticeTime=0;Paused=true;BeginPlacement(TracerTower);
         GetWorld()->GetFirstPlayerController()->ProjectWorldLocationToScreen(WorldAt(2400,0,8),PreviewPointer);
         Stage=11;Start=Now;return;
     }

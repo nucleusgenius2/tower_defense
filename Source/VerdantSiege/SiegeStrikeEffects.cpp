@@ -458,7 +458,8 @@ void ASiegeGameMode::DrawStrikeEffects() {
             SunLightBounds(SunVolumes,Orb,Core*1.85f,0.f,ESunLightShape::AttackCore,
                 {Age,CoreGlow},SunLight.CopyWithNewOpacity(Reveal*OrbFade*(1.f-Eclipse)));
         const float EclipseAge=bLaserPreview?Age:FMath::Max(0.f,Since-DarkenStart);
-        const float EclipseOpacity=bLaserPreview?Reveal*(1.f-FMath::SmoothStep(0.f,.24f,Since)):OrbFade*Eclipse;
+        const float EclipseOpacity=bLaserPreview?
+            Reveal*(1.f-FMath::SmoothStep(BlackSunLaserFinalImpact,BlackSunLaserDarkenStart,Since)):OrbFade*Eclipse;
         if(EclipseOpacity>0.f) {
             const FLinearColor Tint=EclipseLight.CopyWithNewOpacity(EclipseOpacity);
             if(bLaserPreview)SunEclipseSphere(Cloud,Orb,Eye,Core,EclipseAge,Tint);
@@ -471,6 +472,11 @@ void ASiegeGameMode::DrawStrikeEffects() {
                 Lights.Add({WorldAt(X,Y,78.f),EclipseLight,920.f*Pulse*EclipseOpacity,480.f});
             }
         }
+        // The archive cycles blue to magenta over two seconds. Keep the two halo tints equally luminous.
+        const float HuePhase=FMath::Frac(Age*.5f);
+        const float Magenta=1.f-FMath::SmoothStep(0.f,1.f,FMath::Abs(2.f*HuePhase-1.f));
+        const FLinearColor BeamGlowTint=FMath::Lerp(FLinearColor(.18f,.178f,.98f),FLinearColor(.70f,.058f,.63f),Magenta);
+        const FLinearColor GroundGlowTint=FMath::Lerp(FLinearColor(.42f,.12f,.87f),FLinearColor(.70f,.058f,.63f),Magenta);
         if(Age<SunCharge+.95f)for(int32 I=0;I<SunBeamCount;++I) {
             float Strength;
             const auto XY=SunBeamContact(Area.Center,Charge,I,Strength);
@@ -480,10 +486,10 @@ void ASiegeGameMode::DrawStrikeEffects() {
                 if(bLaserPreview) {
                     // Carry the soft cross-section through low intensity without depending on bloom.
                     const float Glow=Strength*FMath::Lerp(1.f,.22f,FMath::SmoothStep(.14f,.72f,Strength));
-                    const FLinearColor Violet(.40f,.11f,1.f);
                     const FVector Base=WorldAt(XY.X,XY.Y,-BlackSunBeamGroundDepth);
-                    SunLightBounds(SunVolumes,Base,140.f,Sky.Z-Base.Z,ESunLightShape::PreviewBeamGlow,{0.f,Glow},Violet);
-                    SunLightBounds(SunVolumes,Contact,56.f,0.f,ESunLightShape::ImpactGlow,{0.f,.72f*Glow},Violet);
+                    SunLightBounds(SunVolumes,Base,140.f,Sky.Z-Base.Z,ESunLightShape::PreviewBeamGlow,{0.f,Glow},BeamGlowTint);
+                    SunLightBounds(SunVolumes,Contact,56.f,0.f,ESunLightShape::ImpactGlow,{0.f,.72f*Glow},GroundGlowTint);
+                    Lights.Add({Contact+FVector(0,0,20),GroundGlowTint,420.f*Strength,260.f});
                     continue;
                 }
                 SunLightBounds(SunVolumes,Contact,138.f,Sky.Z-Contact.Z,ESunLightShape::Shaft,{Age,I*2.1f},

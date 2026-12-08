@@ -3,7 +3,7 @@
   "archive_sha256": "655C76853A3E2CAFF421B15E5D8F353B16CE713B922EDBACB0F53BFFF7254E6D",
   "reference_blueprint": "/Game/BeamPack/BP/BP_LaserBeam4",
   "source_system": "/Game/BeamPack/Niagara/LaserBeam/NS_Laser_Beam6",
-  "description": "The archive beam retains its Niagara emitters, mesh, textures and material animation. The beam emissive uses the authored intensity with a violet tint. The three translucent materials multiply their authored opacity by the shared BeamOpacity parameter. The main beam emitter and system run for eight seconds before repeating so a single mesh lasts through the seven-second Black Sun charge.",
+  "description": "The archive beam retains its Niagara emitters, mesh, textures and material animation. The beam emissive uses the authored intensity with a violet tint. The three translucent materials multiply their authored opacity by the shared BeamOpacity parameter. The main beam emitter and system run for eight seconds before repeating so a single mesh lasts through the seven-second Black Sun charge. The hit effect referenced by BP_LaserBeam4 follows each beam at its terrain contact with violet flashes and light.",
   "files": [
     {
       "file": "Content/BeamPack/Materials/M_Dirt_2.uasset",
@@ -75,6 +75,141 @@
         1024,
         1024
       ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/Instance/MI_Explosion_5.uasset",
+      "sha256": "13DB85BAE4589E69BD765BB0AE4FF9566E4ED65A0B51774210E5D38635404BEC",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/M_Explosion2",
+        "/Game/BeamPack/Textures/T_Explosion1",
+        "/Game/BeamPack/Textures/T_NoiseNormal_2"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/Instance/MI_Glow_3.uasset",
+      "sha256": "BBF2EFFB649BCD16E643FAFBD1F8C962C649D54F8C63ADF6A10A7F11066FE6DD",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/M_Glow_3",
+        "/Game/BeamPack/Textures/T_Flare_1",
+        "/Game/BeamPack/Textures/T_Spark_2"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Distortion_2.uasset",
+      "sha256": "9138EACCB870D9816705266CEB959B723254A14D561C853649A8C400AB2F54D8",
+      "registry_dependencies": [
+        "/Game/BeamPack/Textures/T_NoiseNormal_2"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Explosion2.uasset",
+      "sha256": "CBB265C06EA3817962F8E747541C71002F4913F95FC909B6193777F0D6A43B3C",
+      "registry_dependencies": [
+        "/Game/BeamPack/Textures/T_Explosion1",
+        "/Game/BeamPack/Textures/T_NoiseNormal_2"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Glow_3.uasset",
+      "sha256": "984FA11A1FAD6E5050C7A614FE63A736D3A5335A8B54FF88737DAC0DE10DB2BA",
+      "registry_dependencies": [
+        "/Game/BeamPack/Textures/T_Spark_2"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Glow_4.uasset",
+      "sha256": "135160D5AABB3442009228137F662161E611E38750B1C6342C3C03E351A03FD6",
+      "registry_dependencies": [
+        "/Game/BeamPack/Textures/T_Flare_4"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Impact_3.uasset",
+      "sha256": "3F1469B43C026FA7168E691DF515F09B61C62AAB542E3F922BD95C9AEC5352D9",
+      "registry_dependencies": [
+        "/Game/BeamPack/Textures/T_Impact"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Spark_1.uasset",
+      "sha256": "975A0D95C64D5AD05EC2F1BF062B1E18E56AFB004BF7BD42A1B1825FBC629068",
+      "registry_dependencies": [
+        "/Game/BeamPack/Textures/T_Flare_1"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Niagara/HitPoint/NS_Beam_Hit1.uasset",
+      "sha256": "E37BDC54A485469F0A9F6E002582071FF24C6020B15C3625061D65AE5C08E432",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/Instance/MI_Explosion_5",
+        "/Game/BeamPack/Materials/Instance/MI_Glow_3",
+        "/Game/BeamPack/Materials/M_Dirt_2",
+        "/Game/BeamPack/Materials/M_Distortion_2",
+        "/Game/BeamPack/Materials/M_Glow_4",
+        "/Game/BeamPack/Materials/M_Impact_3",
+        "/Game/BeamPack/Materials/M_Spark_1",
+        "/Game/BeamPack/Niagara/LOD_NiagaraEffectType"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Niagara/LOD_NiagaraEffectType.uasset",
+      "sha256": "EC2A42598743F662B0D843B0209247B39D621F4359685579CFD7550F6DD6E386",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Explosion1.uasset",
+      "sha256": "528F913BA23B25E4CB976B4CD892100A3470A8D27C4B0E17BC2BE1FFFE395BE5",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Flare_1.uasset",
+      "sha256": "360A5EEC087FEECF97EC84B003667FFE9E34130BA901810CB73B0A7121DC5D29",
+      "registry_dependencies": [],
+      "texture_size": [
+        128,
+        128
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Flare_4.uasset",
+      "sha256": "7F560AEDC4F59807C1F82E621C8C166ED4A5E04E8FD3532B058800055492D660",
+      "registry_dependencies": [],
+      "texture_size": [
+        128,
+        128
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Impact.uasset",
+      "sha256": "25C286AA5B00D26CA6411D51C820E06D2298E431B0483373A7BCFD8637C92CBA",
+      "registry_dependencies": [],
+      "texture_size": [
+        128,
+        128
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_NoiseNormal_2.uasset",
+      "sha256": "FF514D09E16FF241504EC870B7A8745737121E487BDD96D478E1137590F7913E",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Spark_2.uasset",
+      "sha256": "521E6658A215A25A66872902BB6E3ABDAED37E4F896A07EB5522CDADAEDD203D",
+      "registry_dependencies": [],
+      "texture_size": [
+        64,
+        64
+      ]
     }
-  ]
+  ],
+  "hit_system": "/Game/BeamPack/Niagara/HitPoint/NS_Beam_Hit1"
 }

@@ -376,20 +376,21 @@ void ASiegeGameMode::ReviewWeaponLighting() {
             Effects.IsEmpty()&&LaserImpactFX->GetInstanceCount()==0&&
             !CombatLights.ContainsByPredicate([](const UPointLightComponent* L){return L->IsVisible();}));
         {
-            Reset();Gold=100000;Build(4,0);SpawnHorde(1);
+            Reset();Gold=100000;Build(4,TracerTower);Upgrade(4);SpawnHorde(1);
             const FVector Pad=Pads[4].Position;
             Orcs[0].Kind=0;Orcs[0].Position=FVector2f(Pad.X+850,Pad.Y+450);Orcs[0].Health=10000;
+            Pads[4].Cooldown=0.f;
             FireVerificationTowers(0);UpdateWeaponFX(0);
             const auto& Data=WeaponFX->PerInstanceSMCustomData;
             const auto& MuzzleData=MuzzleFX->PerInstanceSMCustomData;
             const bool StartsSoft=WeaponFX->GetInstanceCount()==4&&Data.IsValidIndex(1)&&Data[1]==1&&
                 MuzzleFX->GetInstanceCount()==5&&MuzzleData.IsValidIndex(3)&&MuzzleData[3]==0.f&&VisibleLights()==1;
             UpdateWeaponFX(.13f);
-            Check(TEXT("Guardian muzzle flash fades while its bullet and glow continue without lighting the ground"),
+            Check(TEXT("level two Tracer fires the Guardian bullet and muzzle flash without lighting the ground after the flash"),
                 StartsSoft&&WeaponFX->GetInstanceCount()==4&&Data.IsValidIndex(1)&&Data[1]==0&&
                 MuzzleFX->GetInstanceCount()<=1&&VisibleLights()==0);
             UpdateWeaponFX(.5f);
-            Check(TEXT("Guardian bullet impact keeps the hit effect and damage without lighting the ground"),
+            Check(TEXT("level two Tracer keeps the Guardian impact effect and damage without lighting the ground"),
                 WeaponFX->GetInstanceCount()==1&&Data.IsValidIndex(0)&&Data[0]==7&&Orcs[0].Health<10000&&VisibleLights()==0);
         }
         {
