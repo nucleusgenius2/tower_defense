@@ -289,6 +289,14 @@ def main(source, abilities_only=False):
               ('Virex/air/Bomber.dds', 'Virex/air/Bomber_2.dds'))
         model('dead/Virex/air/dead_Bomber.s3o', 'VirexBomberWreck')
         model('Virex/missile/Bomber_Projectile.s3o', 'VirexBomb')
+        plasma_source = source / 'Bitmaps/ng/techfront_black_sun_orbital_beam.png'
+        plasma_target = OUT / 'BlackSunOrbitalBeam.png'
+        with Image.open(plasma_source) as plasma:
+            size = plasma.size
+        if max(size) > 2048:
+            raise ValueError(f'Black Sun beam exceeds the texture limit: {size}')
+        plasma_target.write_bytes(plasma_source.read_bytes())
+        record(plasma_source, plasma_target, original_size=size, size=size, data=True)
         references = ['Weapons/Virex/BomberWeapon.lua', 'LuaRules/Configs/ng_black_sun_vfx.lua',
                       'Shaders/custom/unit_ng_black_sun_beams.lua', 'Shaders/new/ng_black_sun_flashes.frag.glsl',
                       'GameData/explosions/NG_EDF_black_sun_impact.lua', 'LuaUI/Shaders/ng_cursor_area_gl4.frag.glsl']

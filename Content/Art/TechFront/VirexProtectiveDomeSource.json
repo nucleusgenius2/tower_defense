@@ -1,0 +1,56 @@
+{
+  "source_root": "F:/game3/games/techfront.sdd",
+  "source_piece": "Cupol_glass",
+  "source_shield_shader": "LuaRules/Gadgets/gadget_ng_shield_or_sphere_visual.lua",
+  "vertices": 3842,
+  "triangles": 7680,
+  "sources_sha256": {
+    "Objects3d/Virex/buildings/ShieldTech1.s3o": "211bba652e10042008b5c9d47807a51bb0cf96a5fc576700863359715f8dc34c",
+    "UnitTextures/Virex/buildings/ShieldTech1&2.dds": "5ba2de329331c2d17cb42f47f20642e64f6b5519588fe24b27b2f6f47effc0bf",
+    "UnitTextures/Virex/buildings/ShieldTech1&2_2.dds": "3fab6422b555be92fad030ab91d5ea8403c8f8afdd450cd67a5dd8c1f352387d",
+    "LuaRules/Gadgets/gadget_ng_shield_or_sphere_visual.lua": "9360435b0953c52440c26045c4c009ac10381efdad8434536cae8ee8a574dcc1",
+    "Scripts/Virex/buildings/scriptVirexShieldGeneratorTech1.lua": "10fb9857b62085558fd0713ae6fa60ac08d9405d55fce9cb6164d815b037b191"
+  },
+  "atlases": {
+    "VirexShieldColor.dds": {
+      "source": "UnitTextures/Virex/buildings/ShieldTech1&2.dds",
+      "format": "BC3/DXT5",
+      "dimensions": [
+        1024,
+        1024
+      ],
+      "mips": 11
+    },
+    "VirexShieldSurface.dds": {
+      "source": "UnitTextures/Virex/buildings/ShieldTech1&2_2.dds",
+      "format": "BC3/DXT5",
+      "dimensions": [
+        1024,
+        1024
+      ],
+      "mips": 11
+    }
+  },
+  "mesh_axes": "Spring (z,x,y) to Unreal (x,y,z), V flipped, original cupola pivot retained",
+  "active_source_center_z": -6.573740641276061,
+  "shader_port": "Original TechFront palette, cupola sway and additive energy. The original cells repeat at their native texel pitch across the lower half with a mirrored stereographic projection. The rim glows at grazing angles and where the dome meets the ground.",
+  "source_vertices": 962,
+  "source_triangles": 1920,
+  "mesh_refinement": "One split into four triangles per original face; edge midpoints projected onto the original dome; original UVs retained.",
+  "cell_tile": {
+    "file": "VirexShieldCells.png",
+    "atlas": "VirexShieldSurface.dds",
+    "channel": "alpha",
+    "source_region_xywh": [
+      307,
+      349,
+      68,
+      68
+    ],
+    "pitch_texels": [
+      17,
+      34
+    ],
+    "resized": false
+  }
+}

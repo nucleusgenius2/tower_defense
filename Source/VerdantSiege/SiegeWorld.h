@@ -15,6 +15,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UMaterialParameterCollection;
 class UHeterogeneousVolumeComponent;
 class UCameraComponent;
 class UTexture2D;
@@ -294,6 +295,8 @@ public:
     void LaunchKronexAttack();
     bool CanPreviewFireLaser() const;
     void PreviewFireLaser();
+    bool CanPreviewBlackSunLaser() const;
+    void PreviewBlackSunLaser();
     void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f,float EntryX=MapEntranceX+65.f);
     void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
@@ -629,9 +632,20 @@ private:
         float PlaybackOverride=0.f,float EmissionOverride=0.f);
     void ActivateCombatExplosion(UNiagaraComponent* Component, float EmissionWindow, float PlaybackRate,
         bool bStopImmediately = false);
+    struct FFireLaserShot;
     void LoadFireLaserPreview();
+    UStaticMeshComponent* CreateFireLaserCore(UStaticMesh* Mesh, UMaterialInterface* Material, FName Name);
+    FFireLaserShot LaunchFireLaserShot(const FVector& Start, const FVector& End, const FVector& Impact, float LaunchAge, float Scale);
+    bool AdvanceFireLaserShot(FFireLaserShot& Shot, float Age, bool bCompactImpact=false);
+    void SpawnFireLaserImpact(const FFireLaserShot& Shot, bool bCompactImpact);
+    void DrawFireLaserShot(UStaticMeshComponent& Core, const FFireLaserShot& Shot, float Age);
     void UpdateFireLaserPreview(float Dt);
     void ClearFireLaserPreview();
+    void UpdateBlackSunLaserPreview(float Dt);
+    void DrawBlackSunOverheadBeams();
+    void ClearBlackSunOverheadBeams();
+    void DrawBlackSunLaserCores();
+    void LaunchBlackSunLaser(const FVector& Origin, const FVector& Target, float LaunchAge, int32 GroundRay);
     UNiagaraComponent* SpawnFireLaserEffect(UNiagaraSystem* System, const FVector& Position,
         const FRotator& Rotation, float Scale, float EmissionWindow);
     void SpawnSupportImpact(ESiegeAbility Ability,FVector Position,int32 Index);
@@ -651,11 +665,45 @@ private:
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserSmoke;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserSparks;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserImpact;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> BlackSunLaserImpact;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> BlackSunOverheadBeam;
+    UPROPERTY() TObjectPtr<UMaterialParameterCollection> BlackSunBeamParameters;
+    UPROPERTY() TArray<TObjectPtr<UNiagaraComponent>> BlackSunOverheadBeams;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserShockwave;
-    TWeakObjectPtr<UNiagaraComponent> FireLaserTrail;
-    FVector FireLaserStart = FVector::ZeroVector;
-    FVector FireLaserTarget = FVector::ZeroVector;
+    static constexpr float FireLaserFlightDuration = .56f;
+    static constexpr float FireLaserEffectScale = 1.65f;
+    static constexpr float FireLaserImpactScaleMultiplier = 1.2f;
+    static constexpr float BlackSunLaserEffectScale = .5f * FireLaserEffectScale;
+    static constexpr float BlackSunLaserImpactScaleMultiplier = .64f;
+    static constexpr float BlackSunAirImpactScaleMultiplier = .75f;
+    struct FFireLaserShot {
+        FVector Start, End, Impact;
+        FRotator Heading;
+        float LaunchAge, Scale;
+        TWeakObjectPtr<UNiagaraComponent> Trail;
+        int32 GroundRay = INDEX_NONE;
+
+        FVector PositionAt(float Age) const {
+            return FMath::Lerp(Start, End, FMath::Clamp((Age - LaunchAge) / FireLaserFlightDuration, 0.f, 1.f));
+        }
+    };
+    FFireLaserShot FireLaserShot{};
     float FireLaserAge = -1.f;
+    static constexpr float BlackSunLaserCoreHeight = 460.f;
+    static constexpr float BlackSunBeamGroundDepth = 40.f;
+    static constexpr int32 BlackSunLaserAirRayCount = 12;
+    static constexpr int32 BlackSunLaserGroundRayCount = 22;
+    static constexpr int32 BlackSunLaserRayCount = BlackSunLaserAirRayCount + BlackSunLaserGroundRayCount;
+    static constexpr float BlackSunLaserLaunchInterval = .085f;
+    static constexpr float BlackSunLaserSalvoDuration = (BlackSunLaserRayCount-1) * BlackSunLaserLaunchInterval;
+    static constexpr float BlackSunLaserDarkenStart = BlackSunLaserSalvoDuration + FireLaserFlightDuration + .60f;
+    static constexpr float BlackSunLaserDarkenEnd = BlackSunLaserDarkenStart + SiegeStrike::SunDarkenEnd - SiegeStrike::SunDarkenStart;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BlackSunLaserCores;
+    FSiegeAbilityArea BlackSunLaserArea;
+    TArray<FFireLaserShot> BlackSunLaserShots;
+    float BlackSunLaserAge = -1.f;
+    int32 BlackSunNextAirRay = 0;
+    int32 BlackSunNextGroundRay = 0;
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> KronexExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryExplosion;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ArtilleryGroundWave;
@@ -726,6 +774,7 @@ private:
     void ImpactAbility(const FSiegeAbilityArea& Area,int32 Impact);
     void ApplySunBlastDamage(const FSiegeAbilityArea& Area,FVector2D Center,float Radius,float PowerScale);
     FVector SunRayContact(FVector2D Center,int32 Ray) const;
+    FVector SunRayContact(FVector Origin,FVector2D Target) const;
     void PrimeStrikeMaterials();
     void DrawStrikeEffects();
     float ShieldDamageMultiplier(const FSiegePad& Pad) const;

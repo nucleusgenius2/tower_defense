@@ -134,6 +134,13 @@ FVector2D SunRayTarget(FVector2D Center,int32 Ray) {
     return Center+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*FMath::Sqrt(RadiusSquared);
 }
 
+FVector SunAirDirection(int32 Ray) {
+    const double Angle=Ray*2.3999632297;
+    const double Elevation=FMath::Lerp(.16,.97,double(Ray/float(SunAirRayCount-1)));
+    const double Horizontal=FMath::Sqrt(1.-Elevation*Elevation);
+    return FVector(FMath::Cos(Angle)*Horizontal,FMath::Sin(Angle)*Horizontal,Elevation);
+}
+
 float ImpactTime(const FSiegeAbilityArea& Area,int32 Index) {
     if(Area.FlightSequence) {
         if(Area.Ability==E::Artillery)return ShellFlight+Index*ShellSalvoInterval;

@@ -1,0 +1,80 @@
+{
+  "archive": "Niagara_Energy_Beam_Pack_V2_UE_5.0_-_5.3.rar",
+  "archive_sha256": "655C76853A3E2CAFF421B15E5D8F353B16CE713B922EDBACB0F53BFFF7254E6D",
+  "reference_blueprint": "/Game/BeamPack/BP/BP_LaserBeam4",
+  "source_system": "/Game/BeamPack/Niagara/LaserBeam/NS_Laser_Beam6",
+  "description": "The archive beam retains its Niagara emitters, mesh, textures and material animation. The beam emissive uses the authored intensity with a violet tint. The three translucent materials multiply their authored opacity by the shared BeamOpacity parameter. The main beam emitter and system run for eight seconds before repeating so a single mesh lasts through the seven-second Black Sun charge.",
+  "files": [
+    {
+      "file": "Content/BeamPack/Materials/M_Dirt_2.uasset",
+      "sha256": "3220733CC75B763599823052D7A30060AD4F416F11557F52540612A55FC92A51",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/MPC_BlackSunBeam",
+        "/Game/BeamPack/Textures/T_Dirt_1"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Mesh_11.uasset",
+      "sha256": "E50321A2155B1A8D02C497653F7580CF923C92FEF85B5B7A1064EF214DA68F57",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/MPC_BlackSunBeam",
+        "/Game/BeamPack/Textures/T_Cloud_2"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/M_Smoke_Wisp.uasset",
+      "sha256": "9833957C13F8CD1BE01EB8C4F27FDF2817660DD43C36AABFAB27120D328056EE",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/MPC_BlackSunBeam",
+        "/Game/BeamPack/Textures/T_Smoke_Wisp"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Materials/MPC_BlackSunBeam.uasset",
+      "sha256": "1C5610594234755F815CE9254DEFE002105F61FE1577B120CC62A2F530766449",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/BeamPack/Mesh/SM_Cylinder.uasset",
+      "sha256": "0BFDFDD3CC589B9022E69788F66233F600F938DDC4A6598B07DA615E3FC7CC0D",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/BeamPack/Niagara/LaserBeam/NS_Laser_Beam6_Continuous.uasset",
+      "sha256": "A18B5F6B8F4D1C56016619949B0777E4DECEE06B37790835E8B78AF70BF36134",
+      "registry_dependencies": [
+        "/Game/BeamPack/Materials/M_Dirt_2",
+        "/Game/BeamPack/Materials/M_Mesh_11",
+        "/Game/BeamPack/Materials/M_Smoke_Wisp",
+        "/Game/BeamPack/Mesh/SM_Cylinder"
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Cloud_2.uasset",
+      "sha256": "54BB24B265192E62FBC6D1F4F954825014A355EC1D783C33931453F6E4EC78A0",
+      "registry_dependencies": [],
+      "texture_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Dirt_1.uasset",
+      "sha256": "0FFB5AA000917B0DF100CA04B250AE9B6A7F8903D1433CC9B8A3479847FFEBEA",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "file": "Content/BeamPack/Textures/T_Smoke_Wisp.uasset",
+      "sha256": "20C8FB243DC961755EC2087200F1B686F1ED4340BFB2BE5EBC07CC958A26A34F",
+      "registry_dependencies": [],
+      "texture_size": [
+        1024,
+        1024
+      ]
+    }
+  ]
+}

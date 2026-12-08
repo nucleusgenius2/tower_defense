@@ -1,0 +1,387 @@
+{
+  "source_game": "F:\\game3\\games\\techfront.sdd",
+  "files": [
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\Virex\\air\\Bomber.s3o",
+      "output": "Content/Art/TechFront/VirexBomberHardpoints.bin",
+      "sha256": "f8410a9e77f80ee0867ab2df3c128e27e1e947d374786873ede18fe514ed57ec",
+      "offsets": [
+        [
+          -37.708648681640625,
+          9.963025093078613,
+          2.538452625274658
+        ],
+        [
+          -37.70864486694336,
+          -10.081522941589355,
+          2.538452625274658
+        ],
+        [
+          -7.373785972595215,
+          7.283086234300047e-06,
+          0.024609088897705078
+        ]
+      ],
+      "pieces": [
+        "EngineL",
+        "EngineR",
+        "Flare1"
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\Virex\\air\\Bomber.s3o",
+      "output": "Content/Art/TechFront/VirexBomber.mesh",
+      "sha256": "f8410a9e77f80ee0867ab2df3c128e27e1e947d374786873ede18fe514ed57ec",
+      "pieces": [
+        {
+          "name": "Base",
+          "vertices": 0,
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "Body",
+          "vertices": 2442,
+          "origin": [
+            1.7827980845069868e-13,
+            9.00370979309082,
+            2.0392833448568126e-06
+          ]
+        },
+        {
+          "name": "EngineL",
+          "vertices": 0,
+          "origin": [
+            9.963028907776057,
+            5.837125301361084,
+            -35.10191522756236
+          ]
+        },
+        {
+          "name": "EngineR",
+          "vertices": 0,
+          "origin": [
+            -10.081519126891912,
+            5.837125301361084,
+            -35.10191141286509
+          ]
+        },
+        {
+          "name": "Flare1",
+          "vertices": 1,
+          "origin": [
+            1.109778367756073e-05,
+            3.323281764984131,
+            -4.767052518516948
+          ]
+        },
+        {
+          "name": "Smoke1",
+          "vertices": 0,
+          "origin": [
+            11.549251556396662,
+            10.209734678268433,
+            3.1517692931590773
+          ]
+        },
+        {
+          "name": "Smoke2",
+          "vertices": 0,
+          "origin": [
+            -24.094490051269354,
+            6.562989711761475,
+            -22.712854253441265
+          ]
+        },
+        {
+          "name": "Smoke3",
+          "vertices": 0,
+          "origin": [
+            9.963028907776057,
+            5.837125778198242,
+            -35.10191522756236
+          ]
+        }
+      ],
+      "vertices": 2443,
+      "triangles": 1904,
+      "bounds": [
+        79.48259735107422,
+        94.38567352294922,
+        12.005860328674316
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\Virex\\air\\Bomber.dds",
+      "output": "Content/Art/TechFront/VirexBomberColor.png",
+      "sha256": "9ea9a462d411accf518d561c48801805c7790fd07412e7a1ebaa576d5b7ad6a4",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          30,
+          255
+        ],
+        [
+          32,
+          255
+        ],
+        [
+          33,
+          255
+        ],
+        [
+          0,
+          126
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\Virex\\air\\Bomber_2.dds",
+      "output": "Content/Art/TechFront/VirexBomberSurface.png",
+      "sha256": "366157be4e3d084e76638db84facb3fede0abc6aca34d8c99f59e8a4b0b4cecd",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          231
+        ],
+        [
+          0,
+          44
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\Virex\\air\\Bomber_Normal.dds",
+      "output": "Content/Art/TechFront/VirexBomberNormal.png",
+      "sha256": "c51645a3d8653624792acad7b4bd49417f78017e441d32ecf47deab1396db163",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          24,
+          239
+        ],
+        [
+          12,
+          255
+        ],
+        [
+          128,
+          255
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\dead\\Virex\\air\\dead_Bomber.s3o",
+      "output": "Content/Art/TechFront/VirexBomberWreck.mesh",
+      "sha256": "e64dd7f5e4bc0efb81cab8974db20922df4fa65935e552ca65cce71e2c3ccc77",
+      "pieces": [
+        {
+          "name": "Body",
+          "vertices": 2413,
+          "origin": [
+            0.0,
+            5.691776275634766,
+            0.0
+          ]
+        }
+      ],
+      "vertices": 2413,
+      "triangles": 1892,
+      "bounds": [
+        80.32876586914062,
+        79.83956909179688,
+        43.40782165527344
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\dead\\Virex\\DestroyedTank.dds",
+      "output": "Content/Art/TechFront/VirexBomberWreckColor.png",
+      "sha256": "47e7de95135a3e3fb113f271368054730dccfa0cdc558f5285d37baba802262d",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+        [
+          0,
+          57
+        ],
+        [
+          0,
+          36
+        ],
+        [
+          0,
+          35
+        ],
+        [
+          0,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Objects3d\\Virex\\missile\\Bomber_Projectile.s3o",
+      "output": "Content/Art/TechFront/VirexBomb.mesh",
+      "sha256": "a788e3ac8a23bc7a48820096cf1ec4b490358be04348143bf0fa09315a8d98a7",
+      "pieces": [
+        {
+          "name": "Body",
+          "vertices": 880,
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "Flare1",
+          "vertices": 1,
+          "origin": [
+            -2.3271475413366716e-08,
+            1.4284800045061274e-06,
+            -12.461347579956055
+          ]
+        }
+      ],
+      "vertices": 881,
+      "triangles": 808,
+      "bounds": [
+        25.86885356903076,
+        6.792251110076904,
+        6.792251348495483
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\Virex\\missile\\Projectiles.dds",
+      "output": "Content/Art/TechFront/VirexBombColor.png",
+      "sha256": "883deaac4e1fca96b8267362d12b1a826ba3d9c6296ff4ea77b9f76792a0461d",
+      "original_size": [
+        1024,
+        1024
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "data": false,
+      "channel_extrema": [
+          [
+            32,
+            207
+          ],
+          [
+            32,
+            207
+          ],
+          [
+            32,
+            207
+          ],
+          [
+            0,
+            255
+          ]
+        ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\UnitTextures\\Virex\\missile\\Projectiles_2.dds",
+      "output": "Content/Art/TechFront/VirexBombSurface.png",
+      "sha256": "1fa924fd8a8f3b69fd3fa613038aa291fa4bd915cddcb4a3a511c70ce44778f5",
+      "original_size": [
+        256,
+        256
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "data": true,
+      "channel_extrema": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          40
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    {
+      "source": "F:\\game3\\games\\techfront.sdd\\Bitmaps\\ng\\techfront_black_sun_orbital_beam.png",
+      "output": "Content/Art/TechFront/BlackSunOrbitalBeam.png",
+      "sha256": "ceaad54caf035a2bd3b9bfb3daa8b2afcdeac555fffa2c90280c686ae9518e55",
+      "original_size": [
+        128,
+        128
+      ],
+      "size": [
+        128,
+        128
+      ],
+      "data": true
+    }
+  ],
+  "references": {
+    "Weapons/Virex/BomberWeapon.lua": "12a7e9ed824f5095709194205cb5785cc1e773033a1d4a5413f703b686fbf452",
+    "LuaRules/Configs/ng_black_sun_vfx.lua": "d17411c1c13dc199a89f1e1d2978bfa76a4260e2d89c1010ceeefa7595d2f425",
+    "Shaders/custom/unit_ng_black_sun_beams.lua": "2c6f2aaf280bd05d93040fd7eee3158d0bd6524b45acb3bf801d07210cc61c54",
+    "Shaders/new/ng_black_sun_flashes.frag.glsl": "8a3a59c237048fd51cd5358679d4517ea7623e7c2e73ed5e14a24790d2b82087",
+    "GameData/explosions/NG_EDF_black_sun_impact.lua": "c627a1a834520dc66ae28ee7c341d5fb4fa8c5c9c29eb46f340b48a4b67b7e6f",
+    "LuaUI/Shaders/ng_cursor_area_gl4.frag.glsl": "00463e0bb55d972aafc5772eab0ede75b933e7aea56f5ba3f2aaece35040e038"
+  }
+}

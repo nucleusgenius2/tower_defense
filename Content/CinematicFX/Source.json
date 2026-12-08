@@ -1,0 +1,217 @@
+{
+  "archive": "Cinematic Explosions - Fire Laser 5.4.zip",
+  "archive_sha256": "FD470EE34738B8E631F41A127045C9A45EDC2CBF874840C814761C4DDB408D75",
+  "description": "The projectile and original variant 03 impact and shockwave share two 2048-pixel BC7 atlases. The Black Sun preview uses a separate high-resolution impact shape array with the authored 2048-pixel emission atlas. Sparks and debris use GPU depth buffer collision for the project renderer.",
+  "files": [
+    {
+      "file": "Content/CinematicFX/Textures/T_BlackSunImpactShape.uasset",
+      "sha256": "4894A8A5C8ABB70200F46E6466536F6C124C3BAE459630C09F485BC1687BF8CF",
+      "registry_dependencies": [],
+      "archive_texture": "T_SideExplosion_2_diffuse.uasset",
+      "archive_size": [8192, 8192],
+      "atlas_content_size": [4064, 4064],
+      "texture_size": [2048, 2048],
+      "array_slices": 4,
+      "padding_pixels": 8,
+      "subimage_grid": [10, 10],
+      "compression": "BC7"
+    },
+    {
+      "file": "Content/CinematicFX/Material/M_BlackSunImpactShape.uasset",
+      "sha256": "AD887C713AE34C594EDF84A1C2A759F0CB63DFD9E54FE44D3AD02672F97C5FB6",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Textures/T_BlackSunImpactShape",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/MI_BlackSunImpactShape.uasset",
+      "sha256": "CB0B326A8EA3BC494835C534A0D9113D333BB8CC0C5E30E3B353CDC11A71654A",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_BlackSunImpactShape",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_diffuse",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Niagara/NS_BlackSunImpact.uasset",
+      "sha256": "893394603F745D71ECC18A42B775900B14C19C790AFCD6FBB6D4BEEF5A320F9F",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/MI_BlackSunImpactShape"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/M_debris.uasset",
+      "sha256": "F393C72140750CB555E12A0A4A5EC46023385FB866AE6C6F79B930CF4DF86A3F",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/CinematicFX/Material/M_Projectile.uasset",
+      "sha256": "D0E9B3C2ACD3C514D206C403B26E4BE76C58832313392CCCB16FD9DBD34300C6",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/CinematicFX/Material/M_Pyro_01.uasset",
+      "sha256": "EE848811C314A57BC437BF9689ABA1E2902D8B729996BA10DCC76CF79C27DD34",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_diffuse",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/M_SmokeLoop.uasset",
+      "sha256": "B7DF64DE385EDBEDABB69A72724BA713C58967FD2CA1F83C27B7BF89C6B4D433",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Textures/T_smoke_loop_color"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/M_Sparks.uasset",
+      "sha256": "5C9EBE4F89246884C7995EC25E0A040E5BD80D93B2F476FC1F649EE3DAAE8847",
+      "registry_dependencies": []
+    },
+    {
+      "file": "Content/CinematicFX/Material/MI_LaserFire_03.uasset",
+      "sha256": "FE34197725EB5406A93665BFB6C64FC75430CCD7E010A883A07C556E804FDA7F",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_Pyro_01",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_diffuse",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/MI_Pyro_03.uasset",
+      "sha256": "15EC0DAAD80DFE0235976E1689003B1EC226BE124E1F441913C4E4DBE0367EA8",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_Pyro_01",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_diffuse",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/MI_PyroTrails.uasset",
+      "sha256": "45D7FB147C3920C44FAD24A0E0891CDD2F71F1A5FE221E564DC92530A93364A0",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_Pyro_01",
+        "/Game/CinematicFX/Textures/T_Trailpyro_diffuse",
+        "/Game/CinematicFX/Textures/T_Trailpyro_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/MI_Shockwave_03.uasset",
+      "sha256": "7AB223D27ABFBC47E0691E18E95A7D6C7E487496D67850D41654C2140487A76F",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_Pyro_01",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_diffuse",
+        "/Game/CinematicFX/Textures/T_SideExplosion_2_volemission"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Material/MI_Sparks.uasset",
+      "sha256": "CD1ED842864F3F44A56875C0768646B0E8DFAA7180FAEED8B2FA7214165994A5",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_Sparks"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Meshes/S_Debris_01.uasset",
+      "sha256": "6C8DD117991421BA72E0D4BE248AE41364D40E72A27CFD270691270B985ED471",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_debris"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Meshes/S_Projectile.uasset",
+      "sha256": "93AA5F81E7BDB0455D542208BD7E61C7BE59C757433890E8E6727AB6C85CCB2D",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_debris"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Niagara/NS_Explosion_03.uasset",
+      "sha256": "D1F71983DF2EE9F3E75EC083B403DBA633CF6F1D6C5594E9EA5635E67BB50CF9",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/MI_Pyro_03"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Niagara/NS_Projectile.uasset",
+      "sha256": "48AACA1C733A429567339553DE32C948259830F9F6C693661A82FDF2FF115FFA",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/MI_LaserFire_03",
+        "/Game/CinematicFX/Material/MI_Sparks"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Niagara/NS_Shockwave_03.uasset",
+      "sha256": "70430BFA5729F490EB65665962FCC7308110E65DF7E9B52DFD7A2EE124EC91B1",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/MI_Shockwave_03"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Niagara/NS_Smoke.uasset",
+      "sha256": "86FFC070BFF371CA1E25856E2B9E9F69CB3F03C92545178A5B1F8A76C4E49F9E",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/M_SmokeLoop",
+        "/Game/CinematicFX/Textures/T_smoke_loop_color"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Niagara/NS_SparksAndDebris.uasset",
+      "sha256": "32DB98B641EE48067F0D4357131EC7619938E3BD4557C31951E17EB4669A0665",
+      "registry_dependencies": [
+        "/Game/CinematicFX/Material/MI_PyroTrails",
+        "/Game/CinematicFX/Material/MI_Sparks",
+        "/Game/CinematicFX/Meshes/S_Debris_01"
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Textures/T_SideExplosion_2_diffuse.uasset",
+      "sha256": "FEFEDD9F6CF688C95827DE521751247B7502A97DCF95DBD95417FC554F03B744",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ],
+      "compression": "BC7"
+    },
+    {
+      "file": "Content/CinematicFX/Textures/T_SideExplosion_2_volemission.uasset",
+      "sha256": "BB9AE7E4180B35435186B6E8D44BC37E7E6F04739258FF2DCEE48D9047762073",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ],
+      "compression": "BC7"
+    },
+    {
+      "file": "Content/CinematicFX/Textures/T_smoke_loop_color.uasset",
+      "sha256": "4CEF3DFF512C071C9950B36609FDCFBB7D594EA49453346B589B2FAA2412012B",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Textures/T_Trailpyro_diffuse.uasset",
+      "sha256": "E81A62676E3974DBB4203456CF6DAE4F7976657E1C99C8CFA588A465D0671497",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "file": "Content/CinematicFX/Textures/T_Trailpyro_volemission.uasset",
+      "sha256": "569594204A8C317DB8192779CD6EB8A90B43AC286F29B10AE1DC539CB8E95F74",
+      "registry_dependencies": [],
+      "texture_size": [
+        2048,
+        2048
+      ]
+    }
+  ]
+}

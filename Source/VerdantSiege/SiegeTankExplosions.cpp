@@ -126,7 +126,7 @@ bool ASiegeGameMode::CombatExplosionsCompiling() {
                                   ArtilleryExplosion.Get(), ArtilleryGroundWave.Get(), VeteranArtilleryExplosion.Get(),
                                   CopterFireball.Get(), CopterFireballAlternate.Get(),
                                   CopterMissileFireball.Get(), FireLaserProjectile.Get(), FireLaserSmoke.Get(), FireLaserSparks.Get(),
-                                  FireLaserImpact.Get(), FireLaserShockwave.Get(),
+                                  FireLaserImpact.Get(), BlackSunLaserImpact.Get(), BlackSunOverheadBeam.Get(), FireLaserShockwave.Get(),
                                   KronexExplosionSystems[0].Get(),KronexExplosionSystems[1].Get()}) {
         if (!System) continue;
         System->PollForCompilationComplete();
@@ -401,7 +401,11 @@ void ASiegeGameMode::UpdateCombatExplosionClock(float PreviousSpeed) {
 }
 
 void ASiegeGameMode::OnCombatExplosionFinished(UNiagaraComponent* Component) {
-    if (FireLaserTrail.Get() == Component) FireLaserTrail.Reset();
+    if (FireLaserShot.Trail.Get() == Component) FireLaserShot.Trail.Reset();
+    if (Component->GetAsset() == FireLaserProjectile) {
+        for (auto& Shot : BlackSunLaserShots)
+            if (Shot.Trail.Get() == Component) Shot.Trail.Reset();
+    }
     Component->OnSystemFinished.RemoveDynamic(this, &ASiegeGameMode::OnCombatExplosionFinished);
     if (FTimerHandle* StopTimer = ActiveCombatExplosions.Find(Component)) GetWorldTimerManager().ClearTimer(*StopTimer);
     ActiveCombatExplosions.Remove(Component);

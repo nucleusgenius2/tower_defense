@@ -1,0 +1,59 @@
+// Virex's lower wall uses the original atlas lattice at its original texel pitch.
+float4 VSSiegeVirexProtectiveField(Texture2D ColorAtlas, SamplerState ColorAtlasSampler,
+    Texture2D SurfaceAtlas, SamplerState SurfaceAtlasSampler, Texture2D CellTile, SamplerState CellTileSampler,
+    float2 UV, float3 SurfaceNormal, float3 View, float3 SunDirection, float Age, float Sway, float IntersectionDepth)
+{
+    float3 normal = normalize(SurfaceNormal);
+    float3 eye = normalize(View);
+    float3 sun = normalize(SunDirection);
+
+    // Match the piece's rotation for both the lower-wall mask and its texture.
+    float swaySin, swayCos;
+    sincos(Sway, swaySin, swayCos);
+    float3 localNormal = float3(swayCos * normal.x - swaySin * normal.z,
+        normal.y, swaySin * normal.x + swayCos * normal.z);
+    float2 disk = float2(localNormal.y, -localNormal.x) / (1.0 + abs(localNormal.z));
+    float2 diskCenter = float2(0.383, 0.387);
+    float2 texel = (diskCenter + disk * 0.372) * 1024.0;
+    float2 cellUV = (texel - float2(307.0, 349.0)) / 68.0;
+    float cell = smoothstep(0.36, 0.63, 1.0 - Texture2DSample(CellTile, CellTileSampler, cellUV).r);
+    float lowerWall = 1.0 - smoothstep(0.24, 0.76, localNormal.z);
+
+    // Low mips keep the source gold without drawing the baked atlas grid a second time.
+    float2 tintUV = diskCenter + disk * 0.28;
+    float3 bodyColor = Texture2DSampleLevel(ColorAtlas, ColorAtlasSampler, tintUV, 5).rgb;
+    float3 surfaceColor = Texture2DSampleLevel(SurfaceAtlas, SurfaceAtlasSampler, tintUV, 5).rgb;
+    float3 gold = pow(max(lerp(surfaceColor, bodyColor, 0.7), 0.025), 0.78);
+    float3 edgeTint = gold / max(max(gold.r, gold.g), gold.b);
+
+    float grazing = saturate(1.0 - abs(dot(normal, eye)));
+    float softRim = pow(grazing, 3.6);
+    float brightEdge = pow(grazing, 13.0);
+    float contactEdge = (1.0 - smoothstep(0.0, 1.0, IntersectionDepth)) *
+        (1.0 - smoothstep(0.12, 0.38, normal.z));
+    float sunlight = saturate(dot(normal, sun));
+    float specular = pow(saturate(dot(reflect(-sun, normal), eye)), 36.0);
+    float shimmer = 0.96 + 0.04 * sin(Age * 2.5 + length(disk) * 12.0);
+    float wall = lowerWall * (0.012 + 0.19 * cell) * shimmer * (0.86 + 0.14 * sunlight);
+    float rimGlow = (0.20 + 0.06 * specular) * softRim + 1.65 * brightEdge;
+    float3 lowerShell = rimGlow * edgeTint;
+
+    // Restore the original shell's texture, rim and opacity over the upper dome.
+    float4 upperColor = Texture2DSample(ColorAtlas, ColorAtlasSampler, UV);
+    float4 upperSurface = Texture2DSample(SurfaceAtlas, SurfaceAtlasSampler, UV);
+    float3 fieldColor = pow(max(lerp(upperSurface.rgb, upperColor.rgb, 0.7), 0.025), 0.78);
+    float3 fieldHue = fieldColor / max(max(fieldColor.r, fieldColor.g), fieldColor.b);
+    float upperRim = pow(grazing, 2.35);
+    float textureEnergy = saturate(1.0 - upperSurface.a);
+    float phase = 7.0 * UV.x - Age * (30.0 * 0.017 * 0.18 * 3.0);
+    float ripple = smoothstep(0.9, 1.0, 0.5 + 0.5 * sin(phase));
+    float3 upperShell = fieldColor * (0.32 + 0.38 * sunlight);
+    upperShell += upperRim * (fieldColor * (1.2 + 0.8 * textureEnergy) + 0.32 * fieldHue);
+    upperShell += upperRim * (0.0675 * specular + float3(0.12, 0.7, 1.2) * ripple * 0.045);
+    float upperOpacity = clamp(0.012 + upperRim * (0.26 + 0.23 * textureEnergy + 0.035 * ripple), 0.012, 0.85);
+
+    float upperBlend = smoothstep(0.02, 0.54, localNormal.z);
+    float3 shell = lerp(lowerShell, upperShell * upperOpacity, upperBlend);
+    float3 contact = edgeTint * (0.85 * contactEdge);
+    return float4(gold * (wall + 0.007 * (1.0 - upperBlend)) + max(shell, contact), 1.0);
+}

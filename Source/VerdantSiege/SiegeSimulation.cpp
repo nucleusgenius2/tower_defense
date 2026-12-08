@@ -1333,7 +1333,10 @@ void ASiegeGameMode::Tick(float Dt) {
     if(PC->WasInputKeyJustPressed(EKeys::F8))SpawnTestCopters();
     if(PC->WasInputKeyJustPressed(EKeys::F7))LaunchKronexAttack();
     const float SimDt=FMath::Min(Dt,.05f)*Speed;
-    if(!Paused)UpdateFireLaserPreview(SimDt);
+    if(!Paused) {
+        UpdateFireLaserPreview(SimDt);
+        UpdateBlackSunLaserPreview(SimDt);
+    }
     if(!Paused&&!Finished) {
         GameTime+=SimDt;
         if(WaveRemaining>0&&!EnemiesStopped())SpawnWaveUnits(SimDt);

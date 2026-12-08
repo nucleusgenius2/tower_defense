@@ -20,7 +20,6 @@ namespace {
 const FLinearColor CommandGreen(.39f,1.f,.48f,1);
 const FLinearColor RankGold(1,.73f,.12f),RankHighlight(1,.93f,.52f),RankOutline(.09f,.055f,.012f,.9f);
 constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
-constexpr float WeatherX=1390,WeatherY=28,WeatherW=90,WeatherH=34,WeatherGap=4;
 constexpr float WavesY=16,WavesH=62;
 
 const FLinearColor& DamageInk(float Multiplier) {
@@ -566,13 +565,17 @@ void ASiegeHUD::DrawHUD() {
     const bool OverResources=Mouse.X>=ResourceX&&Mouse.X<=ResourceX+ResourceW&&Mouse.Y>=ResourceY&&Mouse.Y<=ResourceY+ResourceH;
     const bool OverWeather=Mouse.X>=WeatherX&&Mouse.X<=WeatherX+2*WeatherW+WeatherGap
         &&Mouse.Y>=WeatherY&&Mouse.Y<=WeatherY+WeatherH;
-    constexpr float PreviewW=2*WeatherW+WeatherGap,FireLaserButtonY=WeatherY+WeatherH+8.f;
-    const FBox2D FireLaserButton({WeatherX,FireLaserButtonY},{WeatherX+PreviewW,FireLaserButtonY+WeatherH});
     const bool OverFireLaserButton=FEdgeDocks::Contains(FireLaserButton,Mouse);
-    if(MenuButton(TEXT("Огненный лазер"),WeatherX,FireLaserButtonY,PreviewW,WeatherH,false,Game->CanPreviewFireLaser())) {
+    if(MenuButton(TEXT("Огненный лазер"),FireLaserButton.Min.X,FireLaserButton.Min.Y,
+        FireLaserButton.GetSize().X,WeatherH,false,Game->CanPreviewFireLaser())) {
         Game->PreviewFireLaser();
     }
-    if(OverFireLaserButton)WasClick=false;
+    const bool OverBlackSunLaserButton=FEdgeDocks::Contains(BlackSunLaserButton,Mouse);
+    if(MenuButton(TEXT("Чёрное солнце · проба"),BlackSunLaserButton.Min.X,BlackSunLaserButton.Min.Y,
+        BlackSunLaserButton.GetSize().X,WeatherH,false,Game->CanPreviewBlackSunLaser())) {
+        Game->PreviewBlackSunLaser();
+    }
+    if(OverFireLaserButton||OverBlackSunLaserButton)WasClick=false;
     const bool ShowBossAttack=!Game->Stress&&!Game->Finished&&Game->HasActiveKronex();
     const bool ShowWaveTimer=!ShowBossAttack&&!Game->Stress&&!Game->Finished&&Game->Wave==0;
     const float WavesW=ShowWaveTimer?478.f:(Game->Stress?216.f:374.f);
@@ -581,7 +584,7 @@ void ASiegeHUD::DrawHUD() {
     const bool OverWaves=Mouse.X>=WavesX&&Mouse.X<=WavesX+WavesW&&Mouse.Y>=WavesY&&Mouse.Y<=WavesY+WavePanelH;
     constexpr float ControlsX=1252,ControlW=156,ControlH=34,ControlsGap=10;
     const float SpeedX=ControlsX+ControlW+ControlsGap,ControlsY=H-145;
-    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverFireLaserButton||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverFireLaserButton||OverBlackSunLaserButton||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
         ||(Mouse.X>=ControlsX&&Mouse.X<=SpeedX+ControlW&&Mouse.Y>=ControlsY&&Mouse.Y<=ControlsY+ControlH);
     const bool bPointerInWorld=HasMouse&&!OverUI;
     Game->UpdatePlacement(FVector2D(MX,MY),bPointerInWorld);

@@ -1,0 +1,25 @@
+{
+  "source_game": "F:\\game3\\games\\techfront.sdd",
+  "files": [
+    {
+      "file": "Content/TechFrontAudio/SupportStrikes/BlackSunCharge.uasset",
+      "source": "Sounds/NG_buildings/mentaris_buildings.wav",
+      "source_sha256": "DDB18CF4AB2C63A95517F8F0822A2FA6DEC9EA7C8EEB2A8B4C2FA92ACFA2BD1C"
+    },
+    {
+      "file": "Content/TechFrontAudio/SupportStrikes/BlackSunImpact.uasset",
+      "source": "Sounds/NG_Weapons/explosion/explosion-darcksun.wav",
+      "source_sha256": "DF432DC6E02E98DB684E6DC89CFB09ABFE1473F68C883C18978E969498D8CADA"
+    },
+    {
+      "file": "Content/TechFrontAudio/SupportStrikes/BombImpact.uasset",
+      "source": "Sounds/NG_Weapons/explosion/explosion_bomb3.wav",
+      "source_sha256": "92517EA275D35B72CA9F3420B99819A4098D85888A43A5EB5479F7266A65C013"
+    },
+    {
+      "file": "Content/TechFrontAudio/SupportStrikes/BombRelease.uasset",
+      "source": "Sounds/NG_Weapons/Other/launch_bomb.wav",
+      "source_sha256": "567A6003244DF12A9CBDCC59F20F15E26177DF3DB4F9B7D148335BF43BF62210"
+    }
+  ]
+}

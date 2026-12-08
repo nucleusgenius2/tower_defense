@@ -7,6 +7,11 @@
 class UCanvas;
 
 namespace SiegeHUDStyle {
+inline constexpr float WeatherX=1390,WeatherY=28,WeatherW=90,WeatherH=34,WeatherGap=4;
+inline constexpr float PreviewButtonWidth=2*WeatherW+WeatherGap;
+inline constexpr float FireLaserButtonY=WeatherY+WeatherH+8.f,BlackSunLaserButtonY=FireLaserButtonY+WeatherH+6.f;
+inline const FBox2D FireLaserButton({WeatherX,FireLaserButtonY},{WeatherX+PreviewButtonWidth,FireLaserButtonY+WeatherH});
+inline const FBox2D BlackSunLaserButton({WeatherX,BlackSunLaserButtonY},{WeatherX+PreviewButtonWidth,BlackSunLaserButtonY+WeatherH});
 inline const FLinearColor Ivory(FColor(240,233,213));
 inline const FLinearColor Muted(FColor(191,183,160));
 inline const FLinearColor Gold(FColor(244,204,112));

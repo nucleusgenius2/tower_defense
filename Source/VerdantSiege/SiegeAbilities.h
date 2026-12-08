@@ -53,12 +53,15 @@ namespace SiegeStrike {
     inline constexpr float BomberExitAge=6.25f;
     inline constexpr int32 BomberSmokeSection=5;
     inline constexpr int32 BomberFlameSection=6;
+    inline constexpr int32 SunShaftTextureSection=7;
     inline constexpr float SunCharge=210.f/30.f;
     inline constexpr float SunImpact=SunCharge+8.f/30.f;
     inline constexpr float SunOriginalRadius=780.f;
     inline constexpr float SunRadius=1.30f*SunOriginalRadius;
     inline constexpr int32 SunInnerRayCount=50;
     inline constexpr int32 SunGroundRayCount=85;
+    inline constexpr int32 SunAirRayCount=46;
+    inline constexpr float SunAirSalvoDuration=3.2f;
     inline constexpr float SunRayInterval=3.20f/(SunInnerRayCount-1);
     inline constexpr float SunFirstRayDelay=.16f;
     inline constexpr float SunOuterTravel=1.22f;
@@ -73,6 +76,7 @@ namespace SiegeStrike {
     inline constexpr float SunHold=180.f/30.f;
     inline constexpr float SunFade=45.f/30.f;
     inline constexpr float SunCoreHeight=180.f;
+    inline constexpr float SunBeamSkyHeight=3200.f;
     inline constexpr int32 SunBeamCount=6;
     inline constexpr float SunBeamBurstInterval=.42f;
     inline constexpr int32 SunBeamBurstCount=15;
@@ -92,6 +96,7 @@ namespace SiegeStrike {
     float SunRayLaunch(int32 Ray);
     float SunRayHit(int32 Ray);
     FVector2D SunRayTarget(FVector2D Center,int32 Ray);
+    FVector SunAirDirection(int32 Ray);
     inline int32 SunRayCount(const FSiegeAbilityArea& Area) { return Area.bExpandedSun?SunGroundRayCount:SunInnerRayCount; }
 }
 

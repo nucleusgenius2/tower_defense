@@ -71,6 +71,7 @@ constexpr int32 SunBeamSmokeMaterialKind = 44;
 constexpr int32 BomberWakeMaterialKind = 45;
 constexpr int32 VirexShieldMaterialKind = 46;
 constexpr int32 BomberFlameMaterialKind = 48;
+constexpr int32 SunRayMaterialKind = 49;
 
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
@@ -799,9 +800,9 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         M->GetEditorOnlyData()->Opacity.Connect(0,Alpha);
         return SaveMaterial();
     }
-    if((Kind>=StrikeReticleMaterialKind&&Kind<=BomberWakeMaterialKind)||Kind==BomberFlameMaterialKind) {
+    if((Kind>=StrikeReticleMaterialKind&&Kind<=BomberWakeMaterialKind)||Kind==BomberFlameMaterialKind||Kind==SunRayMaterialKind) {
         M->SetShadingModel(MSM_Unlit);
-        M->BlendMode=Kind==StrikeEnergyMaterialKind||Kind==SunVolumeMaterialKind||Kind==BomberFlameMaterialKind?
+        M->BlendMode=Kind==StrikeEnergyMaterialKind||Kind==SunVolumeMaterialKind||Kind==BomberFlameMaterialKind||Kind==SunRayMaterialKind?
             BLEND_Additive:BLEND_Translucent;
         M->TwoSided=true;
         // The integration shader clips to scene depth, including when the eye is inside the proxy.
@@ -863,6 +864,13 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
             Input(TEXT("BackgroundDepth"),Expr<UMaterialExpressionSceneDepth>(M));
             Input(TEXT("SmokeDepth"),Expr<UMaterialExpressionPixelDepth>(M));
             Effect->Code=TEXT("return VSSiegeBomberWake(Pattern,PatternSampler,UV,State,Position,BackgroundDepth-SmokeDepth);");
+        } else if(Kind==SunRayMaterialKind) {
+            auto* Plasma=Expr<UMaterialExpressionTextureObjectParameter>(M);
+            Plasma->ParameterName=TEXT("Plasma");
+            Plasma->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+            Plasma->SamplerType=SAMPLERTYPE_LinearColor;
+            Input(TEXT("Plasma"),Plasma);
+            Effect->Code=TEXT("return VSSiegeSunRay(Plasma,PlasmaSampler,UV,State,float4(Tint,Coverage));");
         } else if(Kind==StrikeEnergyMaterialKind) {
             Effect->Code=TEXT("return VSSiegeStrikeEnergy(UV,State,float4(Tint,Coverage));");
         } else {
@@ -1628,6 +1636,11 @@ void ASiegeGameMode::CreateMaterials() {
     BomberFlame->SetTextureParameterValue(TEXT("JetMask"),JetMask);
     Resources.Add(JetNoise);Resources.Add(JetMask);
     StrikeVisuals->SetMaterial(SiegeStrike::BomberFlameSection,BomberFlame);
+    auto* SunRay=UMaterialInstanceDynamic::Create(Get(TEXT("M_SunRay"),SunRayMaterialKind),this);
+    auto* SunPlasma=LoadArt(TEXT("TechFront/BlackSunOrbitalBeam.png"),true,false,TF_Default);
+    Resources.Add(SunPlasma);
+    SunRay->SetTextureParameterValue(TEXT("Plasma"),SunPlasma);
+    StrikeVisuals->SetMaterial(SiegeStrike::SunShaftTextureSection,SunRay);
     auto* WreckBase=Get(TEXT("M_HunterWreck"),HunterWreckMaterialKind);
     auto* WreckSurface=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/Black.Black"));
     // The shared shader decodes all three channels from a colour texture.
