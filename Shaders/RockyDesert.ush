@@ -1,0 +1,37 @@
+float3 VSRockyDesert(
+    Texture2D Sand, SamplerState SandSampler, Texture2D Ripple, SamplerState RippleSampler,
+    Texture2D Cliff, SamplerState CliffSampler, Texture2D SandNormal, SamplerState SandNormalSampler,
+    Texture2D RippleNormal, SamplerState RippleNormalSampler, Texture2D CliffNormal, SamplerState CliffNormalSampler,
+    float3 World, float3 Normal, float Road, float Ruts, out float3 WorldNormal, out float Roughness)
+{
+    Normal = normalize(Normal);
+    const float2 SandUV = World.xy / 315.0;
+    const float2 Rotated = float2(0.8*World.x-0.6*World.y, 0.6*World.x+0.8*World.y);
+    const float2 RippleUV = Rotated / 360.0;
+    const float Broad = sin(World.x/340.0+sin(World.y/415.0)) * sin(World.y/290.0+World.x/720.0);
+    const float RippleWeight = lerp(smoothstep(-0.55,0.65,Broad),0.40,Road);
+    const float Bank = 0.67*smoothstep(0.42,0.72,1.0-Normal.z+0.03*Broad)*(1.0-Road);
+    const float3 Weights = pow(abs(Normal),4.0);
+    const float3 Blend = Weights / max(dot(Weights,1.0),0.001);
+    const float3 RockX = Texture2DSample(Cliff,CliffSampler,World.yz/340.0).rgb;
+    const float3 RockY = Texture2DSample(Cliff,CliffSampler,World.xz/340.0).rgb;
+    const float3 RockZ = Texture2DSample(Cliff,CliffSampler,World.xy/340.0).rgb;
+    const float3 Stone = (RockX*Blend.x + RockY*Blend.y + RockZ*Blend.z) *
+        float3(1.16,0.91,0.68);
+    const float3 SandColor = lerp(Texture2DSample(Sand,SandSampler,SandUV).rgb,
+        Texture2DSample(Ripple,RippleSampler,RippleUV).rgb,RippleWeight) * float3(1.41,1.20,0.95);
+    const float Wear = lerp(0.15,0.43,smoothstep(-0.88,0.75,Broad));
+    const float3 Tracked = SandColor * float3(0.97,0.94,0.89) * lerp(0.96,1.03,Ruts);
+    const float3 Color = lerp(lerp(SandColor,Tracked,Road*Wear),Stone,Bank*0.89);
+
+    const float2 A = Texture2DSample(SandNormal,SandNormalSampler,SandUV).rg*2.0-1.0;
+    const float2 B = Texture2DSample(RippleNormal,RippleNormalSampler,RippleUV).rg*2.0-1.0;
+    const float2 RippleXY = float2(0.8*B.x+0.6*B.y, -0.6*B.x+0.8*B.y);
+    const float2 SlopeUV = (Blend.x > Blend.y ? World.yz : World.xz)/340.0;
+    const float2 RockXY = Texture2DSample(CliffNormal,CliffNormalSampler,SlopeUV).rg*2.0-1.0;
+    const float2 Detail = lerp(lerp(A,RippleXY,RippleWeight)*lerp(0.73,0.37,Road),RockXY*0.48,Bank);
+    const float3 Tangent = normalize(abs(Normal.x)<0.92 ? cross(float3(0,1,0),Normal) : cross(Normal,float3(0,0,1)));
+    WorldNormal = normalize(Normal+Tangent*Detail.x+cross(Normal,Tangent)*Detail.y);
+    Roughness = lerp(0.87,0.77,max(Road*0.52,Bank));
+    return Color * lerp(0.94,1.07,Broad*0.5+0.5);
+}

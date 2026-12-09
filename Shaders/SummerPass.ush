@@ -68,6 +68,11 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     float ClearGround = smoothstep(.25, .75, .52 * Broad + .48 * Field.noise(P / 190 + 5));
     Turf = lerp(Turf, Soil * .75, Corridor * ClearGround * .58);
     float Exposed = smoothstep(.055, .27, 1 - N.z + .08 * (Broad - .5));
+    // Expose the bedrock between the large faces as well as on steep slopes.
+    float WestShoulder = smoothstep(1720, 2230, W.y) * smoothstep(-2250, -1590, W.x)
+        * (1 - smoothstep(860, 1440, W.x));
+    float BrokenSurface = W.z + 66 * (Broad - .5) + 38 * (Field.noise(P / 103 + 31) - .5);
+    Exposed = max(Exposed, WestShoulder * smoothstep(200, 453, BrokenSurface));
     float3 Rock = Field.tricolor(Stone, StoneSampler, W, N, 550);
     Rock = lerp(dot(Rock, float3(.31, .56, .13)).xxx * float3(.97, .98, 1.02), Rock, .64);
     float3 Ground = lerp(lerp(Turf, Rock * .82, Exposed), Soil * .73, Dust);

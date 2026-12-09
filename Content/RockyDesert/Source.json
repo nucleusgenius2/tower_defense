@@ -1,0 +1,301 @@
+{
+  "source": "QuadArt, Rocky Desert 4.27.zip (user-provided)",
+  "authorListing": "https://www.fab.com/listings/d951e041-a4a3-4bd4-a6bb-0993001a49fa",
+  "archiveSha256": "dd81f9faa3317776eda396f0d856b7b2bee135fbc0ae8bf298aa6b893feaf572",
+  "notes": "Original sandstone and dead grass meshes with their material dependency closure. Textures larger than 2048 per side were resized in Unreal Engine. SandRelief.r8 is the red channel of T_Sand_A_Height sampled on a 256×256 grid for terrain geometry.",
+  "files": [
+    {
+      "file": "Content/RockyDesert/Materials/M_Side_RockMaster.uasset",
+      "sha256": "e692a2cf617424c2bde26b863dc51f2071d46d9c48ded28b8a98d91cc879d64a",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_alb",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_nm",
+        "/Game/RockyDesert/Textures/T_Rock_Side-A2_mask",
+        "/Game/RockyDesert/Textures/T_Sand_B_alb",
+        "/Game/RockyDesert/Textures/T_Sand_B_nm",
+        "/Game/RockyDesert/Textures/T_Side_Rocks_nm"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/M_Small_Rock.uasset",
+      "sha256": "d2b5332e88e89d54170e537311fcfd47181d553718e17cb96a36ac9642caed19",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_alb",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_nm",
+        "/Game/RockyDesert/Textures/T_RockSmall_nm",
+        "/Game/RockyDesert/Textures/T_Sand_B_alb",
+        "/Game/RockyDesert/Textures/T_Sand_B_nm",
+        "/Game/RockyDesert/Textures/T_Small_rocks_mask"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_Side_Rock_A1.uasset",
+      "sha256": "da03bd7d0dd4433fa1416e4f862482903e4c3d9f16ec0772c22ac68fff099e19",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Side_RockMaster",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_alb",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_nm",
+        "/Game/RockyDesert/Textures/T_RockSide_A1_mask",
+        "/Game/RockyDesert/Textures/T_RockSide_A1_n",
+        "/Game/RockyDesert/Textures/T_Rock_Side-A2_mask",
+        "/Game/RockyDesert/Textures/T_Sand_B_alb",
+        "/Game/RockyDesert/Textures/T_Sand_B_nm",
+        "/Game/RockyDesert/Textures/T_Side_Rocks_nm"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_Side_Rock_A2.uasset",
+      "sha256": "1e3f691809f73cadc2fd54351bbbdbeb9649c8e0bad341c005fca5ddf0db7f34",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Side_RockMaster",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_alb",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_nm",
+        "/Game/RockyDesert/Textures/T_Rock_Side-A2_mask",
+        "/Game/RockyDesert/Textures/T_Rock_Side-A2_nm",
+        "/Game/RockyDesert/Textures/T_Sand_B_alb",
+        "/Game/RockyDesert/Textures/T_Sand_B_nm",
+        "/Game/RockyDesert/Textures/T_Side_Rocks_nm"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_Small_Rock.uasset",
+      "sha256": "a80b48a22f12eb2784be5db7e2710df9fc1674e7a968d846325d9999c0a70bd0",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Small_Rock",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_alb",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_nm",
+        "/Game/RockyDesert/Textures/T_RockSmall_nm",
+        "/Game/RockyDesert/Textures/T_Sand_B_alb",
+        "/Game/RockyDesert/Textures/T_Sand_B_nm",
+        "/Game/RockyDesert/Textures/T_Small_Rock_1_nm",
+        "/Game/RockyDesert/Textures/T_Small_rocks_mask"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_Small_Rock_A.uasset",
+      "sha256": "a7442c625342743df76a637525a60fe305feff867fc84ccb2610403324b45c22",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Small_Rock",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_alb",
+        "/Game/RockyDesert/Textures/T_Cliff_Surface_nm",
+        "/Game/RockyDesert/Textures/T_RockSmall_nm",
+        "/Game/RockyDesert/Textures/T_Sand_B_alb",
+        "/Game/RockyDesert/Textures/T_Sand_B_nm",
+        "/Game/RockyDesert/Textures/T_Small_Rock_1_nm",
+        "/Game/RockyDesert/Textures/T_Small_rocks_mask"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Rock_Side-A2.uasset",
+      "sha256": "c8a43cd791f71834fecddc09bbd82e1ecb75a678f9696621a2e678bf35766b6a",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Side_Rock_A2"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_RockSide_A1.uasset",
+      "sha256": "0b6a82f93382723d96c27ee645553cee1075f836f2e24efe31a1f4d3c65510a5",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Side_Rock_A1"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_1.uasset",
+      "sha256": "155927f2a0c9a83bc5f1ea84ab122c64aefdf63a24f70f53c605c3af92a3b17e",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_2.uasset",
+      "sha256": "eb0bb8eba65099cf1adad17bbbdfd98ae91a3bbf1185d578b2e3703f3f731d39",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_3.uasset",
+      "sha256": "0ca0c8dba48191c5dbd230ae4db06c0da12abdc888c8e538f50ab6d87cb6cbb2",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_B1.uasset",
+      "sha256": "5b0582c02d810195dce1ce19a62f7f415d5f65527e9e0b2f15393fb6a8d48fc8",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_B2.uasset",
+      "sha256": "7f3b1d66c48fe0d0203cd84aee4e8aa658ea653116b550d72bf63687b584e770",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_B3.uasset",
+      "sha256": "bbf21aff29a5d93e6267a6440274d4c3f3b67f4081bd5a998c6bf066fd2fc63a",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock_A"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Cliff_Surface_alb.uasset",
+      "sha256": "5ac1e888898e9a8f5aa92683f7c352c8ae7425684098292c2307191621dfb557",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Cliff_Surface_nm.uasset",
+      "sha256": "a127eba6a2a57ae5d9b2dbe5a9753d832ef12b66969517dc089db684a0e9deb6",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Rock_Side-A2_mask.uasset",
+      "sha256": "4d05225720bd87e941c12871da3e221becb96b1b095ea04d2324258290da97ed",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Rock_Side-A2_nm.uasset",
+      "sha256": "19f36647b93ea33e09f7e54969d49482f04787021c6cbef0081d90d4c81d13c4",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_RockSide_A1_mask.uasset",
+      "sha256": "49d0812522101578bfc2ff6eb2ae6627fc100add7637a7102a3b712ea037cf74",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_RockSide_A1_n.uasset",
+      "sha256": "abefd5225e9e8abc73f7b4bf7e6d3674b6b4c45517ccbf65f1bf061d12c2bd66",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_RockSmall_nm.uasset",
+      "sha256": "14065298e107681ccdc1c005fb23b12be16bbbb95eb62519395c8b27d29f63c1",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Sand_A_alb.uasset",
+      "sha256": "e19e2c8093a185ce26dd3de775ed32218043375779952151db99c099f6996a6c",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Sand_A_nm.uasset",
+      "sha256": "b92cedfd5d637f471ecf2c169a4676c74eeb6f913edcffa5c9ac3bc1455133ba",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Sand_B_alb.uasset",
+      "sha256": "74e819f2a0e21b62f8a73799654ad258d97b142e6096e7b3b463bbfbab2fafa2",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Sand_B_nm.uasset",
+      "sha256": "07dfeeea30a058a7327d83b8b46dd25461eb84262f560581029ad77786808b6d",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Side_Rocks_nm.uasset",
+      "sha256": "8675bf49255c2542dabd36186937a0f8cd567a9bdc24c45271a6d73605ff9b3e",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Small_Rock_1_nm.uasset",
+      "sha256": "0eaa8b5fa39ce98fbcf237eba191716cde3e395bb5f5bb12e1847917fa820319",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_Small_rocks_mask.uasset",
+      "sha256": "831353b70ca8174472ac883697fad8b5d088f03225bff36645351eb7df1176e0",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Materials/M_Foliage_Master.uasset",
+      "sha256": "e497941d4661969bc1be93d77e3f979dfcc568439880be8a1923a8d05c960142",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Textures/T_DeadGrass_A1"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_DeadGrass_A.uasset",
+      "sha256": "9d1d6c8452c1faf3b6d5c2b72e68af39be3f33903254f34346f0e73041f915c9",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Foliage_Master",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A1",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A_Normal",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A_Roughness"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_DeadGrass_A1.uasset",
+      "sha256": "7057ff11e5cec5e93111f86278f0fb43c3729e4c9e95e0882b28c2d7b6019421",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Foliage_Master",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A1",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A_Normal",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A_Roughness"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_DeadGrass_A.uasset",
+      "sha256": "23bb30a3bfb81a3cc2a5d9b6fe35c0368d41c1b0119cce624faad00d1870b4f3",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_DeadGrass_A",
+        "/Game/RockyDesert/Materials/MI_DeadGrass_A1"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_DeadGrass_A1.uasset",
+      "sha256": "459f41e487512bdd3351d41f8e3df946cad0454862342f35cb4e85d254c82808",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_DeadGrass_A"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_DeadGrass_A2.uasset",
+      "sha256": "83831b75912cb63dd24469d0d2d6274c54e62a3d79e48f92e321ead63feed952",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_DeadGrass_A"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_DeadGrass_A_Normal.uasset",
+      "sha256": "1b2a59dfa3b99964899d3796eef6a5c959ed2b21697404e3fa99d192c7ddcbe3",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_DeadGrass_A_Roughness.uasset",
+      "sha256": "cff53ad3a22447555077fd73b986ab1b0a61606f438e5047d4f5ce0860d51286",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_DeadGrass_A1.uasset",
+      "sha256": "171087d9666ca7ec88214ef52088267e23cce107a5b8f9464ce4e19893afb43c",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    }
+  ],
+  "sandRelief": {
+    "file": "Content/RockyDesert/SandRelief.r8",
+    "sourceAsset": "T_Sand_A_Height",
+    "sha256": "d416d77fad603843c07c4f9e9024cda1d0e89459a0440a1fb11d3dec6d707dda"
+  }
+}

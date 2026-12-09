@@ -15,9 +15,13 @@
 // Wind is frozen only here so image differences measure camera aliasing.
 void ASiegeGameMode::VerifyVegetationMotion() {
     constexpr int32 Warmup=32,CaptureFrames=24;
-    const int32 Views=IsSummerPass()?4:2;
+    const bool Summer=IsSummerPass();
+    const int32 Views=Summer?4:2;
     constexpr EAntiAliasingMethod Profiles[]={AAM_FXAA,AAM_TemporalAA,AAM_TSR};
     constexpr int32 ProfileCount=UE_ARRAY_COUNT(Profiles);
+    const int32 DayPasses=Views*ProfileCount;
+    const int32 ExtraViews=Summer?4:0;
+    const int32 PassCount=DayPasses+ExtraViews;
     static int32 Pass=0,Frame=0;
     static FVector Origin,Right;
     static double Step=0;
@@ -28,8 +32,10 @@ void ASiegeGameMode::VerifyVegetationMotion() {
         UE_LOG(LogTemp,Error,TEXT("Vegetation motion review output must stay on F:"));
         FPlatformMisc::RequestExitWithStatus(false,1);return;
     }
-    const int32 View=Pass/ProfileCount;
-    const EAntiAliasingMethod Method=Profiles[Pass%ProfileCount];
+    const bool ExtraPass=Pass>=DayPasses;
+    const int32 View=ExtraPass?Views+Pass-DayPasses:Pass/ProfileCount;
+    const bool Rain=ExtraPass&&Pass==PassCount-1;
+    const EAntiAliasingMethod Method=ExtraPass?AAM_TSR:Profiles[Pass%ProfileCount];
     if(Frame==0) {
         if(Pass==0) {
             Paused=true;DesignPhoto=true;NoticeTime=0;
@@ -38,19 +44,43 @@ void ASiegeGameMode::VerifyVegetationMotion() {
                 Material->SetScalarParameterValue(TEXT("WindScale"),0);
         }
         IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(Method,ECVF_SetByCode);
-        const bool SummerCliffs=IsSummerPass()&&View==0;
+        const bool SummerCliffs=Summer&&View==0;
         const FVector SummerFocus=View==0?
             (SummerCliffs?WorldAt(3450,-2740,575):WorldAt(3780,-1500,35)):
             WorldAt(3130,310,18);
-        FVector Focus=IsSummerPass()?SummerFocus:View==0?WorldAt(-220,1510,12):ShrubCanopyReviewFocus;
+        FVector Focus=Summer?SummerFocus:View==0?WorldAt(-220,1510,12):ShrubCanopyReviewFocus;
         FVector Offset=SummerCliffs?FVector(-770,4200,1770):
             View==0?FVector(300,1550,2000):FVector(0,0,9200);
         if(View==2) {
-            Focus=WorldAt(3230,2260,85);
-            Offset=FVector(-650,-3470,3330);
+            Focus=WorldAt(1550,2770,112);
+            Offset=FVector(580,2770,6190);
         } else if(View==3) {
             Focus=WorldAt(3300,-3100,380);
             Offset=FVector(-525,4140,8590);
+        } else if(View==4) {
+            Focus=WorldAt(5540,2780,58);
+            Offset=FVector(-340,1440,2890);
+        } else if(View==5) {
+            Focus=WorldAt(-385,3230,125);
+            Offset=FVector(940,2910,5510);
+        } else if(View==6) {
+            Focus=WorldAt(3790,3290,80);
+            Offset=FVector(620,2560,5790);
+        } else if(Rain) {
+            SetRainyWeather(true);
+            UpdateWeather(SurfaceSoakSeconds);
+            Focus=WorldAt(3170,2870,178);
+            Offset=FVector(615,3790,8940);
+        }
+        if(IsRockyDesert()) {
+            if(View==0) {
+                Focus=FVector(3120.,-145.,100.);
+                Offset=FVector(1490,5050,6660);
+            } else {
+                const FVector Eye=WorldAt(2310.f,RoadCenter(2310.f,0)+760.f,249.f);
+                Focus=FVector(5680.f,RoadCenter(5680.f,0)+1535.f,Eye.Z-70.f);
+                Offset=Eye-Focus;
+            }
         }
         const FRotator Rotation=(-Offset).Rotation();
         Origin=Focus+Offset;Right=FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
@@ -69,9 +99,9 @@ void ASiegeGameMode::VerifyVegetationMotion() {
     // Leave a frame for the final screenshot before changing method or exiting.
     if(++Frame>=Warmup+CaptureFrames+1) {
         Frame=0;
-        if(++Pass>=Views*ProfileCount) {
+        if(++Pass>=PassCount) {
             UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames across %d views."),
-                Views*ProfileCount*CaptureFrames,Views);
+                PassCount*CaptureFrames,Views+ExtraViews);
             FPlatformMisc::RequestExitWithStatus(false,0);
         }
     }

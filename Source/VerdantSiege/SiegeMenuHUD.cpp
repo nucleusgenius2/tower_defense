@@ -28,7 +28,8 @@ void ASiegeHUD::FrontEndMenu(float H) {
     constexpr float Left=145.f,Right=795.f,MapWidth=660.f;
     const float Top=H*.5f-222.f;
     const bool Campaign=Game->MenuScreen==MissionMenu;
-    const bool Summer=!Campaign||Game->FrontEndMission==2;
+    const int32 PreviewMission=Campaign?Game->FrontEndMission:2;
+    const bool Summer=PreviewMission==2,Desert=PreviewMission==3;
     auto Line=[&](FVector2D A,FVector2D B,FLinearColor Color,float Thickness=1.f) {
         FCanvasLineItem Item(A*Scale,B*Scale);
         Item.SetColor(Color);
@@ -38,7 +39,7 @@ void ASiegeHUD::FrontEndMenu(float H) {
 
     // The preview sketches the route and build locations without instantiating the mission.
     Frame(Right,Top,MapWidth,446.f,Bronze,.93f);
-    Text(Summer?TEXT("Летний перевал"):TEXT("Первая оборона"),Right+34.f,Top+26.f,23,Ivory,false,true);
+    Text(ASiegeGameMode::MissionTitle(PreviewMission),Right+34.f,Top+26.f,23,Ivory,false,true);
     const float MapLeft=Right+42.f,MapRight=Right+MapWidth-42.f,MapY=Top+220.f;
     const FLinearColor GridInk=Bronze.CopyWithNewOpacity(.16f);
     const FLinearColor ContourInk=Bronze.CopyWithNewOpacity(.40f);
@@ -53,15 +54,22 @@ void ASiegeHUD::FrontEndMenu(float H) {
         for(int32 I=0;I<40;++I)Line(Contour(I/40.f),Contour((I+1)/40.f),ContourInk);
     }
     const float RouteX=MapLeft+22.f,RouteEnd=MapRight-22.f;
-    auto Route=[&](float T) {
-        return FVector2D(FMath::Lerp(RouteX,RouteEnd,T),MapY+(Summer?0.f:FMath::Sin(T*10.f)*9.f));
+    auto Route=[&](float T,int32 Index=0) {
+        const float Shift=Desert?ASiegeGameMode::DesertRoadCenter(T*6240.f,Index)*.034f:
+            Summer?0.f:FMath::Sin(T*10.f)*9.f;
+        return FVector2D(FMath::Lerp(RouteX,RouteEnd,T),MapY+Shift);
     };
-    for(int32 I=0;I<36;++I) {
-        const FVector2D A=Route(I/36.f),B=Route((I+1)/36.f);
+    for(int32 Index=0;Index<(Desert?2:1);++Index)for(int32 I=0;I<36;++I) {
+        const FVector2D A=Route(I/36.f,Index),B=Route((I+1)/36.f,Index);
         Line(A,B,Gold.CopyWithNewOpacity(.23f),Summer?15.f:8.f);
         if(I%2==0)Line(A,B,Gold.CopyWithNewOpacity(.83f),1.2f);
     }
-    for(float Side:{-1.f,1.f})for(int32 I=0;I<9;++I) {
+    if(Desert)for(int32 I=0;I<ASiegeGameMode::MissionPadCount;++I) {
+        const FVector2f Site=ASiegeGameMode::DesertPadSite(I);
+        const float X=FMath::Lerp(RouteX,RouteEnd,Site.X/6240.f);
+        Rect(X-4.f,MapY+Site.Y*.034f-4.f,8.f,8.f,Ivory);
+    }
+    else for(float Side:{-1.f,1.f})for(int32 I=0;I<9;++I) {
         const int32 WithinGroup=I%3;
         const float T=Summer?(.15f+(I/3)*.33f+(WithinGroup-1)*.039f):(.16f+.08f*I);
         const FVector2D P=Route(T);
@@ -69,10 +77,10 @@ void ASiegeHUD::FrontEndMenu(float H) {
         Rect(P.X-4.f,PadY-4.f,8.f,8.f,Ivory);
     }
     Rect(Right+35.f,Top+385.f,22.f,3.f,Gold);
-    Text(TEXT("Маршрут"),Right+66.f,Top+376.f,13,Muted);
+    Text(Desert?TEXT("Два маршрута"):TEXT("Маршрут"),Right+66.f,Top+376.f,13,Muted);
     Rect(Right+188.f,Top+382.f,8.f,8.f,Ivory);
     Text(TEXT("Площадки"),Right+207.f,Top+376.f,13,Muted);
-    if(Summer)Text(TEXT("62,4 м · 18 площадок"),Right+MapWidth-101.f,Top+376.f,13,Ivory,true);
+    if(Summer||Desert)Text(TEXT("62,4 м · 18 площадок"),Right+MapWidth-101.f,Top+376.f,13,Ivory,true);
     else Text(TEXT("48 м · 18 площадок"),Right+MapWidth-101.f,Top+376.f,13,Ivory,true);
 
     Text(TEXT("VERDANT SIEGE"),Left,Top+12.f,48,Ivory,false,true);
@@ -86,15 +94,15 @@ void ASiegeHUD::FrontEndMenu(float H) {
     }
 
     Text(TEXT("Выбор миссии"),Left,Top+103.f,20,Muted);
-    for(int32 Number=1;Number<=2;++Number) {
-        const float Y=Top+145.f+(Number-1)*84.f;
+    for(int32 Number=1;Number<=ASiegeGameMode::MissionCount;++Number) {
+        const float Y=Top+139.f+(Number-1)*63.f;
         const bool Selected=Game->FrontEndMission==Number;
-        if(MenuButton(TEXT(""),Left,Y,504.f,72.f,false,true,Selected)) {
+        if(MenuButton(TEXT(""),Left,Y,504.f,55.f,false,true,Selected)) {
             Game->FrontEndMission=Number;
             return;
         }
-        Text(FString::Printf(TEXT("Миссия %d"),Number),Left+19,Y+12.f,13,Selected?Gold:Muted);
-        Text(ASiegeGameMode::MissionTitle(Number),Left+19,Y+34.f,21,Ivory,false,true);
+        Text(FString::Printf(TEXT("Миссия %d"),Number),Left+19,Y+7.f,13,Selected?Gold:Muted);
+        Text(ASiegeGameMode::MissionTitle(Number),Left+19,Y+25.f,21,Ivory,false,true);
     }
     if(MenuButton(TEXT("Назад"),Left,Top+338.f,166.f,51.f)){Game->ToggleMenu();return;}
     if(MenuButton(TEXT("Начать миссию"),Left+180.f,Top+338.f,324.f,51.f,false,true,true))

@@ -20,7 +20,7 @@
 #include "Serialization/JsonSerializer.h"
 
 void ASiegeGameMode::VerifyMissionSelection() {
-    static int32 Stage=0;
+    static int32 Stage=IsRockyDesert()?14:0;
     static double Deadline=0;
     static bool Passed=true;
     const double Now=FPlatformTime::Seconds();
@@ -61,7 +61,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
     } else if(Stage==2) {
         Check(TEXT("campaign opens the mission selector before loading a map"),
             ChooseMissionAtStartup&&MenuScreen==MissionMenu&&Pads.IsEmpty());
-        Click(397,43);
+        Click(397,7);
         Advance();
     } else if(Stage==3) {
         Check(TEXT("selecting a mission updates its preview without starting it"),
@@ -127,7 +127,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Check(TEXT("return to the main menu unloads the battle"),MenuScreen==MainMenu&&Pads.IsEmpty()&&Orcs.IsEmpty());
         SelectMission(1);
         Advance();
-    } else if(Stage==9&&!ChooseMissionAtStartup&&!IsSummerPass()) {
+    } else if(Stage==9&&!ChooseMissionAtStartup&&Mission==1) {
         Check(TEXT("first mission starts fresh with its original corridor and 18 pads"),
             Gold==600&&Wave==0&&Pads.Num()==MissionPadCount&&MissionLength()==FirstMissionLength);
         VerifyRoadExit(Check);
@@ -135,6 +135,102 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Advance();
     } else if(Stage==10&&IsSummerPass()) {
         Check(TEXT("loading restores second mission, resources and tower"),Gold==437&&Pads[4].Kind==TracerTower);
+        LeaveToFrontEnd();
+        Advance();
+    } else if(Stage==11&&ChooseMissionAtStartup) {
+        OpenMissionMenu();
+        Click(397,69);
+        Advance();
+    } else if(Stage==12&&ChooseMissionAtStartup) {
+        Check(TEXT("third mission preview selects the desert before loading"),
+            FrontEndMission==3&&MenuScreen==MissionMenu&&TerrainTiles.IsEmpty());
+        Screenshot(TEXT("RockyDesertSelection.png"));
+        Advance();
+    } else if(Stage==13) {
+        Click(487,141);
+        Advance();
+    } else if(Stage==14&&IsRockyDesert()) {
+        Check(TEXT("desert is 30 percent wider with two same-level roads in shallow basins"),[&] {
+            if(!FMath::IsNearlyEqual(MissionLength(),FirstMissionLength*1.3f))return false;
+            for(float X=100.f;X<MissionLength()-80.f;X+=100.f) {
+                const float Near=RoadCenter(X,0),Far=RoadCenter(X,1);
+                if(!FMath::IsNearlyEqual(Near-Far,1620.f,25.f)||Walkable(X,(Near+Far)*.5f)||
+                    FMath::Abs(Height(X,Near)-Height(X,Far))>7.f)return false;
+                for(float Center:{Near,Far})for(float Offset:{-279.f,0.f,279.f}) {
+                    if(Distance[Cell(FVector2f(X,Center+Offset))]==MAX_int32)return false;
+                }
+            }
+            return true;
+        }());
+        Check(TEXT("one continuous sandy ridge runs between the roads"),[&] {
+            for(float X=100.f;X<MissionLength()-80.f;X+=28.f) {
+                const float Mid=(RoadCenter(X,0)+RoadCenter(X,1))*.5f;
+                const float Road=Height(X,RoadCenter(X,0));
+                for(float Offset:{-215.f,0.f,215.f})
+                    if(Height(X,Mid+Offset)-Road<90.f)return false;
+            }
+            return true;
+        }());
+        int32 PerRoute[2][2]{};
+        float NearestBetweenInnerRows=MAX_flt;
+        for(const auto& Pad:Pads) {
+            const float X=Pad.Position.X;
+            const int32 Route=GroundRouteAt(X,Pad.Position.Y);
+            const float Road=RoadCenter(X,Route);
+            const bool Outer=(Pad.Position.Y-Road)*(Route==0?1.f:-1.f)>0.f;
+            const float Clearance=FMath::Abs(Pad.Position.Y-Road)-DesertRoadHalfWidth-105.f;
+            if(Clearance>=90.f&&Height(X,Pad.Position.Y)-Height(X,Road)>=105.f)++PerRoute[Route][Outer?1:0];
+            if(Outer||Route!=0)continue;
+            for(const auto& Other:Pads) {
+                if(GroundRouteAt(Other.Position.X,Other.Position.Y)!=1||
+                    Other.Position.Y<RoadCenter(Other.Position.X,1))continue;
+                NearestBetweenInnerRows=FMath::Min(NearestBetweenInnerRows,float(FVector::Dist2D(Pad.Position,Other.Position)));
+            }
+        }
+        Check(TEXT("each road has five inner and four outer raised pads"),Pads.Num()==MissionPadCount&&
+            PerRoute[0][0]==5&&PerRoute[0][1]==4&&PerRoute[1][0]==5&&PerRoute[1][1]==4);
+        Check(TEXT("pad rows on the central ridge have room between them"),
+            NearestBetweenInnerRows>=430.f&&NearestBetweenInnerRows<675.f);
+        Check(TEXT("each route accepts a tower"),Build(0,TracerTower)&&Build(9,TracerTower));
+        StartWave();
+        SpawnWaveUnits(.25f);
+        TMap<int32,FVector2f> Starts;
+        for(const auto& Unit:Orcs)Starts.Add(Unit.Id,Unit.Position);
+        for(int32 Step=0;Step<16;++Step)Simulate(.025f);
+        int32 Infantry[2]{};
+        bool StayedOnRoute=true;
+        for(auto& Unit:Orcs) {
+            const FVector2f Start=Starts[Unit.Id];
+            const int32 Route=GroundRouteAt(Start.X,Start.Y);
+            ++Infantry[Route];
+            StayedOnRoute&=Unit.Position.X>Start.X&&GroundRouteAt(Unit.Position.X,Unit.Position.Y)==Route;
+            Unit.Position={2380.f-Infantry[Route]*65.f,RoadCenter(2380.f-Infantry[Route]*65.f,Route)+
+                InfantryFileOffset(1+Infantry[Route])};
+        }
+        Check(TEXT("the first wave advances independently on both roads"),StayedOnRoute&&Infantry[0]>0&&Infantry[0]==Infantry[1]);
+        bool CorrectTargets=true;
+        for(int32 PadIndex:{0,9}) {
+            const auto& Pad=Pads[PadIndex];
+            const int32 Target=FindTowerTarget(Pad);
+            const int32 Route=GroundRouteAt(Pad.Position.X,Pad.Position.Y);
+            CorrectTargets&=Orcs.IsValidIndex(Target)&&GroundRouteAt(Orcs[Target].Position.X,Orcs[Target].Position.Y)==Route;
+        }
+        Check(TEXT("towers acquire targets on their own roads"),CorrectTargets);
+        UpdateCrowd();
+        Screenshot(TEXT("RockyDesert.png"));
+        Check(TEXT("third mission saves both routes"),SaveSlot(2));
+        Advance();
+    } else if(Stage==15&&IsRockyDesert()) {
+        LeaveToFrontEnd();
+        Advance();
+    } else if(Stage==16&&ChooseMissionAtStartup) {
+        Check(TEXT("third mission can be loaded from the menu"),LoadSlot(2)&&MissionTravelPending);
+        Advance();
+    } else if(Stage==17&&IsRockyDesert()) {
+        bool Routes[2]{};
+        for(const auto& Unit:Orcs)Routes[GroundRouteAt(Unit.Position.X,Unit.Position.Y)]=true;
+        Check(TEXT("desert save restores towers and enemies on both routes"),
+            Pads[0].Kind==TracerTower&&Pads[9].Kind==TracerTower&&Routes[0]&&Routes[1]);
         FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
         Advance();
     }

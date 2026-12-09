@@ -685,7 +685,7 @@ void ASiegeGameMode::CreateCombatMeshes() {
 }
 
 FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
-    if(O.Kind==2)return FVector(O.Position.X,O.Position.Y,CopterAltitude);
+    if(O.Kind==2)return FVector(O.Position.X,O.Position.Y,FlightAltitude());
     if(O.Kind==FSiegeOrc::KronexKind)return WorldAt(O.Position.X,O.Position.Y,60.f*KronexScale);
     return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?5.f+48.f*HunterScaleMultiplier:40.f);
 }
@@ -925,9 +925,12 @@ void ASiegeGameMode::RefreshCombatMeshes() {
 }
 
 void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
-    Tank.TankLane=FMath::Clamp(Lane,0,2);Tank.Position.Y=(Tank.TankLane-1)*185.f;
-    for(const auto& O:Orcs)if(O.Alive&&IsTank(O.Kind)&&O.TankLane==Tank.TankLane)
+    const int32 Route=GroundRouteAt(Tank.Position.X,Tank.Position.Y);
+    Tank.TankLane=FMath::Clamp(Lane,0,2);
+    for(const auto& O:Orcs)if(O.Alive&&IsTank(O.Kind)&&O.TankLane==Tank.TankLane&&
+        GroundRouteAt(O.Position.X,O.Position.Y)==Route)
         Tank.Position.X=FMath::Min(Tank.Position.X,O.Position.X-TankGap);
+    Tank.Position.Y=(IsRockyDesert()?RoadCenter(Tank.Position.X,Route):0.f)+(Tank.TankLane-1)*185.f;
     Tank.Velocity=FVector2f::ZeroVector;
     Tank.LastTrailX.Reset();
     Tank.LastVehicleRenderTransform.Reset();
@@ -936,8 +939,10 @@ void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
 void ASiegeGameMode::StartBonusTankWave() {
     if(Alive>0||WaveRemaining>0||Finished||Stress){Notice=TEXT("Дождитесь окончания текущей волны.");NoticeTime=3;return;}
     for(int32 I=0;I<12;++I) {
-        FSiegeOrc O;O.Kind=1;O.Id=++TotalSpawned;O.Health=BonusTankHealth;O.Phase=I*.71f;O.Position=FVector2f(MapEntranceX+65,0);
-        PutTankInLane(O,I%3);Orcs.Add(O);++Alive;
+        FSiegeOrc O;O.Kind=1;O.Id=++TotalSpawned;O.Health=BonusTankHealth;O.Phase=I*.71f;
+        const float X=MapEntranceX+65.f;
+        O.Position={X,IsRockyDesert()?RoadCenter(X,I%2):0.f};
+        PutTankInLane(O,(IsRockyDesert()?I/2:I)%3);Orcs.Add(O);++Alive;
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);Crowd->SetCustomDataValue(Instance,0,O.Phase,false);
     }
     BonusTankWave=true;SetPaused(false);Notice=TEXT("Дополнительная волна: 12 танков Hunter в трёх колоннах.");NoticeTime=7;

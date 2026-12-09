@@ -4,7 +4,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
 #include "Misc/Paths.h"
-#include "ProceduralMeshComponent.h"
 
 namespace {
 struct FTerraceSite { float X, Y, Rise; };
@@ -24,8 +23,78 @@ struct FHighlandMass {
 
 constexpr FHighlandMass Highlands[] = {
     {465,-2480,1370,920,245}, {3160,-2510,1570,1050,430}, {5790,-2730,1630,1260,325},
-    {690,-3890,1330,1060,295}, {3550,-3950,1590,1130,410}, {6270,-3990,1600,1220,355}
+    {690,-3890,1330,1060,295}, {3550,-3950,1590,1130,410}, {6270,-3990,1600,1220,355},
+    {5300,2510,1220,965,282}, {6350,2875,1190,1090,351}, {6100,1945,791,490,93}
 };
+
+struct FRidgeSection {
+    float Station, Foot, Crest, Back, Rise;
+};
+
+// The west mountain has a broad bedrock face above the valley. The raised
+// shoulder continues behind the camera and tapers into the background.
+constexpr FRidgeSection WestSpur[] = {
+    {-2200,2030,3250,6040,  0},
+    {-1740,1780,3000,6260,260},
+    {-1390,1620,2770,6620,466},
+    {-1050,1510,2510,6790,634},
+    { -700,1470,2410,6950,719},
+    { -370,1490,2500,6920,741},
+    {  -65,1500,2650,6740,670},
+    {  260,1560,2775,6390,574},
+    {  610,1640,2910,5770,411},
+    {  985,1780,3070,5310,217},
+    { 1370,2010,3200,4720, 79},
+    { 1660,2230,3440,4290,  0}
+};
+
+// The central grass bank stays low. Its exposed shelves sit at different
+// heights along the diagonal approach to the wooded shoulder.
+constexpr FRidgeSection CentralBank[] = {
+    {1900,2650,3330,4670,  0},
+    {2320,2350,3030,4670, 85},
+    {2720,2180,2890,4620,150},
+    {3040,2070,2720,4570,207},
+    {3350,1860,2400,4460,255},
+    {3680,1740,2210,4250,228},
+    {3990,1700,2120,4060,190},
+    {4300,1595,2045,3870,112},
+    {4720,1610,2080,3640,  0}
+};
+
+// This ridge runs across the map instead of along the road. Its crest
+// bends west again beyond the lower edge of the gameplay view.
+constexpr FRidgeSection CentralRearRidge[] = {
+    {2220,2900,3650,4350,  0},
+    {2580,2880,3730,4430,165},
+    {2950,2960,3835,4570,396},
+    {3360,3030,3960,4730,594},
+    {3790,3140,4100,4870,684},
+    {4270,3180,4210,4960,651},
+    {4740,3080,4220,5080,603},
+    {5250,2940,4140,5080,613},
+    {5750,2800,3930,5100,541},
+    {6390,2680,3750,4885,432},
+    {7070,2600,3510,4700,248},
+    {7830,2490,3330,4510,  0}
+};
+
+float RidgeHeight(TConstArrayView<FRidgeSection> Sections,float Along,float Across) {
+    if(Along<=Sections[0].Station||Along>=Sections.Last().Station)return 0.f;
+    for(int32 I=1;I<Sections.Num();++I) {
+        const FRidgeSection& B=Sections[I];
+        if(Along>B.Station)continue;
+        const FRidgeSection& A=Sections[I-1];
+        const float Fraction=(Along-A.Station)/(B.Station-A.Station);
+        const float Foot=FMath::Lerp(A.Foot,B.Foot,Fraction);
+        const float Crest=FMath::Lerp(A.Crest,B.Crest,Fraction);
+        const float Back=FMath::Lerp(A.Back,B.Back,Fraction);
+        const float FrontWeight=FMath::SmoothStep(Foot,Crest,Across);
+        const float BackWeight=1.f-FMath::SmoothStep(Crest,Back,Across);
+        return FrontWeight*BackWeight*FMath::Lerp(A.Rise,B.Rise,Fraction);
+    }
+    return 0.f;
+}
 
 struct FCliffStratum {
     int32 Model;
@@ -88,90 +157,50 @@ const FCliffStratum CliffStrata[] = {
     {2, 6340,-3880,-229,{-157,-246,826},1050,830, 66},
     {4, 6865,-3840,-145,{-109,-207,350}, 945,715,104},
 
-};
+    // Broad faces share a rocky base. The oblique slab cuts across the
+    // lower flank and meets the walls at the seam.
+    {3,-1050,2300,-221,{158,190,1445}, 961,779, 29},
+    {1, -522,2510,-293,{134,244,1540},1117,954, 63},
+    {3,   64,2770,-254,{ 91,179,1615}, 906,773, 34},
+    {0,  554,2980,-246,{-65,164,1195}, 609,570, 92},
+    {5, -796,1785,-135,{159,172, 391}, 861,486,141},
+    {4, -188,1755,-113,{123,175, 337}, 838,452,157},
+    {3,-1240,2960,-128,{751,-582,486}, 485,473,118},
+    {4, -892,3405,-179,{147,-129,473}, 991,792,142},
+    {5, -140,3465,-167,{130,-139,438},1068,829,157},
+    // Further walls carry the mountain past the playable valley view.
+    {1, -728,3925,-292,{126,233,1160},1276,1108, 59},
+    {3, -458,4640,-265,{ 76,269,1180},1204,1059, 39},
+    {1, -454,5370,-270,{-25,269, 956},1239,1031, 47},
+    {3, -613,6060,-243,{-93,225, 900},1081, 988, 37},
 
-// Top elevations meet between adjoining slabs. The lower faces stay buried
-// in the bedrock that continues beneath the exposed steps.
-struct FShelfSlab {
-    int32 Model;
-    float X,Y,Top,Width,Depth,Thickness,Yaw,Pitch,Roll;
-};
+    // Two small exposures are separated by a stretch of grass. The western
+    // shelf lies in the slope while the eastern one breaks through its toe.
+    {4, 3165,2355, -91,{  10, 36,135}, 493,365,126},
+    {8, 3088,2114, -31,{  12,-12, 70}, 151,122,103},
+    {5, 3745,2030, -82,{  37, 45,144}, 422,305,188},
+    {7, 3890,2214, -34,{   8, 23, 72}, 166,109,218},
+    {11,3983,1985, -14,{   4, 10, 40},  86, 69,146},
 
-constexpr FShelfSlab NearShelves[] = {
-    {4,   85,1240,185, 720,555,155,184, 2,-2},
-    {5,  590,1195,201, 753,587,169,196,-3, 1},
-    {4, 1095,1300,210, 778,566,173,170, 2, 2},
-    {5,  320,1470,259, 913,655,225,184,-3,-1},
-    {4,  970,1495,268, 927,637,218,156, 2, 1},
-    {4,  210,1735,338, 820,680,265,195, 3,-2},
-    {5,  825,1735,350, 978,687,276,175, 1, 3},
-    {4,  680,1980,387,1000,645,253,193,-2,-1},
+    // A long inclined plate braces the front face. Broad interlocking
+    // strata carry the same ridge away from the playable valley.
+    {3, 3400,2855,-146,{ 568,424, 620}, 421,447, 97},
+    {3, 3835,3205,-252,{ 181,174,1580}, 918,794, 72},
+    {0, 3535,3270,-214,{ 108,228,1238}, 551,505,102},
+    {1, 4135,3870,-280,{ -56,299,1395},1249,1048, 84},
+    {3, 4230,4615,-253,{ -82,334,1260},1064,1035,116},
+    {1, 4040,5405,-255,{-123,295,1108},1220,1120, 82},
+    {3, 3775,6150,-252,{-110,220, 914},1097,1009,112},
 
-    {5, 2360,1290,184, 650,505,154,168, 1, 2},
-    {4, 2795,1190,195, 770,570,162,183, 3,-1},
-    {5, 3330,1185,205, 810,585,168,177,-1, 2},
-    {4, 3890,1300,213, 703,539,177,154, 1, 2},
-    {4, 2515,1475,247, 769,595,212,198, 2,-2},
-    {5, 3010,1390,253, 890,607,222,168,-2,-1},
-    {4, 3590,1420,262, 987,617,218,188, 1, 2},
-    {5, 2680,1665,308, 791,632,235,174,-1,-2},
-    {4, 3240,1610,319, 923,633,241,158, 2, 2},
-    {5, 3770,1675,329, 879,617,251,189,-2, 0},
-    {4, 2890,1930,408, 880,667,267,176, 1,-2},
-    {5, 3480,1855,420,1040,686,289,195,-1, 3},
-    {4, 3655,2100,450,1030,717,309,172, 2,-1},
-
-    {4, 5005,1555,218, 750,536,177,198, 2, 2},
-    {5, 5500,1435,217, 802,579,184,180,-2, 2},
-    {4, 6060,1510,229, 778,570,202,162, 2,-1},
-    {5, 5220,1770,295, 853,603,222,159,-2,-2},
-    {4, 5785,1695,301, 961,621,234,189, 3, 1},
-    {5, 6205,1800,311, 690,562,259,176,-1, 2},
-    {4, 5375,2005,382, 935,620,267,196, 1, 2},
-    {5, 5930,1985,398, 959,676,275,171,-1,-2}
+    // Southeast: grass and woodland carry the ridge. Stone only surfaces
+    // where the lower spur meets the valley.
+    {5, 5340,1840, -89,{ 61, 58,135}, 565,398,203},
+    {4, 5665,1754, -72,{ 24, 35,106}, 549,342,229},
+    {10,5490,1665, -12,{  4, 11, 47}, 115, 86,216},
+    {11,5845,1764, -12,{  6,  9, 52},  98, 71,249},
+    {7, 5970,1827, -49,{ 31, 36, 90}, 210,149,-32},
+    {8, 6220,2070, -55,{ 14, 32,105}, 264,168, 77}
 };
-
-// Hand-shaped limits of the exposed rock beneath the fitted slabs.
-struct FBedSection { float X,Front,Back,Lift; };
-constexpr FBedSection WestBed[]={
-    {-215,1540,1660,0},{48,1108,1810,28},{490,1045,2075,44},
-    {885,1112,2215,56},{1255,1160,1945,39},{1530,1530,1665,0}
-};
-constexpr FBedSection CentreBed[]={
-    {2120,1540,1665,0},{2390,1207,1965,30},{2740,1095,2208,47},
-    {3205,1020,2329,59},{3635,1098,2410,56},{3950,1218,2090,35},
-    {4215,1500,1720,0}
-};
-constexpr FBedSection EastBed[]={
-    {4660,1625,1735,0},{4950,1395,2020,34},{5390,1275,2255,50},
-    {5780,1280,2350,58},{6145,1402,2170,39},{6470,1680,1880,0}
-};
-
-float FittedBedHeight(float X,float Y,float Ground) {
-    if(Y<1020.f||Y>2410.f)return Ground;
-    for(TConstArrayView<FBedSection> Bed:{TConstArrayView<FBedSection>(WestBed),
-            TConstArrayView<FBedSection>(CentreBed),TConstArrayView<FBedSection>(EastBed)}) {
-        if(X<=Bed[0].X||X>=Bed.Last().X)continue;
-        for(int32 I=1;I<Bed.Num();++I) {
-            const FBedSection& A=Bed[I-1];
-            const FBedSection& B=Bed[I];
-            if(X>B.X)continue;
-            const float Along=(X-A.X)/(B.X-A.X);
-            const float Front=FMath::Lerp(A.Front,B.Front,Along);
-            const float Back=FMath::Lerp(A.Back,B.Back,Along);
-            const float Across=(Y-Front)/(Back-Front);
-            if(Across<=0.f||Across>=1.f)return Ground;
-            const float Margin=FMath::Min(X-Bed[0].X,Bed.Last().X-X);
-            const float Mask=FMath::SmoothStep(0.f,150.f,Margin)*FMath::SmoothStep(0.f,.10f,Across)*
-                (1.f-FMath::SmoothStep(.86f,1.f,Across));
-            const float Height=151.f+FMath::Lerp(A.Lift,B.Lift,Along)*.14f+
-                58.f*FMath::SmoothStep(.17f,.26f,Across)+60.f*FMath::SmoothStep(.34f,.45f,Across)+
-                93.f*FMath::SmoothStep(.55f,.70f,Across);
-            return FMath::Lerp(Ground,Height,Mask);
-        }
-    }
-    return Ground;
-}
 
 constexpr const TCHAR* RockMeshes[] = {
     TEXT("Cliffs/cliff_01"), TEXT("Cliffs/cliff_02"),
@@ -222,9 +251,18 @@ float ASiegeGameMode::SummerGroundHeight(float X,float Y) const {
             const float RadiusSq=FMath::Square((X-Mass.X)/Mass.Along)+FMath::Square((Across-Mass.Y)/Mass.Across);
             BackSlope=FMath::Max(BackSlope,Mass.Rise*(1.f-FMath::SmoothStep(0.f,1.f,RadiusSq)));
         }
+        if(Across>0.f) {
+            const float BrokenContour=Across+46.f*Hills+38.f*Details;
+            BackSlope=FMath::Max3(BackSlope,RidgeHeight(WestSpur,X,BrokenContour),
+                RidgeHeight(CentralBank,X,BrokenContour));
+            if(X>2400.f&&X<5200.f) {
+                BackSlope=FMath::Max(BackSlope,RidgeHeight(CentralRearRidge,Across,
+                    X+55.f*Hills+31.f*Details));
+            }
+        }
         Z+=BackSlope*FMath::SmoothStep(1380.f,1860.f,AcrossDistance);
     }
-    return Across>0.f?FittedBedHeight(X,Across,Z):Z;
+    return Z;
 }
 
 void ASiegeGameMode::CreateSummerScenery() {
@@ -301,80 +339,6 @@ void ASiegeGameMode::CreateSummerScenery() {
         const FVector LocalToe(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z);
         PlaceCliff(Batch,Bounds,FTransform(Rotation,Bed-Rotation.RotateVector(LocalToe*Scale),Scale));
     }
-
-    for(const FShelfSlab& Slab:NearShelves) {
-        auto* Batch=BatchFor(Slab.Model);
-        const FBox Bounds=Batch->GetStaticMesh()->GetBoundingBox();
-        const FVector Size=Bounds.GetSize();
-        const FVector Scale(Slab.Width/Size.X,Slab.Depth/Size.Y,Slab.Thickness/Size.Z);
-        const FQuat Rotation=FRotator(Slab.Pitch,Slab.Yaw,Slab.Roll).Quaternion();
-        const FVector LocalTop(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Max.Z);
-        const FVector Top(Slab.X,Slab.Y+SummerRoadWidening,Slab.Top);
-        PlaceCliff(Batch,Bounds,FTransform(Rotation,Top-Rotation.RotateVector(LocalTop*Scale),Scale));
-    }
-
-    auto* BedMaterial=UMaterialInstanceDynamic::Create(RockMaterial->Parent,this);
-    BedMaterial->CopyInterpParameters(RockMaterial);
-    BedMaterial->SetScalarParameterValue(TEXT("RockOnly"),1.f);
-    for(const auto& [Target,Source]:{TPair<FName,FName>{TEXT("Rock"),TEXT("ForestRock")},
-            {TEXT("RockNormal"),TEXT("ForestRockNormal")},{TEXT("RockARM"),TEXT("ForestRockARM")}}) {
-        BedMaterial->SetTextureParameterValue(Target,RockMaterial->K2_GetTextureParameterValue(Source));
-    }
-    Resources.Add(BedMaterial);
-
-    auto PlaceBed=[&](TConstArrayView<FBedSection> Bed) {
-        constexpr int32 Rows=42;
-        TArray<FVector> Vertices,Normals;
-        TArray<int32> Indices;
-        auto AddSection=[&](float X,float Front,float Back) {
-            const float EndMargin=FMath::Min(X-Bed[0].X,Bed.Last().X-X);
-            for(int32 Row=0;Row<Rows;++Row) {
-                const float Across=float(Row)/(Rows-1);
-                const float Y=FMath::Lerp(Front,Back,Across)+SummerRoadWidening;
-                const float Edge=FMath::Min(EndMargin,FMath::Min(Y-Front-SummerRoadWidening,Back+SummerRoadWidening-Y));
-                const float Z=FMath::Lerp(-13.f,6.f,FMath::SmoothStep(0.f,95.f,Edge));
-                Vertices.Add(WorldAt(X,Y,Z));
-            }
-        };
-        for(int32 I=1;I<Bed.Num();++I) {
-            const FBedSection& A=Bed[I-1];
-            const FBedSection& B=Bed[I];
-            const int32 Segments=FMath::CeilToInt((B.X-A.X)/35.f);
-            for(int32 J=0;J<Segments;++J) {
-                const float T=float(J)/Segments;
-                AddSection(FMath::Lerp(A.X,B.X,T),FMath::Lerp(A.Front,B.Front,T),
-                    FMath::Lerp(A.Back,B.Back,T));
-            }
-        }
-        const FBedSection& End=Bed.Last();
-        AddSection(End.X,End.Front,End.Back);
-
-        Normals.SetNumZeroed(Vertices.Num());
-        auto Triangle=[&](int32 A,int32 B,int32 C) {
-            const FVector Normal=FVector::CrossProduct(Vertices[B]-Vertices[A],Vertices[C]-Vertices[A]);
-            Normals[A]+=Normal; Normals[B]+=Normal; Normals[C]+=Normal;
-            Indices.Append({A,C,B});
-        };
-        for(int32 Column=0;Column+Rows<Vertices.Num();Column+=Rows) {
-            for(int32 Row=0;Row<Rows-1;++Row) {
-                const int32 A=Column+Row,B=A+Rows,C=A+1,D=B+1;
-                Triangle(A,B,C);
-                Triangle(B,D,C);
-            }
-        }
-        for(FVector& Normal:Normals)Normal.Normalize();
-        auto* Mesh=NewObject<UProceduralMeshComponent>(this);
-        Mesh->SetMobility(EComponentMobility::Static);
-        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Mesh->SetCanEverAffectNavigation(false);
-        Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,{},{},{},false);
-        Mesh->SetMaterial(0,BedMaterial);
-        Mesh->RegisterComponent();
-    };
-
-    PlaceBed(WestBed);
-    PlaceBed(CentreBed);
-    PlaceBed(EastBed);
 
     // Scree follows the breaks in the rock face and thins down each apron.
     const FVector2f Aprons[]={{-125,-1710},{776,-1625},{2440,-1700},{2860,-1590},

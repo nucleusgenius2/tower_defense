@@ -83,7 +83,8 @@ static float FirstRoadCenter(float X) {
     return FMath::Sin(X*.0017f)*88+FMath::Sin(X*.004f+1)*30;
 }
 
-float ASiegeGameMode::RoadCenter(float X) const {
+float ASiegeGameMode::RoadCenter(float X,int32 Route) const {
+    if(IsRockyDesert())return DesertRoadCenter(X,Route);
     return IsSummerPass()?0.f:FirstRoadCenter(X);
 }
 
@@ -129,6 +130,7 @@ void ASiegeGameMode::PrepareTerrainControl() {
 }
 
 float ASiegeGameMode::Height(float X,float Y) const {
+    if(IsRockyDesert())return DesertGroundHeight(X,Y);
     if(IsSummerPass()) {
         float Z=SummerGroundHeight(X,Y);
         const float Across=FMath::Abs(Y-RoadCenter(X))-SummerRoadWidening;
@@ -188,6 +190,10 @@ float ASiegeGameMode::Height(float X,float Y) const {
 FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
 
 bool ASiegeGameMode::Walkable(float X,float Y,float Margin) const {
+    if(IsRockyDesert()) {
+        return X>=MapEntranceX+15.f+Margin&&X<=MissionLength()-20.f-Margin&&
+            FMath::Abs(Y-DesertRoadCenter(X,GroundRouteAt(X,Y)))<=DesertRoadHalfWidth-Margin;
+    }
     const float Across=IsSummerPass()?Y-RoadCenter(X):Y;
     if(X<MapEntranceX+15+Margin||X>MissionLength()-20-Margin||
         FMath::Abs(Across)>RouteEdge(X,Across>0?1:-1)-Margin)return false;
@@ -209,7 +215,12 @@ void ASiegeGameMode::CreateTerrain() {
     check(FFileHelper::LoadFileToArray(MeadowHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/MeadowHeight.bin"))));
     check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/DirtHeight.bin"))));
     check(FFileHelper::LoadFileToArray(StoneHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/StoneHeight.bin"))));
-    if(IsSummerPass()) {
+    if(IsRockyDesert()) {
+        for(int32 I=0;I<MissionPadCount;++I) {
+            const FVector2f Site=DesertPadSite(I);
+            FSiegePad Pad;Pad.Position=WorldAt(Site.X,Site.Y,14.f);Pads.Add(Pad);
+        }
+    } else if(IsSummerPass()) {
         for(int32 I=0;I<MissionPadCount;++I) {
             const FVector2f Site=SummerPadSite(I);
             FSiegePad Pad;Pad.Position=FVector(Site.X,Site.Y,SummerGroundHeight(Site.X,Site.Y)+14.f);Pads.Add(Pad);
@@ -225,9 +236,9 @@ void ASiegeGameMode::CreateTerrain() {
         PrepareGroundCover();
         PrepareTerrainControl();
     }
-    const float VertexStep=IsSummerPass()?10.f:TerrainVertexStep;
-    TerrainColumns=TerrainAxis(MissionLength()*.5f,IsSummerPass()?5750.f:DetailedHalfWidth,TerrainRadius,VertexStep);
-    TerrainRows=TerrainAxis(0.f,IsSummerPass()?4600.f:DetailedHalfHeight,TerrainRadius,VertexStep);
+    const float VertexStep=Mission!=1?10.f:TerrainVertexStep;
+    TerrainColumns=TerrainAxis(MissionLength()*.5f,Mission==1?DetailedHalfWidth:5750.f,TerrainRadius,VertexStep);
+    TerrainRows=TerrainAxis(0.f,IsRockyDesert()?5150.f:IsSummerPass()?4600.f:DetailedHalfHeight,TerrainRadius,VertexStep);
     const auto& Columns=TerrainColumns;
     const auto& Rows=TerrainRows;
     const int32 ColumnCount=Columns.Num();
@@ -264,6 +275,14 @@ void ASiegeGameMode::CreateTerrain() {
             Vertices.Add(Surface[Global]);
             Normals.Add(SurfaceNormals[Global]);
             UV.Add(FVector2D(WX/180,WY/180));
+            if(IsRockyDesert()) {
+                const float Across=WY-DesertRoadCenter(WX,GroundRouteAt(WX,WY));
+                const float LooseSand=Noise(WX/148.f+13.f,WY/115.f+2.f);
+                const float Edge=FMath::Abs(Across)+(LooseSand-.5f)*110.f;
+                const float Road=1.f-Smooth(150.f,514.f,Edge);
+                Colors.Emplace(Road,LooseSand,0.f,1.f);
+                continue;
+            }
             if(IsSummerPass()) {
                 const float Across=WY-RoadCenter(WX);
                 const float Corridor=Smooth(-45.f,230.f,RouteEdge(WX,Across>0.f?1:-1)-FMath::Abs(Across));
@@ -306,6 +325,10 @@ void ASiegeGameMode::CreateTerrain() {
 }
 
 void ASiegeGameMode::CreateScenery() {
+    if(IsRockyDesert()) {
+        CreateDesertScenery();
+        return;
+    }
     if(IsSummerPass()) {
         CreateSummerScenery();
         return;

@@ -9,6 +9,7 @@ constexpr float TrackLifetime = 18.f;
 constexpr float DustLifetime = 1.65f;
 constexpr double NearDistance = 6800.;
 constexpr double FarDistance = 11500.;
+constexpr double DesertViewScale = 1.35;
 
 // The midpoint and rearward offset of EngineL and EngineR on the imported mesh.
 const FVector CopterOutlet(-18.43f, 0.f, 11.8f);
@@ -23,8 +24,8 @@ void AddSample(TRingBuffer<PointType>& History, const PointType& Point, int32 Bu
     History.Add(Point);
 }
 
-float Visibility(const FVector& Center, const FVector& Eye) {
-    return 1.f - float(FMath::SmoothStep(NearDistance, FarDistance, FVector::Dist(Center, Eye)));
+float Visibility(const FVector& Center, const FVector& Eye,double ViewScale) {
+    return 1.f - float(FMath::SmoothStep(NearDistance, FarDistance, FVector::Dist(Center, Eye)/ViewScale));
 }
 
 struct FTrailGeometry {
@@ -70,7 +71,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const FVector2f Previous = Unit.Position;
     const float Advance = NextPosition.X - Previous.X;
     const bool Airborne = Unit.Kind == 2;
-    const bool FollowsRoad = !Airborne && IsRoadConvoy();
+    const bool FollowsRoad = !Airborne && (IsRoadConvoy()||IsRockyDesert());
     if (Advance < 0.f || (!FollowsRoad && NextPosition.Y != Previous.Y)) {
         Unit.LastTrailX.Reset();
         return;
@@ -80,8 +81,10 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const float Rear = Airborne ? -CopterOutlet.X * CopterScale : TankTrailRear;
     const float Left = Previous.X - Rear;
     const float Right = NextPosition.X - Rear;
-    const FVector Origin(Left, Previous.Y, Airborne ? CopterAltitude : 0.f);
-    if (FVector::DistSquared(Origin, Camera->GetComponentLocation()) >= FMath::Square(FarDistance)) {
+    const float Elevation=Airborne?FlightAltitude():(IsRockyDesert()?Height(Left,Previous.Y):0.f);
+    const FVector Origin(Left, Previous.Y, Elevation);
+    const double Cutoff=FarDistance*(IsRockyDesert()?DesertViewScale:1.);
+    if (FVector::DistSquared(Origin, Camera->GetComponentLocation()) >= FMath::Square(Cutoff)) {
         Unit.LastTrailX.Reset();
         return;
     }
@@ -91,7 +94,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
         // its emitted range and last birth time, even after the copter is gone.
         auto& Trail = AirTrails.FindOrAdd(Unit.Id, FSiegeAirTrail{Origin, Left, VehicleTrailTime, Unit.Velocity.X});
         if (!FMath::IsNearlyEqual(Trail.End.X, double(Left), .05) || Trail.End.Y != Previous.Y) Trail.StartX = Left;
-        Trail.End = FVector(Right, Previous.Y, CopterAltitude + CopterOutlet.Z * CopterScale);
+        Trail.End = FVector(Right, Previous.Y, FlightAltitude() + CopterOutlet.Z * CopterScale);
         Trail.EndTime = VehicleTrailTime;
         return;
     }
@@ -100,14 +103,15 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const float Outer = TankTrackOuter;
     const float Inner = 21.f*HunterScaleMultiplier;
     const float Across[] = {-Outer, -Inner, Inner, Outer};
-    const float RoadOffset = FollowsRoad ? Previous.Y - RoadCenter(Previous.X) : Previous.Y;
-    const auto SampleHull = [this, FollowsRoad, RoadOffset](float TrackX) {
+    const int32 Route=GroundRouteAt(Previous.X,Previous.Y);
+    const float RoadOffset = FollowsRoad ? Previous.Y - RoadCenter(Previous.X,Route) : Previous.Y;
+    const auto SampleHull = [this, FollowsRoad, RoadOffset, Route](float TrackX) {
         const float HullX = TrackX + TankTrailRear;
         if (!FollowsRoad) return FTankTrailPose{{HullX, RoadOffset}, {1.f, 0.f}, {0.f, 1.f}};
 
         // Use the road at the sample's X so adjacent segments meet across simulation ticks.
-        const FVector2f Forward = FVector2f(2.f, RoadCenter(HullX + 1.f) - RoadCenter(HullX - 1.f)).GetSafeNormal();
-        return FTankTrailPose{{HullX, RoadCenter(HullX) + RoadOffset}, Forward, {-Forward.Y, Forward.X}};
+        const FVector2f Forward = FVector2f(2.f, RoadCenter(HullX + 1.f,Route) - RoadCenter(HullX - 1.f,Route)).GetSafeNormal();
+        return FTankTrailPose{{HullX, RoadCenter(HullX,Route) + RoadOffset}, Forward, {-Forward.Y, Forward.X}};
     };
     while (X + SampleSpacing <= Right) {
         const float NextX = X + SampleSpacing;
@@ -144,6 +148,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
 }
 
 void ASiegeGameMode::DrawVehicleTrails() {
+    const double ViewScale=IsRockyDesert()?DesertViewScale:1.;
     while (!TankTracks.IsEmpty() && VehicleTrailTime - TankTracks.First().BirthTime >= TrackLifetime)
         TankTracks.PopFront();
     while (!TankDust.IsEmpty() && VehicleTrailTime - TankDust.First().BirthTime >= DustLifetime)
@@ -158,7 +163,7 @@ void ASiegeGameMode::DrawVehicleTrails() {
             It.RemoveCurrent();
             continue;
         }
-        const float Strength = Visibility(Trail.End, Eye);
+        const float Strength = Visibility(Trail.End, Eye,ViewScale);
         if (Strength <= 0.f) continue;
         const double Tail = FMath::Max(Trail.StartX - Trail.End.X, (Elapsed - AirLifetime) * Trail.Speed);
         const double Release = 1. - FMath::SmoothStep(0., .19, Elapsed);
@@ -183,7 +188,7 @@ void ASiegeGameMode::DrawVehicleTrails() {
     constexpr int32 RowSize = FSiegeTankTrackSegment::RowSize;
     constexpr double Across[RowSize] = {.065, .37, .63, .935};
     for (const auto& Track : TankTracks) {
-        const float Strength = Visibility(Track.Corners[0], Eye);
+        const float Strength = Visibility(Track.Corners[0], Eye,ViewScale);
         if (Strength <= 0.f) continue;
         const int32 At = Tracks.Vertices.Num();
         const double Age = (VehicleTrailTime - Track.BirthTime) / TrackLifetime;
@@ -198,7 +203,7 @@ void ASiegeGameMode::DrawVehicleTrails() {
 
     FTrailGeometry Dust;
     for (const auto& Puff : TankDust) {
-        const float Strength = Puff.Strength * Visibility(Puff.Origin, Eye);
+        const float Strength = Puff.Strength * Visibility(Puff.Origin, Eye,ViewScale);
         if (Strength <= .002f) continue;
         const double Age = FMath::Clamp((VehicleTrailTime - Puff.BirthTime) / DustLifetime, 0., 1.);
         const double Spread = FMath::Sqrt(Age);

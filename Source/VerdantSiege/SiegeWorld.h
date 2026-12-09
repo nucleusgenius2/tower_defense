@@ -277,10 +277,15 @@ public:
     float Height(float X,float Y) const;
     static constexpr float TerrainVertexStep = 6.25f;
     static float Edge(float X,int32 Side);
-    float RoadCenter(float X) const;
+    float RoadCenter(float X,int32 Route=0) const;
     bool Walkable(float X,float Y,float Margin=0) const;
     bool IsSummerPass() const { return Mission == 2; }
-    float MissionLength() const { return FirstMissionLength * (IsSummerPass() ? SummerLengthScale : 1.f); }
+    bool IsRockyDesert() const { return Mission == 3; }
+    float MissionLength() const { return FirstMissionLength * (Mission==1 ? 1.f : ExpandedMissionScale); }
+    static constexpr int32 MissionCount=3;
+    static constexpr double DesertMaxCameraZoom=13500.;
+    static float DesertRoadCenter(float X,int32 Route);
+    static FVector2f DesertPadSite(int32 Index);
     static const TCHAR* MissionTitle(int32 Number);
     static constexpr int32 GuardianTower=0,FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
     static constexpr int32 PulseTower=8;
@@ -595,7 +600,7 @@ public:
     static constexpr float Grid=25.f;
     static constexpr float FirstMissionLength=4800.f;
     static constexpr int32 MissionPadCount=18;
-    static constexpr float SummerLengthScale=1.30f;
+    static constexpr float ExpandedMissionScale=1.30f;
     // The full first-mission lowland peaks at 1329 cm between its two edges.
     static constexpr float SummerAsphaltHalfWidth=1330.f;
     static constexpr float SummerRoadWidening=SummerAsphaltHalfWidth-570.f;
@@ -620,6 +625,14 @@ private:
     FVector2f SummerPadSite(int32 Index) const;
     void CreateSummerScenery();
     void CreateSummerVegetation();
+    static constexpr float DesertRoadHalfWidth=330.f;
+    static float DesertRoadElevation(float X,int32 Route);
+    int32 GroundRouteAt(float X,float Y) const;
+    bool TowerCanReachRoute(const FSiegePad& Pad,const FSiegeOrc& Enemy) const;
+    float FlightAltitude() const { return IsRockyDesert()?1450.f:CopterAltitude; }
+    float DesertGroundHeight(float X,float Y) const;
+    void CreateDesertScenery();
+    void ReviewDesertCombat();
     TArray<FBox2D> SummerRockFootprints;
     void RenderMeadowPlants(TArray<FTransform>* Plants,TArray<float>* PlantShade);
     float InfantryColumnSpacing() const;

@@ -3,6 +3,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -137,13 +138,30 @@ void ASiegeGameMode::CreateWeather()
     WeatherSun->SetMobility(EComponentMobility::Movable);
     // Keep the sun selected for forward lighting while the artillery dust light is active.
     WeatherSun->SetForwardShadingPriority(1);
-    Sun->SetActorRotation(FRotator(-41, -37, 0));
-    WeatherSun->SetIntensity(3.5f);
-    WeatherSun->SetLightColor(FLinearColor(1.f, .96f, .87f));
-    WeatherSun->DynamicShadowDistanceMovableLight = 11000;
+    Sun->SetActorRotation(IsRockyDesert()?FRotator(-30, -42, 0):FRotator(-41, -37, 0));
+    WeatherSun->SetIntensity(IsRockyDesert()?4.65f:3.5f);
+    const FLinearColor DaySun=IsRockyDesert()?FLinearColor(1.f,.72f,.48f):FLinearColor(1.f,.96f,.87f);
+    WeatherSun->SetLightColor(DaySun);
+    WeatherSun->DynamicShadowDistanceMovableLight = IsRockyDesert()?16000:11000;
     WeatherSun->DynamicShadowCascades = 4;
     WeatherSun->ShadowBias = .22f;
     WeatherSun->SetVolumetricScatteringIntensity(0.f);
+    if(IsRockyDesert()) {
+        auto* Atmosphere=GetWorld()->SpawnActor<ASkyAtmosphere>();
+        Atmosphere->GetComponent()->SetMieScatteringScale(.88f);
+        // Let atmospheric transmittance color the sky without dimming the
+        // directional light that exposes the terrain for gameplay.
+        WeatherSun->SetAtmosphereSunLight(false);
+        auto* SkySun=GetWorld()->SpawnActor<ADirectionalLight>();
+        SkySun->SetActorRotation(Sun->GetActorRotation());
+        auto* SkyLight=CastChecked<UDirectionalLightComponent>(SkySun->GetLightComponent());
+        SkyLight->SetMobility(EComponentMobility::Movable);
+        SkyLight->SetIntensity(6.5f);
+        SkyLight->SetLightColor(FLinearColor(1.f,.95f,.89f));
+        SkyLight->SetLightingChannels(false,false,false);
+        SkyLight->SetCastShadows(false);
+        SkyLight->SetAtmosphereSunLight(true);
+    }
 
     auto* Sky = GetWorld()->SpawnActor<ASkyLight>();
     WeatherSky = Sky->GetLightComponent();
@@ -156,13 +174,13 @@ void ASiegeGameMode::CreateWeather()
     // Keep an ambient fill on the terrain while adding direction to reflections.
     WeatherSky->SetCubemapBlend(AmbientSky, DaylightSky, .35f);
     WeatherSky->SetLowerHemisphereColor(FLinearColor(.060f, .057f, .052f));
-    WeatherSky->SetIntensity(DaySkyIntensity);
+    WeatherSky->SetIntensity(IsRockyDesert()?.78f:DaySkyIntensity);
     WeatherSky->SetLightColor(FLinearColor(.77f, .85f, 1.f));
     WeatherSky->RecaptureSky();
 
     WeatherFog = GetWorld()->SpawnActor<AExponentialHeightFog>()->GetComponent();
-    WeatherFog->SetFogDensity(.000001f);
-    WeatherFog->SetFogInscatteringColor(FLinearColor(.39f, .45f, .51f));
+    WeatherFog->SetFogDensity(IsRockyDesert()?.0035f:.000001f);
+    WeatherFog->SetFogInscatteringColor(IsRockyDesert()?FLinearColor(.65f,.50f,.35f):FLinearColor(.39f,.45f,.51f));
     WeatherFog->SetFogMaxOpacity(.36f);
     WeatherFog->SetVolumetricFog(true);
     WeatherFog->SetVolumetricFogDistance(14000);
@@ -386,11 +404,12 @@ void ASiegeGameMode::ApplyWeather(double NewRainAmount, double NewSurfaceWetness
     {
         RainAmount = NewRainAmount;
         const float Overcast = FMath::SmoothStep(0.f, 1.f, static_cast<float>(RainAmount));
-        WeatherSun->SetIntensity(FMath::Lerp(3.5f, .48f, Overcast));
-        WeatherSun->SetLightColor(FMath::Lerp(FLinearColor(1.f, .96f, .87f), FLinearColor(.82f, .89f, 1.f), Overcast));
-        WeatherSky->SetIntensity(FMath::Lerp(DaySkyIntensity, RainSkyIntensity, Overcast));
+        WeatherSun->SetIntensity(FMath::Lerp(IsRockyDesert()?4.65f:3.5f,.48f,Overcast));
+        const FLinearColor DaySun=IsRockyDesert()?FLinearColor(1.f,.72f,.48f):FLinearColor(1.f,.96f,.87f);
+        WeatherSun->SetLightColor(FMath::Lerp(DaySun,FLinearColor(.82f,.89f,1.f),Overcast));
+        WeatherSky->SetIntensity(FMath::Lerp(IsRockyDesert()?.78f:DaySkyIntensity,RainSkyIntensity,Overcast));
         WeatherSky->SetLightColor(FMath::Lerp(FLinearColor(.77f, .85f, 1.f), FLinearColor(.81f, .89f, 1.f), Overcast));
-        WeatherFog->SetFogDensity(FMath::Lerp(.000001f, .022f, Overcast));
+        WeatherFog->SetFogDensity(FMath::Lerp(IsRockyDesert()?.0035f:.000001f,.022f,Overcast));
         RainMaterial->SetScalarParameterValue(TEXT("RainAmount"), Overcast);
         PuddleMaterial->SetScalarParameterValue(TEXT("RainAmount"), Overcast);
         RainMesh->SetVisibility(RainAmount > 0.f);

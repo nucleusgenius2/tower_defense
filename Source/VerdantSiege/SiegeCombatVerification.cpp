@@ -2174,7 +2174,78 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Reset();VerifyVeterancy(Check);
 }
 
+void ASiegeGameMode::ReviewDesertCombat() {
+    static int32 Frame=0;
+    static bool Passed=true;
+    static FString Dir;
+    static TArray<FVector2f> Starts;
+    static int32 MarkCount=0;
+    auto Check=[](const TCHAR* Name,bool Result) {
+        Passed&=Result;
+        UE_LOG(LogTemp,Display,TEXT("DESERT COMBAT CHECK %s: %s"),Name,Result?TEXT("PASS"):TEXT("FAIL"));
+    };
+    if(Frame==0) {
+        if(!FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),Dir)||
+            !FPaths::ConvertRelativePathToFull(Dir).StartsWith(TEXT("F:/"),ESearchCase::IgnoreCase)) {
+            FPlatformMisc::RequestExitWithStatus(false,1);
+            return;
+        }
+        IFileManager::Get().MakeDirectory(*Dir,true);
+        Reset();
+        DesignPhoto=true;
+        Wave=12;
+        WaveRemaining=TutorialWaveSize(Wave);
+        const auto Formation=WaveFormation();
+        const int32 Count=WaveRank(Formation).Size;
+        SpawnWaveRank(Formation,Count,2430.f);
+        WaveRemaining-=Count;
+        SpawnWaveRank(Formation,Count,2670.f);
+        WaveRemaining-=Count;
+        for(const auto& Unit:Orcs)Starts.Add(Unit.Position);
+        UpdateCrowd();
+    }
+    if(Frame>=15&&Frame<63) {
+        constexpr float Step=1.f/30.f;
+        GameTime+=Step;
+        Simulate(Step);
+        UpdateCrowd();
+        DrawVehicleTrails();
+    }
+    if(Frame==59)
+        FScreenshotRequest::RequestScreenshot(Dir/TEXT("DesertTanksMoving.png"),false,false);
+    if(Frame==63) {
+        int32 Tanks[2]{},TrackSegments[2]{};
+        bool Advanced=true;
+        for(int32 I=0;I<Orcs.Num();++I) {
+            const auto& Unit=Orcs[I];
+            const int32 Route=GroundRouteAt(Starts[I].X,Starts[I].Y);
+            ++Tanks[Route];
+            Advanced&=IsTank(Unit.Kind)&&Unit.Position.X>Starts[I].X+120.f&&
+                GroundRouteAt(Unit.Position.X,Unit.Position.Y)==Route&&Walkable(Unit.Position.X,Unit.Position.Y);
+        }
+        for(const auto& Track:TankTracks) {
+            const FVector& Corner=Track.Corners[0];
+            ++TrackSegments[GroundRouteAt(Corner.X,Corner.Y)];
+        }
+        Check(TEXT("Hunter columns follow both roads and leave tracks in both basins"),
+            Advanced&&Tanks[0]>0&&Tanks[1]>0&&TrackSegments[0]>0&&TrackSegments[1]>0);
+        MarkCount=TankTracks.Num();
+        SetPaused(true);
+        RefreshCombatMeshes();
+    }
+    if(Frame==66) {
+        Check(TEXT("pause keeps both Hunter columns and their tracks in place"),
+            Paused&&TankBodies->GetInstanceCount()==Orcs.Num()&&TankTracks.Num()==MarkCount);
+        FScreenshotRequest::RequestScreenshot(Dir/TEXT("DesertTanksPaused.png"),false,false);
+    }
+    if(++Frame==70)FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
+}
+
 void ASiegeGameMode::ReviewCombat() {
+    if(IsRockyDesert()) {
+        ReviewDesertCombat();
+        return;
+    }
     static int32 Shot=-1;static double Last=0;static bool Captured=false,Passed=true;
     static FString Dir;
     static TArray<TSharedPtr<FJsonValue>> Checks;

@@ -33,7 +33,7 @@ bool UsesPreviousWaveBalance(const USiegeSaveGame& Save) {
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     if(!Save||Save->Version<1||Save->Version>USiegeSaveGame::CurrentVersion||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
-        (Save->Version>=USiegeSaveGame::MissionVersion&&(Save->Mission<1||Save->Mission>2))||
+        (Save->Version>=USiegeSaveGame::MissionVersion&&(Save->Mission<1||Save->Mission>ASiegeGameMode::MissionCount))||
         Save->Effects.Num()>32000||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
         Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?
@@ -47,7 +47,8 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->SpawnClock)||Save->SpawnClock<0||!FMath::IsFinite(Save->WaveEntryX)||
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
-        !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||Save->CameraZoom>9200)return false;
+        !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||
+        Save->CameraZoom>(Save->Mission==3?ASiegeGameMode::DesertMaxCameraZoom:9200.))return false;
     if(Save->Version>=USiegeSaveGame::AbilityVersion&&!Save->AbilityProgress.IsValid(Save->GameTime,Save->Kills))return false;
     const bool HasPulseTower=Save->Version>=USiegeSaveGame::PulseTowerVersion;
     const int32 TowerCount=HasPulseTower?ASiegeGameMode::TowerTypes:
@@ -195,6 +196,7 @@ void ASiegeGameMode::ToggleMenu() {
 }
 
 const TCHAR* ASiegeGameMode::MissionTitle(int32 Number) {
+    if(Number==3)return TEXT("Каменные ущелья");
     return Number==2?TEXT("Летний перевал"):TEXT("Первая оборона");
 }
 
@@ -212,7 +214,7 @@ void ASiegeGameMode::OpenMission(int32 Number,int32 SaveSlotIndex) {
 }
 
 void ASiegeGameMode::SelectMission(int32 Number) {
-    if(Number<1||Number>2||MissionTravelPending)return;
+    if(Number<1||Number>MissionCount||MissionTravelPending)return;
     OpenMission(Number);
 }
 
@@ -380,6 +382,12 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
         O.BurnUntil=Save->Version>=13?S.BurnUntil:0.f;
         O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
+        if(IsRockyDesert()&&O.Alive&&O.Kind!=2) {
+            const float Center=RoadCenter(O.Position.X,GroundRouteAt(O.Position.X,O.Position.Y));
+            const float Offset=O.Position.Y-Center;
+            if(FMath::Abs(Offset)>DesertRoadHalfWidth)
+                O.Position.Y=Center+(O.Kind==FSiegeOrc::KronexKind?0.f:FMath::Clamp(Offset,-222.f,222.f));
+        }
         if(Save->Version>=USiegeSaveGame::ArmorVersion) {
             O.HasProtectiveField=S.HasProtectiveField;
             O.TeslaCharge=S.TeslaCharge;
@@ -408,9 +416,10 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
             O.KronexHoldingPosition=O.KronexScanElapsed>0.f||O.KronexTargetTowerId>0||O.StunTimeLeft(GameTime)>0.f;
         }
         if(!UsesRoadFormation&&O.Alive&&O.Kind==0&&O.Position.X<MapEntranceX+Grid*2&&!Walkable(O.Position.X,O.Position.Y,18)) {
-            const float LaneOffset=FMath::Clamp(O.Position.Y-RoadCenter(O.Position.X),-105.f,105.f);
+            const int32 Route=GroundRouteAt(O.Position.X,O.Position.Y);
+            const float LaneOffset=FMath::Clamp(O.Position.Y-RoadCenter(O.Position.X,Route),-105.f,105.f);
             O.Position.X=MapEntranceX+65.f;
-            O.Position.Y=RoadCenter(O.Position.X)+LaneOffset;
+            O.Position.Y=RoadCenter(O.Position.X,Route)+LaneOffset;
         }
         O.TankLane=S.TankLane;O.Id=Save->Version>=2?S.Id:Orcs.Num()+1;Orcs.Add(O);
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);

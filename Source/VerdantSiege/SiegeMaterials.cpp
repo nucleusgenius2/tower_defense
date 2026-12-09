@@ -74,6 +74,7 @@ constexpr int32 BomberFlameMaterialKind = 48;
 constexpr int32 SunRayMaterialKind = 49;
 constexpr int32 GroundCraterMaterialKind = 50;
 constexpr int32 SummerPassMaterialKind = 51;
+constexpr int32 RockyDesertMaterialKind = 52;
 
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
@@ -774,6 +775,43 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
         return M;
     };
+    if(Kind==RockyDesertMaterialKind) {
+        M->SetShadingModel(MSM_DefaultLit);
+        M->bTangentSpaceNormal=false;
+        auto* Surface=Expr<UMaterialExpressionCustom>(M);
+        Surface->OutputType=CMOT_Float3;
+        Surface->IncludeFilePaths.Add(TEXT("/VerdantSiege/RockyDesert.ush"));
+        Surface->AdditionalOutputs={{TEXT("WorldNormal"),CMOT_Float3},{TEXT("Roughness"),CMOT_Float1}};
+        Surface->RebuildOutputs();
+        const auto Bind=[&](const TCHAR* Name,UMaterialExpression* Expression,int32 Output=0) {
+            auto& Input=Surface->Inputs.AddDefaulted_GetRef();
+            Input.InputName=Name;
+            Input.Input.Connect(Output,Expression);
+        };
+        auto* DefaultTexture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+        for(const TCHAR* Channel:{TEXT("Sand"),TEXT("Ripple"),TEXT("Cliff"),TEXT("SandNormal"),TEXT("RippleNormal"),TEXT("CliffNormal")}) {
+            auto* Texture=Expr<UMaterialExpressionTextureObjectParameter>(M);
+            Texture->ParameterName=Channel;
+            Texture->Texture=DefaultTexture;
+            Bind(Channel,Texture);
+        }
+        auto* Normal=Expr<UMaterialExpressionVertexInterpolator>(M);
+        Normal->Input.Connect(0,Expr<UMaterialExpressionVertexNormalWS>(M));
+        auto* Mask=Expr<UMaterialExpressionVertexColor>(M);
+        Bind(TEXT("World"),Expr<UMaterialExpressionWorldPosition>(M));
+        Bind(TEXT("Normal"),Normal);
+        Bind(TEXT("Road"),Mask,1);
+        Bind(TEXT("Ruts"),Mask,2);
+        Surface->Code=TEXT("return VSRockyDesert(Sand,SandSampler,Ripple,RippleSampler,Cliff,CliffSampler,"
+            "SandNormal,SandNormalSampler,RippleNormal,RippleNormalSampler,CliffNormal,CliffNormalSampler,"
+            "World,Normal,Road,Ruts,WorldNormal,Roughness);");
+        auto* Data=M->GetEditorOnlyData();
+        Data->BaseColor.Connect(0,Surface);
+        Data->Normal.Connect(1,Surface);
+        Data->Roughness.Connect(2,Surface);
+        AddSurfaceWetness(M,true);
+        return SaveMaterial();
+    }
     if(Kind==SummerPassMaterialKind) {
         M->SetShadingModel(MSM_DefaultLit);
         M->bTangentSpaceNormal=false;
@@ -1605,7 +1643,20 @@ void ASiegeGameMode::CreateMaterials() {
     Resources.Add(DuneField);
     GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
     RockMaterial=UMaterialInstanceDynamic::Create(Ground,this);RockMaterial->CopyInterpParameters(GroundMaterial);RockMaterial->SetScalarParameterValue(TEXT("RockOnly"),1);Resources.Add(RockMaterial);
-    if(IsSummerPass()) {
+    if(IsRockyDesert()) {
+        auto* Desert=UMaterialInstanceDynamic::Create(Get(TEXT("M_RockyDesert"),RockyDesertMaterialKind),this);
+        for(const auto& [Parameter,Name]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Sand"),TEXT("T_Sand_A_alb")},
+                {TEXT("Ripple"),TEXT("T_Sand_B_alb")},{TEXT("Cliff"),TEXT("T_Cliff_Surface_alb")},
+                {TEXT("SandNormal"),TEXT("T_Sand_A_nm")},{TEXT("RippleNormal"),TEXT("T_Sand_B_nm")},
+                {TEXT("CliffNormal"),TEXT("T_Cliff_Surface_nm")}}) {
+            const FString Path=FString::Printf(TEXT("/Game/RockyDesert/Textures/%s.%s"),Name,Name);
+            auto* Texture=LoadObject<UTexture2D>(nullptr,*Path);
+            checkf(Texture,TEXT("Missing Rocky Desert texture %s"),*Path);
+            Desert->SetTextureParameterValue(Parameter,Texture);
+        }
+        GroundMaterial=Desert;
+        Resources.Add(Desert);
+    } else if(IsSummerPass()) {
         auto* Summer=UMaterialInstanceDynamic::Create(Get(TEXT("M_SummerPass_R2"),SummerPassMaterialKind),this);
         Summer->SetScalarParameterValue(TEXT("HalfWidth"),SummerAsphaltHalfWidth);
         for(const TCHAR* Channel:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dirt"),TEXT("GrassNormal"),TEXT("DirtNormal")})

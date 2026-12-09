@@ -32,7 +32,7 @@ $importMetadataRefs=@{}
 # Imported UE packages can encode numeric FName suffixes separately. A byte
 # text scan then sees ff_flow24 where the actual package is ff_flow24_2.
 # Use the importer-recorded Asset Registry graph for hash-matched native assets.
-foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/CinematicFX/Source.json','Content/BeamPack/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json','Content/Cliff_Rock_Pack01/Source.json')) {
+foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/CinematicFX/Source.json','Content/BeamPack/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json','Content/Cliff_Rock_Pack01/Source.json','Content/RockyDesert/Source.json')) {
     if(-not $expected.ContainsKey($recordPath)){continue}
     $record=Get-Content -LiteralPath $expected[$recordPath] -Raw | ConvertFrom-Json
     foreach($asset in $record.files) {
