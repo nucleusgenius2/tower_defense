@@ -9,7 +9,6 @@ constexpr float TrackLifetime = 18.f;
 constexpr float DustLifetime = 1.65f;
 constexpr double NearDistance = 6800.;
 constexpr double FarDistance = 11500.;
-constexpr float HunterRear = 24.8f*ASiegeGameMode::TankScale;
 
 // The midpoint and rearward offset of EngineL and EngineR on the imported mesh.
 const FVector CopterOutlet(-18.43f, 0.f, 11.8f);
@@ -78,7 +77,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     }
     if (Advance <= 0.f || Dt <= 0.f) return;
 
-    const float Rear = Airborne ? -CopterOutlet.X * CopterScale : HunterRear;
+    const float Rear = Airborne ? -CopterOutlet.X * CopterScale : TankTrailRear;
     const float Left = Previous.X - Rear;
     const float Right = NextPosition.X - Rear;
     const FVector Origin(Left, Previous.Y, Airborne ? CopterAltitude : 0.f);
@@ -99,11 +98,11 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
 
     float X = Unit.LastTrailX.Get(Left);
     const float Outer = TankTrackOuter;
-    const float Inner = 21.f*VehicleScaleMultiplier;
+    const float Inner = 21.f*HunterScaleMultiplier;
     const float Across[] = {-Outer, -Inner, Inner, Outer};
     const float RoadOffset = FollowsRoad ? Previous.Y - RoadCenter(Previous.X) : Previous.Y;
-    const auto SampleHull = [FollowsRoad, RoadOffset](float TrackX) {
-        const float HullX = TrackX + HunterRear;
+    const auto SampleHull = [this, FollowsRoad, RoadOffset](float TrackX) {
+        const float HullX = TrackX + TankTrailRear;
         if (!FollowsRoad) return FTankTrailPose{{HullX, RoadOffset}, {1.f, 0.f}, {0.f, 1.f}};
 
         // Use the road at the sample's X so adjacent segments meet across simulation ticks.
@@ -119,7 +118,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
         Track.BirthTime = Birth;
         for (int32 Row = 0; Row < UE_ARRAY_COUNT(Poses); ++Row) {
             const auto& Pose = Poses[Row];
-            const FVector2f RearCenter = Pose.Center - Pose.Forward * HunterRear;
+            const FVector2f RearCenter = Pose.Center - Pose.Forward * TankTrailRear;
             for (int32 Edge = 0; Edge < UE_ARRAY_COUNT(Across); ++Edge) {
                 const FVector2f Corner = RearCenter + Pose.Right * Across[Edge];
                 Track.Corners[Row * FSiegeTankTrackSegment::RowSize + Edge] = WorldAt(Corner.X, Corner.Y, 1.25f);

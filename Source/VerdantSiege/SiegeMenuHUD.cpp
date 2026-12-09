@@ -1,5 +1,7 @@
 #include "SiegeWorld.h"
 #include "SiegeHUDStyle.h"
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "HAL/FileManager.h"
 
@@ -14,16 +16,106 @@ bool ASiegeHUD::MenuButton(const FString& Label,float X,float Y,float W,float H,
     return Hover&&WasClick;
 }
 
+void ASiegeHUD::FrontEndMenu(float H) {
+    using enum ASiegeGameMode::EMenuScreen;
+    const FLinearColor Background(FColor(23,22,20));
+    Rect(0,0,1600,H,Background);
+    if(Game->MenuScreen==LoadMenu||Game->MenuScreen==ExitMenu) {
+        EscapeMenu(H);
+        return;
+    }
+
+    constexpr float Left=145.f,Right=795.f,MapWidth=660.f;
+    const float Top=H*.5f-222.f;
+    const bool Campaign=Game->MenuScreen==MissionMenu;
+    const bool Summer=!Campaign||Game->FrontEndMission==2;
+    auto Line=[&](FVector2D A,FVector2D B,FLinearColor Color,float Thickness=1.f) {
+        FCanvasLineItem Item(A*Scale,B*Scale);
+        Item.SetColor(Color);
+        Item.LineThickness=Thickness*Scale;
+        Canvas->DrawItem(Item);
+    };
+
+    // The preview sketches the route and build locations without instantiating the mission.
+    Frame(Right,Top,MapWidth,446.f,Bronze,.93f);
+    Text(Summer?TEXT("Летний перевал"):TEXT("Первая оборона"),Right+34.f,Top+26.f,23,Ivory,false,true);
+    const float MapLeft=Right+42.f,MapRight=Right+MapWidth-42.f,MapY=Top+220.f;
+    const FLinearColor GridInk=Bronze.CopyWithNewOpacity(.16f);
+    const FLinearColor ContourInk=Bronze.CopyWithNewOpacity(.40f);
+    for(float X=MapLeft;X<=MapRight;X+=32.f)Line({X,Top+78.f},{X,Top+357.f},GridInk);
+    for(float Y=Top+78.f;Y<=Top+357.f;Y+=32.f)Line({MapLeft,Y},{MapRight,Y},GridInk);
+    for(float Side:{-1.f,1.f})for(int32 Layer=0;Layer<5;++Layer) {
+        auto Contour=[&](float T) {
+            const float X=FMath::Lerp(MapLeft,MapRight,T);
+            const float Ridge=FMath::Sin(T*25.f+Side*1.1f)*14.f+FMath::Sin(T*48.f+Layer*.25f)*6.f;
+            return FVector2D(X,MapY+Side*((Summer?67.f:52.f)+12.f*Layer+Ridge));
+        };
+        for(int32 I=0;I<40;++I)Line(Contour(I/40.f),Contour((I+1)/40.f),ContourInk);
+    }
+    const float RouteX=MapLeft+22.f,RouteEnd=MapRight-22.f;
+    auto Route=[&](float T) {
+        return FVector2D(FMath::Lerp(RouteX,RouteEnd,T),MapY+(Summer?0.f:FMath::Sin(T*10.f)*9.f));
+    };
+    for(int32 I=0;I<36;++I) {
+        const FVector2D A=Route(I/36.f),B=Route((I+1)/36.f);
+        Line(A,B,Gold.CopyWithNewOpacity(.23f),Summer?15.f:8.f);
+        if(I%2==0)Line(A,B,Gold.CopyWithNewOpacity(.83f),1.2f);
+    }
+    for(float Side:{-1.f,1.f})for(int32 I=0;I<9;++I) {
+        const int32 WithinGroup=I%3;
+        const float T=Summer?(.15f+(I/3)*.33f+(WithinGroup-1)*.039f):(.16f+.08f*I);
+        const FVector2D P=Route(T);
+        const float PadY=MapY+Side*((Summer?36.f:27.f)+(Summer&&WithinGroup==1?11.f:0.f));
+        Rect(P.X-4.f,PadY-4.f,8.f,8.f,Ivory);
+    }
+    Rect(Right+35.f,Top+385.f,22.f,3.f,Gold);
+    Text(TEXT("Маршрут"),Right+66.f,Top+376.f,13,Muted);
+    Rect(Right+188.f,Top+382.f,8.f,8.f,Ivory);
+    Text(TEXT("Площадки"),Right+207.f,Top+376.f,13,Muted);
+    if(Summer)Text(TEXT("62,4 м · 18 площадок"),Right+MapWidth-101.f,Top+376.f,13,Ivory,true);
+    else Text(TEXT("48 м · 18 площадок"),Right+MapWidth-101.f,Top+376.f,13,Ivory,true);
+
+    Text(TEXT("VERDANT SIEGE"),Left,Top+12.f,48,Ivory,false,true);
+    Rect(Left,Top+83.f,504.f,1.f,EdgeColor);
+    Rect(Left,Top+83.f,73.f,2.f,Gold);
+    if(!Campaign) {
+        if(MenuButton(TEXT("Кампания"),Left,Top+123.f,504.f,58.f,false,true,true)){Game->OpenMissionMenu();return;}
+        if(MenuButton(TEXT("Загрузить игру"),Left,Top+197.f,504.f,58.f)){Game->OpenSaveMenu(true);return;}
+        if(MenuButton(TEXT("Выход"),Left,Top+271.f,504.f,58.f)){Game->MenuScreen=ExitMenu;return;}
+        return;
+    }
+
+    Text(TEXT("Выбор миссии"),Left,Top+103.f,20,Muted);
+    for(int32 Number=1;Number<=2;++Number) {
+        const float Y=Top+145.f+(Number-1)*84.f;
+        const bool Selected=Game->FrontEndMission==Number;
+        if(MenuButton(TEXT(""),Left,Y,504.f,72.f,false,true,Selected)) {
+            Game->FrontEndMission=Number;
+            return;
+        }
+        Text(FString::Printf(TEXT("Миссия %d"),Number),Left+19,Y+12.f,13,Selected?Gold:Muted);
+        Text(ASiegeGameMode::MissionTitle(Number),Left+19,Y+34.f,21,Ivory,false,true);
+    }
+    if(MenuButton(TEXT("Назад"),Left,Top+338.f,166.f,51.f)){Game->ToggleMenu();return;}
+    if(MenuButton(TEXT("Начать миссию"),Left+180.f,Top+338.f,324.f,51.f,false,true,true))
+        Game->SelectMission(Game->FrontEndMission);
+}
+
 void ASiegeHUD::EscapeMenu(float H) {
+    using enum ASiegeGameMode::EMenuScreen;
     Rect(0,0,1600,H,Shadow.CopyWithNewOpacity(.56f));
-    const bool Slots=Game->MenuScreen==1||Game->MenuScreen==2;
-    const float W=Slots?600.f:342.f,HH=Slots?448.f:Game->MenuScreen==3?208.f:348.f;
-    const float X=(1600-W)*.5f,Y=(H-HH)*.5f;
-    const FLinearColor Accent=Game->MenuScreen==3?Danger:Gold;
+    const bool Slots=Game->MenuScreen==SaveMenu||Game->MenuScreen==LoadMenu;
+    const bool Startup=Game->ChooseMissionAtStartup;
+    const bool Leaving=Game->MenuScreen==LeaveMissionMenu;
+    const bool Confirm=Leaving||Game->MenuScreen==ExitMenu;
+    const float W=Slots?600.f:342.f;
+    const float HH=Slots?448.f:Confirm?208.f:394.f;
+    const float X=(1600-W)*.5f,Y=(H-(Game->MenuScreen==PauseMenu?348.f:HH))*.5f;
+    const FLinearColor Accent=Confirm?Danger:Gold;
     Frame(X,Y,W,HH,Accent,.98f);
     const float Left=X+24,Width=W-48,Top=Y+72;
-    const FString Title=Game->MenuScreen==1?TEXT("Сохранить игру"):Game->MenuScreen==2?TEXT("Загрузить игру"):
-        Game->MenuScreen==3?TEXT("Выйти из игры?"):TEXT("Меню");
+    const FString Title=Game->MenuScreen==SaveMenu?TEXT("Сохранить игру"):Game->MenuScreen==LoadMenu?TEXT("Загрузить игру"):
+        Leaving?TEXT("В главное меню?"):Confirm?TEXT("Выйти из игры?"):TEXT("Меню");
     Text(Title,Left,Y+23,24,Ivory,false,true);
     Rect(Left,Y+59,Width,1,EdgeColor);
     Rect(Left,Y+59,46,1,Accent);
@@ -31,26 +123,32 @@ void ASiegeHUD::EscapeMenu(float H) {
     ControlSurface(X+W-53,Y+24,28,26,Accent,CloseHover,false);
     Text(TEXT("×"),X+W-39,Y+24,22,CloseHover?Gold:Muted,true);
     if(CloseHover&&WasClick){Game->ToggleMenu();return;}
-    if(Game->MenuScreen==0) {
+    if(Game->MenuScreen==PauseMenu) {
         if(MenuButton(Game->Paused?TEXT("Продолжить"):TEXT("Пауза"),Left,Top,Width,38,false,!Game->Finished,Game->Paused)) {
             Game->SetPaused(!Game->Paused);return;
         }
         if(MenuButton(TEXT("Сохранить игру"),Left,Top+46,Width,38)){Game->OpenSaveMenu(false);return;}
         if(MenuButton(TEXT("Загрузить игру"),Left,Top+92,Width,38)){Game->OpenSaveMenu(true);return;}
-        if(MenuButton(TEXT("Выйти из игры"),Left,Top+138,Width,38,true)){Game->MenuScreen=3;return;}
+        if(MenuButton(TEXT("Выйти из игры"),Left,Top+138,Width,38,true)){Game->MenuScreen=ExitMenu;return;}
         if(MenuButton(TEXT("Закрыть меню"),Left,Top+184,Width,38)){Game->ToggleMenu();return;}
+        if(MenuButton(TEXT("В главное меню"),Left,Top+230,Width,38)){Game->MenuScreen=LeaveMissionMenu;return;}
         Text(TEXT("ESC — вернуться в игру"),X+W*.5f,Y+HH-35,11,Muted,true);
         return;
     }
-    if(Game->MenuScreen==3) {
-        Text(TEXT("Несохранённый прогресс будет потерян."),X+W*.5f,Top,12,Muted,true);
-        if(MenuButton(TEXT("Выйти"),Left,Top+42,(Width-10)*.5f,38,true)) {
-            UKismetSystemLibrary::QuitGame(this,PlayerOwner,EQuitPreference::Quit,false);return;
+    if(Confirm) {
+        if(!Startup)Text(TEXT("Несохранённый прогресс будет потерян."),X+W*.5f,Top,12,Muted,true);
+        if(MenuButton(Leaving?TEXT("В меню"):TEXT("Выйти"),Left,Top+42,(Width-10)*.5f,38,true)) {
+            if(Leaving)Game->LeaveToFrontEnd();
+            else UKismetSystemLibrary::QuitGame(this,PlayerOwner,EQuitPreference::Quit,false);
+            return;
         }
-        if(MenuButton(TEXT("Отмена"),X+W*.5f+5,Top+42,(Width-10)*.5f,38)){Game->MenuScreen=0;return;}
+        if(MenuButton(TEXT("Отмена"),X+W*.5f+5,Top+42,(Width-10)*.5f,38)){
+            if(Startup)Game->ToggleMenu();else Game->MenuScreen=PauseMenu;
+            return;
+        }
         return;
     }
-    const bool Loading=Game->MenuScreen==2;
+    const bool Loading=Game->MenuScreen==LoadMenu;
     Text(TEXT("Сохранения"),Left,Top,13,Muted);
     for(int32 I=0;I<5;++I) {
         const float RowY=Top+28+I*44;
@@ -69,12 +167,14 @@ void ASiegeHUD::EscapeMenu(float H) {
         const bool Existing=IFileManager::Get().FileExists(*Game->SaveSlotPath(Game->MenuSlot));
         if(!Game->MenuConfirm&&(Loading||Existing)) {
             Game->MenuConfirm=true;
-            Game->MenuMessage=Loading?TEXT("Текущий прогресс заменится выбранным сохранением."):TEXT("Сохранение в этом слоте будет перезаписано.");
+            Game->MenuMessage=Loading?(Startup?TEXT("Загрузить выбранное сохранение?"):
+                TEXT("Текущий прогресс заменится выбранным сохранением.")):TEXT("Сохранение в этом слоте будет перезаписано.");
         } else if(Loading)Game->LoadSlot(Game->MenuSlot);
         else Game->SaveSlot(Game->MenuSlot);
         return;
     }
     if(MenuButton(TEXT("Назад"),X+W*.5f+5,Y+HH-66,(Width-10)*.5f,38)) {
-        Game->MenuScreen=0;Game->MenuConfirm=false;Game->MenuMessage.Empty();
+        if(Startup)Game->ToggleMenu();
+        else {Game->MenuScreen=PauseMenu;Game->MenuConfirm=false;Game->MenuMessage.Empty();}
     }
 }

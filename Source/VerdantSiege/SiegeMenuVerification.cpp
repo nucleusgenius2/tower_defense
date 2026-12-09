@@ -19,6 +19,127 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
 
+void ASiegeGameMode::VerifyMissionSelection() {
+    static int32 Stage=0;
+    static double Deadline=0;
+    static bool Passed=true;
+    const double Now=FPlatformTime::Seconds();
+    auto Check=[&](const TCHAR* Name,bool Result) {
+        Passed&=Result;
+        UE_LOG(LogTemp,Display,TEXT("MISSION CHECK %s: %s"),Name,Result?TEXT("PASS"):TEXT("FAIL"));
+    };
+    auto Advance=[&] { ++Stage;Deadline=Now+120.0; };
+    auto Screenshot=[&](const TCHAR* Name) {
+        FString Directory;
+        FParse::Value(FCommandLine::Get(),TEXT("SiegeVerificationDir="),Directory);
+        Directory=FPaths::ConvertRelativePathToFull(Directory);
+        FPaths::NormalizeFilename(Directory);
+        if(!Directory.StartsWith(TEXT("F:/"),ESearchCase::IgnoreCase))return;
+        IFileManager::Get().MakeDirectory(*Directory,true);
+        FScreenshotRequest::RequestScreenshot(Directory/Name,true,false);
+    };
+    auto Click=[&](float X,float FromCenterY) {
+        int32 Width=0,Height=0;
+        GetWorld()->GetFirstPlayerController()->GetViewportSize(Width,Height);
+        const float Scale=Width/1600.f;
+        PreviewPointer=FVector2D(X*Scale,Height*.5+FromCenterY*Scale);
+        PreviewClick=true;
+    };
+    if(Deadline>0&&Now>Deadline) {
+        Check(TEXT("map travel and save restore complete"),false);
+        FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
+    }
+    if(Stage==0) {
+        Check(TEXT("startup opens the main menu without loading any mission"),
+            ChooseMissionAtStartup&&MenuOpen&&MenuScreen==MainMenu&&Pads.IsEmpty()&&TerrainTiles.IsEmpty()&&Orcs.IsEmpty());
+        Screenshot(TEXT("MainMenu.png"));
+        Advance();
+    } else if(Stage==1) {
+        Click(397,-70);
+        Advance();
+    } else if(Stage==2) {
+        Check(TEXT("campaign opens the mission selector before loading a map"),
+            ChooseMissionAtStartup&&MenuScreen==MissionMenu&&Pads.IsEmpty());
+        Click(397,43);
+        Advance();
+    } else if(Stage==3) {
+        Check(TEXT("selecting a mission updates its preview without starting it"),
+            FrontEndMission==2&&ChooseMissionAtStartup&&!MissionTravelPending&&TerrainTiles.IsEmpty());
+        Screenshot(TEXT("MissionSelection.png"));
+        Advance();
+    } else if(Stage==4) {
+        Click(487,141);
+        Advance();
+    } else if(Stage==5&&IsSummerPass()) {
+        Check(TEXT("second mission walks a continuous corridor 30 percent longer"),[&] {
+            for(float X=100.f;X<MissionLength()-50.f;X+=125.f) {
+                if(RoadCenter(X)!=0.f||Distance[Cell(FVector2f(X,0.f))]==MAX_int32||
+                    Distance[Cell(FVector2f(X,SummerAsphaltHalfWidth-100.f))]==MAX_int32||
+                    Distance[Cell(FVector2f(X,100.f-SummerAsphaltHalfWidth))]==MAX_int32)return false;
+            }
+            return FMath::IsNearlyEqual(MissionLength(),6240.f);
+        }());
+        float FirstValleyMax=0.f;
+        for(float X=0.f;X<=FirstMissionLength;X+=1.f)
+            FirstValleyMax=FMath::Max(FirstValleyMax,Edge(X,-1)+Edge(X,1));
+        Check(TEXT("the asphalt is twice as wide as the widest first-mission lowland section"),
+            SummerAsphaltHalfWidth>=FirstValleyMax&&SummerAsphaltHalfWidth-FirstValleyMax<10.f);
+        float MinimumShelfRise=MAX_flt;
+        for(const FSiegePad& Pad:Pads) {
+            const float X=Pad.Position.X;
+            MinimumShelfRise=FMath::Min(MinimumShelfRise,Height(X,Pad.Position.Y)-Height(X,RoadCenter(X)));
+        }
+        Check(TEXT("all 18 foundations sit on terraces at least two metres above the road"),
+            Pads.Num()==MissionPadCount&&MinimumShelfRise>=200.f);
+        int32 Foundations=0;
+        TInlineComponentArray<UProceduralMeshComponent*> Meshes(this);
+        for(const auto* Mesh:Meshes)Foundations+=Mesh->ComponentHasTag(TEXT("ConcreteFoundation"))?1:0;
+        Check(TEXT("six groups of concrete pads leave a gap in the middle"),
+            Foundations==MissionPadCount&&Pads.Num()==MissionPadCount&&!Pads.ContainsByPredicate(
+                [](const FSiegePad& Pad){return Pad.Position.X>2860.0&&Pad.Position.X<4750.0;}));
+        StartWave();
+        SpawnWaveUnits(.25f);
+        const bool Spawned=!Orcs.IsEmpty();
+        const float StartX=Spawned?Orcs[0].Position.X:0.f;
+        for(int32 Step=0;Step<16;++Step)Simulate(.025f);
+        Check(TEXT("wave can enter the second map"),Wave==1&&Spawned&&Orcs[0].Position.X>StartX&&Leaks==0);
+        float NearY=MAX_flt,FarY=-MAX_flt;
+        for(const FSiegeOrc& Unit:Orcs){NearY=FMath::Min(NearY,Unit.Position.Y);FarY=FMath::Max(FarY,Unit.Position.Y);}
+        Check(TEXT("the first infantry rank spreads across twice the original width"),
+            FMath::IsNearlyEqual(FarY-NearY,2.f*(InfantryColumns-1)*InfantrySpacing,.1f));
+        VerifyRoadExit(Check);
+        Screenshot(TEXT("SummerPass.png"));
+        Advance();
+    } else if(Stage==6) {
+        Reset();
+        Check(TEXT("tower builds on a second mission pad"),Build(4,TracerTower));
+        Gold=437;
+        Check(TEXT("second mission saves with a tower"),SaveSlot(3));
+        ToggleMenu();
+        Click(800,147);
+        Advance();
+    } else if(Stage==7) {
+        Check(TEXT("leaving the battle asks for confirmation"),MenuScreen==LeaveMissionMenu&&!MissionTravelPending);
+        Click(714,29);
+        Advance();
+    } else if(Stage==8&&ChooseMissionAtStartup) {
+        Check(TEXT("return to the main menu unloads the battle"),MenuScreen==MainMenu&&Pads.IsEmpty()&&Orcs.IsEmpty());
+        SelectMission(1);
+        Advance();
+    } else if(Stage==9&&!ChooseMissionAtStartup&&!IsSummerPass()) {
+        Check(TEXT("first mission starts fresh with its original corridor and 18 pads"),
+            Gold==600&&Wave==0&&Pads.Num()==MissionPadCount&&MissionLength()==FirstMissionLength);
+        VerifyRoadExit(Check);
+        Check(TEXT("loading the second mission slot from the first starts travel"),LoadSlot(3)&&MissionTravelPending);
+        Advance();
+    } else if(Stage==10&&IsSummerPass()) {
+        Check(TEXT("loading restores second mission, resources and tower"),Gold==437&&Pads[4].Kind==TracerTower);
+        FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
+        Advance();
+    }
+}
+
 void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Reset();
     Check(TEXT("gameplay starts after textures, scene and icons reach the renderer"),
@@ -111,10 +232,12 @@ void ASiegeGameMode::VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check) {
 
 // Exercise the actual HUD hit regions and callbacks in an isolated launch.
 void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
-    static int32 Stage=-26;static double Last=0,WeatherClickTime=0;static bool Passed=true;
+    static int32 Stage=-32;static double Last=0,WeatherClickTime=0;static bool Passed=true;
     static int32 CursorFrame=0;
     static FTransform WeatherOverview;
     static FTransform CommandOverview;
+    static FVector TankShotPreviousFocus;
+    static double TankShotPreviousZoom=0;
     static FVector2D TowerPointer;
     static int32 BalanceBeforeRepair=0;
     static bool PreviousTestMode=false;
@@ -166,6 +289,61 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game) {
         Game.Camera->SetWorldLocationAndRotation(Focus+Offset,(-Offset).Rotation());
     };
     switch(Stage++) {
+    case -32: {
+        TankShotPreviousFocus=Game.CameraFocus;
+        TankShotPreviousZoom=Game.CameraZoom;
+        Game.BeginPlacement(Game.TracerTower);
+        const FVector2D Button=SiegeHUDStyle::TankShotButton.GetCenter();
+        Click(Button.X,Button.Y);
+        break;
+    }
+    case -31: {
+        Check(TEXT("tank shot button spawns a preview and consumes the click during placement"),
+            Game.TankShotPreviewMeshes.Num()==3&&Game.TankShotPreviewAge==0.f&&Game.Orcs.IsEmpty()&&
+            Game.BuildKind==Game.TracerTower&&!Game.PlacementVisible&&Game.Gold==600);
+        Game.CancelPlacement();
+        FSiegeCameraInput Input;
+        Input.Size=FIntPoint(Width,Height);
+        Game.ApplyCameraInput(Input,0.f);
+        Game.UpdateWeaponFX(.27f);
+        Check(TEXT("tank shot flash is visible at the muzzle"),Game.MuzzleFX->GetInstanceCount()==2);
+        Shot(TEXT("TankShotMuzzle.png"));
+        break;
+    }
+    case -30:
+        Game.UpdateWeaponFX(.12f);
+        Check(TEXT("tank shot draws the moving tracer and its wake"),
+            Game.WeaponFX->GetInstanceCount()>2&&Game.CombatSmoke->GetInstanceCount()>2);
+        Shot(TEXT("TankShotFlight.png"));
+        break;
+    case -29: {
+        Game.UpdateWeaponFX(.49f);
+        Check(TEXT("the tank shot smoke persists after the luminous trace fades"),
+            Game.WeaponFX->GetInstanceCount()==0&&Game.CombatSmoke->GetInstanceCount()>0);
+        Shot(TEXT("TankShotSmoke.png"));
+        const FVector2D Button=SiegeHUDStyle::TankShotButton.GetCenter();
+        Click(Button.X,Button.Y);
+        break;
+    }
+    case -28:
+        Check(TEXT("clicking an active tank shot preview does not restart it"),Game.TankShotPreviewAge>.8f);
+        Game.UpdateWeaponFX(2.f);
+        Check(TEXT("tank shot preview clears its visuals and can be repeated"),Game.CanPreviewTankShot()&&
+            Game.TankShotPreviewMeshes.IsEmpty()&&Game.WeaponFX->GetInstanceCount()==0&&Game.CombatSmoke->GetInstanceCount()==0);
+        Game.SetPaused(true);
+        Click(SiegeHUDStyle::TankShotButton.GetCenter().X,SiegeHUDStyle::TankShotButton.GetCenter().Y);
+        break;
+    case -27: {
+        Check(TEXT("the tank shot button preserves manual pause"),Game.Paused&&Game.TankShotPreviewMeshes.IsEmpty());
+        Game.SetPaused(false);
+        Game.PreviewPointer=FVector2D(-1,-1);
+        Game.CameraFocus=TankShotPreviousFocus;
+        Game.CameraZoom=TankShotPreviousZoom;
+        FSiegeCameraInput Input;
+        Input.Size=FIntPoint(Width,Height);
+        Game.ApplyCameraInput(Input,0.f);
+        break;
+    }
     case -26:
         Check(TEXT("command dock meets the left edge and construction meets both edges"),
             Docks.Commands.Min.X==0&&Docks.Build.Min.X==0&&FMath::IsNearlyEqual(Docks.Build.Max.Y,H,.001));

@@ -1,6 +1,7 @@
 float3 VSHunterDetail(FMaterialPixelParameters Parameters, float3 Color, float Stencil, float TankDepth, float SceneDepth)
 {
-    if (Stencil != 1 || TankDepth > SceneDepth + 2)
+    float strength = 1 - smoothstep(4100, 5700, TankDepth);
+    if (Stencil != 1 || TankDepth > SceneDepth + 2 || strength <= 0)
         return Color;
 
     float3 surrounding = SceneTextureFetch(PPI_PostProcessInput0, float2(-1.25, 0)).rgb
@@ -9,5 +10,5 @@ float3 VSHunterDetail(FMaterialPixelParameters Parameters, float3 Color, float S
                        + SceneTextureFetch(PPI_PostProcessInput0, float2(0, 1.25)).rgb;
     float luminanceDetail = dot(Color - .25 * surrounding, float3(.2126, .7152, .0722));
     float correction = clamp(.54 * luminanceDetail, -.06, .06);
-    return max(0, Color + correction);
+    return max(0, Color + correction * strength);
 }

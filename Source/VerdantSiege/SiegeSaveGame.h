@@ -79,8 +79,10 @@ public:
     static constexpr int32 WaveBalanceVersion=22;
     static constexpr int32 PulseTowerVersion=24;
     static constexpr int32 PulseSingleShotVersion=25;
-    static constexpr int32 CurrentVersion=PulseSingleShotVersion;
+    static constexpr int32 MissionVersion=26;
+    static constexpr int32 CurrentVersion=MissionVersion;
     UPROPERTY() int32 Version=CurrentVersion;
+    UPROPERTY() int32 Mission=1;
     UPROPERTY() int32 NextTowerId=1;
     UPROPERTY() int32 Gold=600;
     UPROPERTY() int32 Lives=100;

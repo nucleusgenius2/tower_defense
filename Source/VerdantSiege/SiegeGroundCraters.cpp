@@ -4,8 +4,8 @@
 #include "ProceduralMeshComponent.h"
 
 namespace {
-constexpr float CraterLifetime=18.f;
-constexpr float CraterFadeSeconds=5.f;
+constexpr float CraterLifetime=2.f;
+constexpr float CraterFadeSeconds=.5f;
 constexpr int32 MaxGroundCraters=96;
 }
 
@@ -62,7 +62,7 @@ void ASiegeGameMode::SpawnGroundCrater(FVector Position,float Radius) {
     Crater->SetCastShadow(false);
     Crater->SetReceivesDecals(false);
     auto* Material=UMaterialInstanceDynamic::Create(GroundCraterMaterial,Crater);
-    const float Sand=SandCoverageAt(Position.X,Position.Y,GroundCoverAt(Position.X,Position.Y));
+    const float Sand=IsSummerPass()?0.f:SandCoverageAt(Position.X,Position.Y,GroundCoverAt(Position.X,Position.Y));
     Material->SetVectorParameterValue(TEXT("Soil"),FMath::Lerp(
         FLinearColor(.127f,.079f,.046f),FLinearColor(.32f,.22f,.13f),Sand));
     Crater->SetMaterial(0,Material);

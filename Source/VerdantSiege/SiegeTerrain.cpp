@@ -46,11 +46,23 @@ float Grain(float X,float Y) {
 constexpr float DetailedHalfHeight=4000.f;
 constexpr float BackgroundTransition=1000.f;
 
-TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius) {
+float FarTerraceSandEdgeOffset(float X, float Y) {
+    // Break up the east edge of the sand deposit above the last far-side pads.
+    const float Extent = Smooth(3830, 4060, X) * (1-Smooth(4550, 4810, X)) *
+        Smooth(-2470, -2210, Y) * (1-Smooth(-1010, -760, Y));
+    if (Extent <= 0.f) return 0.f;
+
+    const float Broad = Noise(Y/240.f+31.8f, 16.7f);
+    const float Fingers = Noise((X+.48f*Y)/180.f+43, Y/142.f+61);
+    const float Fray = Noise(X/48.f+59, Y/60.f+8);
+    return Extent * (26.f + 260.f * Smooth(.28f, .72f, .74f*Broad+.26f*Fingers) + 54.f*Fray);
+}
+
+TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius,float VertexStep) {
     TArray<float> Distances{0.f};
     // Narrow eroded joints need several vertices across their width. All
     // neighboring tiles share this axis, including the same boundary normals.
-    for(float D=ASiegeGameMode::TerrainVertexStep;D<=DetailedRadius;D+=ASiegeGameMode::TerrainVertexStep) Distances.Add(D);
+    for(float D=VertexStep;D<=DetailedRadius;D+=VertexStep) Distances.Add(D);
     for(float D=DetailedRadius+100.f;D<=DetailedRadius+BackgroundTransition;D+=100.f) Distances.Add(D);
     for(float D=DetailedRadius+BackgroundTransition+500.f;D<OuterRadius;D+=500.f) Distances.Add(D);
     Distances.Add(OuterRadius);
@@ -67,8 +79,16 @@ TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius) {
 float ASiegeGameMode::Edge(float X,int32 Side) {
     return 420+Noise(X/630.f,Side*19.f)*288+Noise(X/157.f,Side*37.f)*46;
 }
-float ASiegeGameMode::RoadCenter(float X) {
+static float FirstRoadCenter(float X) {
     return FMath::Sin(X*.0017f)*88+FMath::Sin(X*.004f+1)*30;
+}
+
+float ASiegeGameMode::RoadCenter(float X) const {
+    return IsSummerPass()?0.f:FirstRoadCenter(X);
+}
+
+float ASiegeGameMode::RouteEdge(float X,int32 Side) const {
+    return IsSummerPass()?SummerAsphaltHalfWidth-26.f:Edge(X,Side)-26.f;
 }
 
 float ASiegeGameMode::OriginalSandCoverageAt(float X, float Y, const FLinearColor& Cover) {
@@ -77,7 +97,7 @@ float ASiegeGameMode::OriginalSandCoverageAt(float X, float Y, const FLinearColo
     const float Sand = Smooth(0, .98f, Cover.G + EdgeNoise);
     const float Leafy = Smooth(0, .98f, Cover.B + EdgeNoise);
     const float Original = Sand / FMath::Max(.001f, Meadow + Sand + Leafy);
-    const float AcrossRoad = Y - RoadCenter(X);
+    const float AcrossRoad = Y - FirstRoadCenter(X);
     const float CliffOffset = FMath::Abs(Y) - Edge(X, Y > 0 ? 1 : -1);
     const float Valley = 1 - Smooth(-20, 120, CliffOffset);
 
@@ -108,7 +128,24 @@ void ASiegeGameMode::PrepareTerrainControl() {
     PadReviewFocus=Pads.IsValidIndex(7)?Pads[7].Position:FVector(3600,-1340,Height(3600,-1340));
 }
 
-float ASiegeGameMode::Height(float X,float Y) {
+float ASiegeGameMode::Height(float X,float Y) const {
+    if(IsSummerPass()) {
+        float Z=SummerGroundHeight(X,Y);
+        const float Across=FMath::Abs(Y-RoadCenter(X))-SummerRoadWidening;
+        constexpr float InnerPadEdge=600.f;
+        if(Across>InnerPadEdge&&Across<1480.f&&X>230.f&&X<6050.f) {
+            const float Rim=Smooth(InnerPadEdge,InnerPadEdge+10.f,Across);
+            for(const FSiegePad& Pad:Pads) {
+                const FVector2f Site(Pad.Position.X,Pad.Position.Y);
+                const float DistanceSq=FVector2f::DistSquared(Site,FVector2f(X,Y));
+                if(DistanceSq<FMath::Square(158.f)) {
+                    const float Flat=1.f-Smooth(108.f,158.f,FMath::Sqrt(DistanceSq));
+                    return FMath::Lerp(Z,static_cast<float>(Pad.Position.Z)-14.f,Rim*Flat);
+                }
+            }
+        }
+        return Z;
+    }
     int32 Side=Y>0?1:-1;float D=FMath::Abs(Y)-Edge(X,Side);
     float Plain=(Noise(X/380.f,Y/380.f)-.5f)*18+(Noise(X/137.f,Y/137.f)-.5f)*4;
     float Width=335+Noise(X/510.f,Side*67.f)*175;
@@ -150,8 +187,15 @@ float ASiegeGameMode::Height(float X,float Y) {
 }
 FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
 
-bool ASiegeGameMode::Walkable(float X,float Y,float Margin) {
-    return X>=MapEntranceX+15+Margin && X<=4780-Margin && FMath::Abs(Y)<=Edge(X,Y>0?1:-1)-26-Margin;
+bool ASiegeGameMode::Walkable(float X,float Y,float Margin) const {
+    const float Across=IsSummerPass()?Y-RoadCenter(X):Y;
+    if(X<MapEntranceX+15+Margin||X>MissionLength()-20-Margin||
+        FMath::Abs(Across)>RouteEdge(X,Across>0?1:-1)-Margin)return false;
+    if(IsSummerPass()&&FMath::Abs(Across)>710.f&&FMath::Abs(Across)<1450.f) {
+        for(const FSiegePad& Pad:Pads)
+            if(FVector2f::DistSquared(FVector2f(X,Y),FVector2f(Pad.Position.X,Pad.Position.Y))<FMath::Square(110.f+Margin))return false;
+    }
+    return true;
 }
 
 UStaticMeshComponent* ASiegeGameMode::Piece(FName Mesh,FVector P,FVector S,UMaterialInstanceDynamic* M,FRotator R) {
@@ -165,17 +209,25 @@ void ASiegeGameMode::CreateTerrain() {
     check(FFileHelper::LoadFileToArray(MeadowHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/MeadowHeight.bin"))));
     check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/DirtHeight.bin"))));
     check(FFileHelper::LoadFileToArray(StoneHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/StoneHeight.bin"))));
-    TArray<uint8> Scan;check(FFileHelper::LoadFileToArray(Scan,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/ScannedCliff.height"))));
-    check(Scan.Num()==16+512*512*4);float Header[4];FMemory::Memcpy(Header,Scan.GetData(),16);ScanLow=FVector2D(Header[0],Header[1]);ScanSpan=FVector2D(Header[2],Header[3]);
-    ScannedHeights.SetNumUninitialized(512*512);FMemory::Memcpy(ScannedHeights.GetData(),Scan.GetData()+16,512*512*4);
-    for(int32 Side:{-1,1})for(int32 I=0;I<9;++I) {
-        const float X=610+I*445,Y=Side*(Edge(X,Side)+635);
-        FSiegePad Pad;Pad.Position=WorldAt(X,Y,14);Pads.Add(Pad);
+    if(IsSummerPass()) {
+        for(int32 I=0;I<MissionPadCount;++I) {
+            const FVector2f Site=SummerPadSite(I);
+            FSiegePad Pad;Pad.Position=FVector(Site.X,Site.Y,SummerGroundHeight(Site.X,Site.Y)+14.f);Pads.Add(Pad);
+        }
+    } else {
+        TArray<uint8> Scan;check(FFileHelper::LoadFileToArray(Scan,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/ScannedCliff.height"))));
+        check(Scan.Num()==16+512*512*4);float Header[4];FMemory::Memcpy(Header,Scan.GetData(),16);ScanLow=FVector2D(Header[0],Header[1]);ScanSpan=FVector2D(Header[2],Header[3]);
+        ScannedHeights.SetNumUninitialized(512*512);FMemory::Memcpy(ScannedHeights.GetData(),Scan.GetData()+16,512*512*4);
+        for(int32 Side:{-1,1})for(int32 I=0;I<MissionPadCount/2;++I) {
+            const float X=610+I*445,Y=Side*(Edge(X,Side)+635);
+            FSiegePad Pad;Pad.Position=WorldAt(X,Y,14);Pads.Add(Pad);
+        }
+        PrepareGroundCover();
+        PrepareTerrainControl();
     }
-    PrepareGroundCover();
-    PrepareTerrainControl();
-    TerrainColumns=TerrainAxis(TerrainCenterX,DetailedHalfWidth,TerrainRadius);
-    TerrainRows=TerrainAxis(0.f,DetailedHalfHeight,TerrainRadius);
+    const float VertexStep=IsSummerPass()?10.f:TerrainVertexStep;
+    TerrainColumns=TerrainAxis(MissionLength()*.5f,IsSummerPass()?5750.f:DetailedHalfWidth,TerrainRadius,VertexStep);
+    TerrainRows=TerrainAxis(0.f,IsSummerPass()?4600.f:DetailedHalfHeight,TerrainRadius,VertexStep);
     const auto& Columns=TerrainColumns;
     const auto& Rows=TerrainRows;
     const int32 ColumnCount=Columns.Num();
@@ -212,7 +264,23 @@ void ASiegeGameMode::CreateTerrain() {
             Vertices.Add(Surface[Global]);
             Normals.Add(SurfaceNormals[Global]);
             UV.Add(FVector2D(WX/180,WY/180));
-            Colors.Add(GroundCoverAt(WX,WY));
+            if(IsSummerPass()) {
+                const float Across=WY-RoadCenter(WX);
+                const float Corridor=Smooth(-45.f,230.f,RouteEdge(WX,Across>0.f?1:-1)-FMath::Abs(Across));
+                Colors.Emplace(Corridor,0,0,1);
+                continue;
+            }
+            FLinearColor Cover = GroundCoverAt(WX,WY);
+            const float EdgeOffset = FarTerraceSandEdgeOffset(WX,WY);
+            if (EdgeOffset > 0.f && Cover.A > .01f && Cover.A < .99f) {
+                // Grass fingers enter the sand fringe. The original sand mask
+                // still governs relief, pebble placement and plant clearance.
+                const float ShiftedSand = GroundCoverAt(WX+EdgeOffset,WY).A;
+                const float Rock = SandBedrockAt(WX,WY).X;
+                const float Fringe = (1.f-Smooth(.83f,.99f,Cover.A)) * (1.f-Smooth(.02f,.16f,Rock));
+                Cover.A = FMath::Lerp(Cover.A, FMath::Min(Cover.A, ShiftedSand), Fringe);
+            }
+            Colors.Add(Cover);
         }
         for(int32 Y=0;Y<H-1;++Y) for(int32 X=0;X<W-1;++X) {
             const int32 A=Y*W+X,B=A+1,C=A+W,D=C+1;
@@ -238,18 +306,10 @@ void ASiegeGameMode::CreateTerrain() {
 }
 
 void ASiegeGameMode::CreateScenery() {
-    // Destination: a compact keep embedded in the exit, clearly readable in 2D.
-    FVector Base=WorldAt(4690,0);
-    Piece(TEXT("Cube"),Base+FVector(0,0,25),FVector(2.5f,4.6f,.5f),StoneMaterial);
-    for(int32 Side:{-1,1}) {
-        FVector P=Base+FVector(0,Side*190,90);
-        Piece(TEXT("Cube"),P,FVector(1.5f,1.25f,1.8f),RockMaterial);
-        Piece(TEXT("Cube"),P+FVector(0,0,90),FVector(1.66f,1.4f,.18f),StoneMaterial);
-        for(int32 J=0;J<3;++J)Piece(TEXT("Cube"),P+FVector(-55+J*55,-45,112),FVector(.25f,.3f,.4f),StoneMaterial);
-        Piece(TEXT("Cube"),P+FVector(-79,0,4),FVector(.04f,.50f,.75f),BlueMaterial);
+    if(IsSummerPass()) {
+        CreateSummerScenery();
+        return;
     }
-    Piece(TEXT("Cube"),Base+FVector(70,0,38),FVector(.35f,2.7f,.8f),MetalMaterial);
-    for(int32 I=-3;I<=3;++I)Piece(TEXT("Cube"),Base+FVector(70,I*33,80),FVector(.4f,.07f,1.3f),BrassMaterial);
     // Entry cairns frame the direction of the horde.
     for(int32 Side:{-1,1})for(int32 I=0;I<3;++I)Piece(TEXT("Cube"),WorldAt(MapEntranceX+95,Side*370,38+I*25),FVector(.65f-I*.1f,.55f-I*.08f,.23f),StoneMaterial,FRotator(0,I*13,0));
 }

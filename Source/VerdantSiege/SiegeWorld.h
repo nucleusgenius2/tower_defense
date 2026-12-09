@@ -30,11 +30,14 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class USoundAttenuation;
 class USoundConcurrency;
+class USoundCue;
 class USoundWave;
 class UDirectionalLightComponent;
 class USkyLightComponent;
 class UExponentialHeightFogComponent;
 class UAudioComponent;
+class SWidget;
+struct FConvexVolume;
 
 enum class ESiegeDamageType : uint8 { Light, Medium, Powerful, Electric, Count };
 enum class ESiegeArmorType : uint8 { Infantry, Heavy, Experimental, ProtectiveField, Count };
@@ -136,8 +139,9 @@ struct FSiegeEffect {
     static constexpr int32 TracerMuzzle=21;
     static constexpr int32 PulseShell=23, BluePulseShell=24, PulseMuzzle=25;
     static constexpr int32 GuardianImpact=28;
-    static constexpr float PulseTrailLength=112.f;
-    static constexpr float PulseMuzzleDuration=.62f;
+    static constexpr int32 PulseShellWake=29;
+    static constexpr float CannonTracerLength=128.f;
+    static constexpr float PulseMuzzleDuration=.87f;
     static constexpr float LaserImpactLifetime=.28f;
     static constexpr float LaserImpactCycle=.48f;
     static constexpr float LaserImpactFrameCount=30.f;
@@ -266,14 +270,18 @@ class ASiegeGameMode : public AGameModeBase {
 public:
     ASiegeGameMode();
     virtual void BeginPlay() override;
+    virtual void InitGame(const FString& MapName,const FString& Options,FString& ErrorMessage) override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
 
-    static float Height(float X,float Y);
+    float Height(float X,float Y) const;
     static constexpr float TerrainVertexStep = 6.25f;
     static float Edge(float X,int32 Side);
-    static float RoadCenter(float X);
-    static bool Walkable(float X,float Y,float Margin=0);
+    float RoadCenter(float X) const;
+    bool Walkable(float X,float Y,float Margin=0) const;
+    bool IsSummerPass() const { return Mission == 2; }
+    float MissionLength() const { return FirstMissionLength * (IsSummerPass() ? SummerLengthScale : 1.f); }
+    static const TCHAR* MissionTitle(int32 Number);
     static constexpr int32 GuardianTower=0,FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
     static constexpr int32 PulseTower=8;
     static constexpr int32 TowerTypes=PulseTower+1,MaxTowerLevel=4;
@@ -309,6 +317,8 @@ public:
     void PreviewFireLaser();
     bool CanPreviewBlackSunLaser() const;
     void PreviewBlackSunLaser();
+    bool CanPreviewTankShot() const;
+    void PreviewTankShot();
     void SpawnHorde(int32 Count,bool AcrossMap=false,float InfantrySpawnAdvance=0.f,float EntryX=MapEntranceX+65.f);
     void StartBonusTankWave();
     void PutTankInLane(FSiegeOrc& Tank,int32 Lane);
@@ -317,12 +327,14 @@ public:
     static constexpr float BonusTankHealth=600.f;
     static constexpr float TankGap=360.f;
     static constexpr float VehicleScaleMultiplier=1.25f;
-    static constexpr float TankScale=2.5f*VehicleScaleMultiplier;
+    static constexpr float HunterScaleMultiplier=1.2f*VehicleScaleMultiplier;
+    static constexpr float TankScale=2.5f*HunterScaleMultiplier;
     static constexpr float KronexScale=2.f;
     static constexpr float KronexHealth(int32 WaveNumber){return FKronexBoss::HunterHealthMultiplier*TankMaxHealth(WaveNumber);}
     static constexpr float KronexAttackRange=1650.f;
     static constexpr int32 KronexTowerLimit=FKronexBoss::TowerLimit;
-    static constexpr float TankTrackOuter=41.f*VehicleScaleMultiplier;
+    static constexpr float TankTrackOuter=41.f*HunterScaleMultiplier;
+    static constexpr float TankTrailRear=24.8f*TankScale;
     bool Build(int32 Pad,int32 Kind);
     bool UsesTestRules() const {return TestMode||Stress;}
     bool CanAfford(int32 Cost) const {return UsesTestRules()||Gold>=Cost;}
@@ -371,6 +383,9 @@ public:
     static constexpr double DayWeatherSeconds = 11 * 60.0;
     static constexpr double WeatherCycleSeconds = DayWeatherSeconds + 4 * 60.0;
     void ToggleMenu();
+    void OpenMissionMenu();
+    void SelectMission(int32 Number);
+    void LeaveToFrontEnd();
     void OpenSaveMenu(bool Loading);
     bool SaveSlot(int32 Slot);
     bool LoadSlot(int32 Slot);
@@ -399,8 +414,10 @@ public:
     bool Paused=false,Finished=false,Stress=false;
     bool BonusTankWave=false;
     bool MenuOpen=false;
+    enum EMenuScreen { PauseMenu, SaveMenu, LoadMenu, ExitMenu, MissionMenu, MainMenu, LeaveMissionMenu };
+    bool ChooseMissionAtStartup=false;
+    int32 FrontEndMission=1;
     bool ReadyToPlay=false;
-    FString LoadingStatus=TEXT("Подготовка карты");
     int32 MenuScreen=0,MenuSlot=0;
     bool MenuConfirm=false;
     FString MenuMessage;
@@ -434,9 +451,12 @@ public:
     TMap<int32, FSiegeFlameStream> FlamethrowerStreams;
     TRingBuffer<FSiegeTankBurnSmoke> TankBurnSmoke;
     static constexpr int32 TankBurnPointCount=3;
-    bool bTankRenderTransformsMoved=false;
-    UPROPERTY() TObjectPtr<UMaterialInterface> HunterDetailMaterial;
-    void SetHunterDetailEnabled(bool bEnabled);
+    bool bVehicleRenderTransformsMoved=false;
+    bool bStrikeBombersMoved=false;
+    TOptional<float> LastStrikeRenderTime;
+    UPROPERTY() TObjectPtr<UMaterialInterface> VehicleDetailMaterial;
+    bool IsVehicleMotionActive() const { return !Paused&&!MenuOpen&&!Finished; }
+    void UpdateVehicleDetail();
     static constexpr float TankWreckBurnSeconds=15.f;
     static constexpr float TankWreckFadeSeconds=2.f;
     FVector HunterBurnPoints[TankBurnPointCount];
@@ -464,6 +484,8 @@ public:
     UPROPERTY() TObjectPtr<USoundWave> BombImpactSound;
     UPROPERTY() TObjectPtr<USoundWave> BlackSunChargeSound;
     UPROPERTY() TObjectPtr<USoundWave> BlackSunImpactSound;
+    UPROPERTY() TObjectPtr<USoundCue> BlackSunOverheadLoop;
+    UPROPERTY() TObjectPtr<UAudioComponent> BlackSunOverheadAudio;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> BlackSunOverheadExplosionSounds;
     UPROPERTY() TObjectPtr<USoundWave> BlackSunFinalExplosionSound;
     double BlackSunNextExplosionAudioTime=0.;
@@ -477,7 +499,7 @@ public:
     double VehicleTrailTime = 0;
     static constexpr float CopterSpeed = 142.f;
     static constexpr float CopterAltitude = 330.f;
-    static constexpr float CopterScale = 2.1f*VehicleScaleMultiplier;
+    static constexpr float CopterScale = 2.1f*VehicleScaleMultiplier*1.3f;
     static constexpr int32 CopterColumns = 3;
     static constexpr float CopterSpacing = 185.f;
     void PrimeVehicleTrailMaterials();
@@ -485,6 +507,10 @@ public:
     void DrawVehicleTrails();
     void ClearVehicleTrails();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TankBodies;
+    UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> TankShotPreviewMeshes;
+    FVector TankShotMuzzle=FVector::ZeroVector,TankShotTarget=FVector::ZeroVector;
+    float TankShotPreviewAge=-1.f;
+    void ClearTankShotPreview();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HunterRoadWheels;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HunterSprockets;
     FVector HunterAxles[8];
@@ -534,13 +560,13 @@ public:
     void AddKronexBurn(FSiegeOrc& Unit,const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire);
     void AddKronexDebrisBurn(const FQuat& Billboard,TArray<FSiegeTankBurnSprite>& Fire);
     static FVector KronexTowerContact(const FSiegePad& Tower);
-    static FRotator KronexRoadHeading(float X);
+    FRotator KronexRoadHeading(float X) const;
     int32 KronexTargetPad(const FSiegeOrc& Unit) const;
     bool AimKronex(FSiegeOrc& Unit,const FSiegePad* Target,float Dt) const;
     bool UpdateKronexAttack(FSiegeOrc& Unit,float Dt);
     void LoadKronex();
     void LoadKronexWreck();
-    void RefreshKronex();
+    void RefreshKronex(bool bRenderMovement);
     void ResetKronexRender();
     FSiegeTowerModel TowerModels[TowerTypes];
     float TeslaModelScale=1.f;
@@ -557,8 +583,6 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MeadowRockMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StoneMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
-    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrassMaterial;
-    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BlueMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ConcreteMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PlacementMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoverGrassMaterial;
@@ -569,13 +593,36 @@ public:
     static constexpr float DetailedHalfWidth=4800.f;
     static constexpr float MapEntranceX=0.f;
     static constexpr float Grid=25.f;
-    static constexpr int32 NX=static_cast<int32>((4800.f-MapEntranceX)/Grid),NY=64;
+    static constexpr float FirstMissionLength=4800.f;
+    static constexpr int32 MissionPadCount=18;
+    static constexpr float SummerLengthScale=1.30f;
+    // The full first-mission lowland peaks at 1329 cm between its two edges.
+    static constexpr float SummerAsphaltHalfWidth=1330.f;
+    static constexpr float SummerRoadWidening=SummerAsphaltHalfWidth-570.f;
+    static constexpr float FirstNavHalfWidth=800.f;
+    int32 NX=static_cast<int32>(FirstMissionLength/Grid),NY=64;
+    float NavHalfWidth=FirstNavHalfWidth;
     TArray<int32> Distance,Heads;
     TArray<FVector2f> Directions,NextPositions;
     TArray<uint8> Blocked;
-    TArray<FTransform> Transforms;
+    TArray<FTransform> Transforms, PreviousCrowdTransforms;
+    bool bInfantryRenderTransformsMoved=false;
     FQuat CrowdViewRotation=FQuat::Identity;
 private:
+    int32 Mission=1;
+    int32 StartupSaveSlot=INDEX_NONE;
+    bool MissionTravelPending=false;
+    TSharedPtr<SWidget> MissionLoadingOverlay;
+    void HideMissionLoadingOverlay();
+    void OpenMission(int32 Number,int32 SaveSlotIndex=INDEX_NONE);
+    float RouteEdge(float X,int32 Side) const;
+    float SummerGroundHeight(float X,float Y) const;
+    FVector2f SummerPadSite(int32 Index) const;
+    void CreateSummerScenery();
+    void CreateSummerVegetation();
+    TArray<FBox2D> SummerRockFootprints;
+    void RenderMeadowPlants(TArray<FTransform>* Plants,TArray<float>* PlantShade);
+    float InfantryColumnSpacing() const;
     static constexpr float CorpseLifetimeSeconds=15.f;
     static constexpr float CorpseFadeSeconds=2.f;
     static constexpr float InfantryBurnSeconds=1.6f;
@@ -606,14 +653,16 @@ private:
     };
     static const FWaveDefinition TutorialWaves[TutorialWaveCount];
     static FWaveDefinition TutorialWaveDefinition(int32 WaveNumber,bool PreviousBalance);
-    static float InfantryFileOffset(int32 Column);
+    float InfantryFileOffset(int32 Column) const;
     void AddCombatNumber(FVector Position,int32 Damage,int32 Reward,bool GroupInfantryReward=false,float DamageMultiplier=1.f);
     void RegisterSpawnedEnemies(int32 First);
     EWaveFormation WaveFormation() const;
     FWaveRank WaveRank(EWaveFormation Formation) const;
     bool IsRoadConvoy() const;
     float CopterFlightSpeed() const;
+    bool GetCameraFrustum(FConvexVolume& Frustum) const;
     TOptional<float> FindHiddenRoadEntry(float StartX,float FormationDepth) const;
+    bool HasExitedView(const FSiegeOrc& Unit,const FConvexVolume& Frustum) const;
     float WaveEntryX=WaveSpawnLimitX;
     void SpawnWaveRank(EWaveFormation Formation,int32 Count,float RankX);
     void SpawnCopterRank(int32 Count,float X,float Health);
@@ -665,7 +714,7 @@ private:
     void LoadFireLaserPreview();
     UStaticMeshComponent* CreateFireLaserCore(UStaticMesh* Mesh, UMaterialInterface* Material, FName Name);
     FFireLaserShot LaunchFireLaserShot(const FVector& Start, const FVector& End, const FVector& Impact,
-        float LaunchAge, float Scale, float TrailScaleMultiplier = 1.f);
+        float LaunchAge, float Scale, float TrailScaleMultiplier = 1.f, bool bViolet = false);
     bool AdvanceFireLaserShot(FFireLaserShot& Shot, float Age, bool bCompactImpact=false);
     void SpawnFireLaserImpact(const FFireLaserShot& Shot, bool bCompactImpact);
     void DrawFireLaserShot(UStaticMeshComponent& Core, const FFireLaserShot& Shot, float Age);
@@ -683,6 +732,7 @@ private:
     void SpawnSunBeamBursts(FSiegeAbilityArea& Area,float Age,bool bVioletPreview=false);
     void SpawnSunContact(FVector Position,int32 Index,bool bOrbital,float Strength=1.f,bool bViolet=false);
     bool PlayBlackSunPreviewExplosion(USoundWave* Sound,FVector Position,float Volume);
+    void UpdateBlackSunOverheadAudio(const FVector& Contact,float Strength);
     void PlayCombatSound(USoundWave* Sound, FVector Position, float Volume) const;
     void LoadTowerShotSounds();
     void PlayTowerShot(FSiegePad& Pad, FVector Muzzle) const;
@@ -694,6 +744,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> TankExplosionSystems;
     UPROPERTY() TObjectPtr<UNiagaraSystem> TowerExplosion;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> FireLaserCore;
+    UPROPERTY() TObjectPtr<UMaterialInterface> BlackSunLaserCoreMaterial;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserProjectile;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserSmoke;
     UPROPERTY() TObjectPtr<UNiagaraSystem> FireLaserSparks;
@@ -848,7 +899,9 @@ private:
     void ClampCameraFocus();
     FVector CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,double Z) const;
     void VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void VerifyRoadExit(TFunctionRef<void(const TCHAR*,bool)> Check);
     void VerifyMenu(TFunctionRef<void(const TCHAR*,bool)> Check);
+    void VerifyMissionSelection();
     void VerifyVegetationMotion();
     FVector CameraFocus{TerrainCenterX,0,0};
     FRotator CameraOrbit=FRotator::ZeroRotator;
@@ -947,6 +1000,7 @@ private:
     void AbilityWorldEffects(bool PointerInWorld,FVector2D Screen);
     void DrawAbilityArea(FVector2D Center,float Radius,FLinearColor Color,float Fill);
     void EscapeMenu(float Height);
+    void FrontEndMenu(float Height);
     bool MenuButton(const FString& Label,float X,float Y,float Width,float Height,bool Danger=false,bool Enabled=true,bool Selected=false);
     bool Button(const FString& Label,float X,float Y,float W,float H,bool Active=false);
     void DrawTowerRange(FVector Position,float Radius,float Opacity);

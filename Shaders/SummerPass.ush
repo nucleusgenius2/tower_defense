@@ -1,0 +1,123 @@
+#ifndef VS_SUMMER_PASS
+#define VS_SUMMER_PASS
+#include "/VerdantSiege/Surface.ush"
+
+struct VSTrackSample {
+    float3 Color;
+    float2 Bump;
+    float3 Finish;
+};
+
+VSTrackSample VSScannedTrack(Texture2D ColorMap, SamplerState ColorSampler,
+    Texture2D NormalMap, SamplerState NormalSampler, Texture2D FinishMap, SamplerState FinishSampler, float2 P)
+{
+    VSSurface Field;
+    const float CellSize = 365;
+    float2 Anchor = floor(P / CellSize);
+    float2 F = frac(P / CellSize);
+    F = F * F * (3 - 2 * F);
+    float2 DX = ddx(P), DY = ddy(P);
+    VSTrackSample Result = (VSTrackSample)0;
+    [unroll] for (int I = 0; I < 4; ++I)
+    {
+        float2 Corner = float2(I & 1, (I >> 1) & 1);
+        float2 Cell = Anchor + Corner;
+        float2 Blend = lerp(1 - F, F, Corner);
+        float Weight = Blend.x * Blend.y;
+        float S, C;
+        sincos(6.283185 * Field.hash(Cell + 17), S, C);
+        float2 U = float2(C, S), V = float2(-S, C);
+        float Scale = rcp(lerp(186, 258, Field.hash(Cell + 339)));
+        float2 Local = (P - Cell * CellSize) * Scale;
+        float2 UV = float2(dot(Local,U), dot(Local,V)) +
+            float2(Field.hash(Cell + 83), Field.hash(Cell + 193));
+        float2 UVx = float2(dot(DX,U), dot(DX,V)) * Scale;
+        float2 UVy = float2(dot(DY,U), dot(DY,V)) * Scale;
+        float2 Bump = Texture2DSampleGrad(NormalMap, NormalSampler, UV, UVx, UVy).xy * 2 - 1;
+        Result.Color += Texture2DSampleGrad(ColorMap, ColorSampler, UV, UVx, UVy).rgb * Weight;
+        Result.Bump += (U * Bump.x + V * Bump.y) * Weight;
+        Result.Finish += Texture2DSampleGrad(FinishMap, FinishSampler, UV, UVx, UVy).rgb * Weight;
+    }
+    return Result;
+}
+
+float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
+    Texture2D Leafy, SamplerState LeafySampler, Texture2D Dirt, SamplerState DirtSampler,
+    Texture2D Stone, SamplerState StoneSampler, Texture2D GroundNormal, SamplerState GroundNormalSampler,
+    Texture2D DirtNormal, SamplerState DirtNormalSampler, Texture2D Paving, SamplerState PavingSampler,
+    Texture2D PavingNormal, SamplerState PavingNormalSampler, Texture2D PavingARM, SamplerState PavingARMSampler,
+    Texture2D Worn, SamplerState WornSampler, Texture2D WornNormal, SamplerState WornNormalSampler,
+    Texture2D WornARM, SamplerState WornARMSampler, float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth,
+    out float3 Normal, out float Roughness, out float AO)
+{
+    VSSurface Field;
+    float2 P = W.xy;
+    float Across = abs(P.y);
+    float EdgeBreakup = 17 * (Field.noise(float2(P.x / 141, sign(P.y) * 21)) - .5)
+        + 11 * (Field.noise(P / 19) - .5);
+    float EdgeDistance = Across - HalfWidth + EdgeBreakup;
+    float Asphalt = 1 - smoothstep(-8, 24, EdgeDistance);
+    float Dust = 1 - smoothstep(-29, 151 + 118 * Field.noise(P / 101), EdgeDistance);
+    float3 N = normalize(SurfaceNormal);
+    float Broad = Field.noise(P / 576 + 28);
+    float OpenTurf = smoothstep(.20, .79, .64 * Broad + .36 * Field.noise(P / 183 + 8));
+    float3 GrassColor = Texture2DSample(Grass, GrassSampler, P / 466).rgb;
+    float3 MossColor = Texture2DSample(Leafy, LeafySampler, float2(-P.y, P.x) / 394).rgb;
+    float3 Soil = Texture2DSample(Dirt, DirtSampler, P / 330).rgb * float3(.97, .87, .75);
+    float3 Turf = lerp(GrassColor * float3(.67, .99, .75), MossColor * float3(.68, .87, .72), OpenTurf);
+    float ClearGround = smoothstep(.25, .75, .52 * Broad + .48 * Field.noise(P / 190 + 5));
+    Turf = lerp(Turf, Soil * .75, Corridor * ClearGround * .58);
+    float Exposed = smoothstep(.055, .27, 1 - N.z + .08 * (Broad - .5));
+    float3 Rock = Field.tricolor(Stone, StoneSampler, W, N, 550);
+    Rock = lerp(dot(Rock, float3(.31, .56, .13)).xxx * float3(.97, .98, 1.02), Rock, .64);
+    float3 Ground = lerp(lerp(Turf, Rock * .82, Exposed), Soil * .73, Dust);
+
+    float2 WornUV = float2(P.y, -P.x) / 220 + float2(.23, .42);
+    float ShoulderWear = smoothstep(HalfWidth - 196, HalfWidth - 34, Across);
+    float PatchField = .58 * Field.noise(P / float2(415, 181) + 32)
+        + .28 * Field.noise(P / 85 + 9) + .14 * Field.noise(P / 21 + 51);
+    float WearBlend = smoothstep(.45, .79, PatchField + ShoulderWear * .28);
+    float Repair = smoothstep(.61, .77, Field.noise(P / float2(604, 238) + 11) + .10 * Field.noise(P / 33));
+    VSTrackSample Surface = VSScannedTrack(Paving, PavingSampler, PavingNormal, PavingNormalSampler,
+        PavingARM, PavingARMSampler, P);
+    Surface.Color *= 1.65;
+    float BroadBreakup = Field.noise(P / float2(358, 255) + 71);
+    WearBlend *= smoothstep(.49, .81, BroadBreakup + ShoulderWear * .12);
+    WornUV += .33 * float2(Field.noise(P / 271 + 512), Field.noise(P.yx / 187 + 419));
+    float3 WornColor = Texture2DSample(Worn, WornSampler, WornUV).rgb;
+    WornColor = lerp(dot(WornColor, float3(.31, .56, .13)).xxx, WornColor, .52);
+    float3 PavingColor = lerp(Surface.Color, WornColor * 1.05, WearBlend * .76);
+    PavingColor *= lerp(.88, 1.13, PatchField) * (1 - Repair * .25);
+    float Drift = smoothstep(HalfWidth - 95, HalfWidth + 18, Across + 34 * (Field.noise(P / 62) - .5));
+    PavingColor = lerp(PavingColor, Soil * .70, Drift * lerp(.28, .76, Broad));
+
+    // Paint coverage follows the real scanned aggregate. Soft, broken paint
+    // and exposed grit remain readable at RTS distance without drawn cracks.
+    float Dash = abs(frac((P.x + 123) / 544) - .5) * 544;
+    float Aggregate = dot(Surface.Color, float3(.31, .56, .13));
+    float Flecks = Field.noise(P / 4.1 + 4);
+    float Coat = smoothstep(.22, .82, .39 * Field.noise(P / 36) + .38 * Flecks + 2.2 * Aggregate);
+    float CenterLine = (1 - smoothstep(4, 7 + fwidth(P.y) * .55, Across)) *
+        (1 - smoothstep(72, 81 + fwidth(P.x), Dash));
+    float EdgeLine = 1 - smoothstep(3, 5 + fwidth(P.y) * .5, abs(Across - (HalfWidth - 53)));
+    float SegmentWear = smoothstep(.21, .71, Field.noise(P / float2(240, 32) + 5));
+    float White = EdgeLine * (.20 + .57 * SegmentWear) * Coat;
+    float LaneDashes = (1 - smoothstep(82, 91 + fwidth(P.x), Dash)) *
+        (1 - smoothstep(2.5, 5 + fwidth(P.y) * .5, abs(Across - HalfWidth * .50)));
+    White = max(White, LaneDashes * (.32 + .44 * SegmentWear) * Coat);
+    float Orange = CenterLine * (.38 + .47 * SegmentWear) * Coat * (1 - .50 * Repair);
+    PavingColor = lerp(PavingColor, float3(.55, .52, .43), White);
+    PavingColor = lerp(PavingColor, float3(.43, .29, .125), Orange);
+
+    float3 GrassBump = Texture2DSample(GroundNormal, GroundNormalSampler, P / 466).xyz * 2 - 1;
+    float3 GravelBump = Texture2DSample(DirtNormal, DirtNormalSampler, P / 330).xyz * 2 - 1;
+    float3 WornBump = Texture2DSample(WornNormal, WornNormalSampler, WornUV).xyz * 2 - 1;
+    float2 GroundBump = lerp(GrassBump.xy * .31, GravelBump.xy * .44, Dust);
+    float2 AsphaltBump = lerp(Surface.Bump, float2(-WornBump.y,WornBump.x), WearBlend * .76) * .54;
+    float3 Finish = lerp(Surface.Finish, Texture2DSample(WornARM, WornARMSampler, WornUV).rgb, WearBlend * .76);
+    Normal = normalize(N + float3(lerp(GroundBump, AsphaltBump, Asphalt), 0));
+    Roughness = lerp(.91, lerp(.64, .98, Finish.g) - .06 * Repair, Asphalt);
+    AO = lerp(1, lerp(.74, 1, Finish.r), Asphalt);
+    return lerp(Ground, PavingColor, Asphalt);
+}
+#endif

@@ -23,6 +23,63 @@
 #include "ShaderCompiler.h"
 #endif
 
+void ASiegeGameMode::VerifyRoadExit(TFunctionRef<void(const TCHAR*,bool)> Check) {
+    const FTransform OriginalView=Camera->GetComponentTransform();
+    const float RoadEnd=MissionLength();
+    const FVector Offset(0,1800,2100);
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    auto LookAtRoad=[&](float X) {
+        const FVector Focus=WorldAt(X,RoadCenter(X),90);
+        Camera->SetWorldLocationAndRotation(Focus+Offset,(-Offset).Rotation());
+        PC->PlayerCameraManager->UpdateCamera(0);
+    };
+    Reset();SpawnHorde(1);
+    Orcs[0].Position={RoadEnd-1.f,RoadCenter(RoadEnd-1.f)};
+    LookAtRoad(RoadEnd-2600.f);
+    Simulate(0);
+    Check(TEXT("panning away from the road cannot leak enemies before the exit"),
+        Orcs[0].Alive&&Lives==MaxLives&&Leaks==0);
+
+    LookAtRoad(RoadEnd);
+    int32 Width=0,Height=0;
+    PC->GetViewportSize(Width,Height);
+    auto CenterVisible=[&](const FSiegeOrc& Unit) {
+        FVector2D Pixel;
+        return PC->ProjectWorldLocationToScreen(EnemyLocation(Unit),Pixel)&&
+            Pixel.X>=0&&Pixel.X<Width&&Pixel.Y>=0&&Pixel.Y<Height;
+    };
+    bool StayedAliveInView=true,EscapedOnce=true;
+    for(int32 Kind:{0,1,2,FSiegeOrc::KronexKind}) {
+        Reset();Gold=5000;SpawnHorde(1);
+        auto& Unit=Orcs[0];
+        Unit.Kind=Kind;Unit.TankLane=1;
+        const float StartX=Kind==0?MapEntranceX+(NX-3)*Grid-1.f:RoadEnd;
+        Unit.Position={StartX,RoadCenter(StartX)};
+        bool VisibleBeyondRoadEnd=false;
+        for(int32 Step=0;Step<1000&&Unit.Alive;++Step) {
+            Simulate(.025f);
+            if(Unit.Position.X>=RoadEnd&&CenterVisible(Unit)) {
+                VisibleBeyondRoadEnd=true;
+                StayedAliveInView&=Unit.Alive&&Lives==MaxLives&&Leaks==0;
+            }
+        }
+        StayedAliveInView&=VisibleBeyondRoadEnd;
+        Damage(0,1000,0);Simulate(0);
+        EscapedOnce&=!Unit.Alive&&Lives==MaxLives-1&&Leaks==1&&Alive==0&&Kills==0&&Gold==5000;
+    }
+    Check(TEXT("infantry, tanks, aircraft and Kronex continue past the road end while visible"),StayedAliveInView);
+    Check(TEXT("each enemy leaving the camera view costs one base HP without a kill reward"),EscapedOnce);
+
+    Reset();Gold=5000;Lives=1;
+    SpawnHorde(2);
+    for(auto& Unit:Orcs)Unit.Position={RoadEnd+3500.f,RoadCenter(RoadEnd+3500.f)};
+    Simulate(0);
+    Check(TEXT("multiple breaches clamp base HP at zero"),Lives==0&&Leaks==2&&Gold==5000);
+    Reset();
+    Camera->SetWorldTransform(OriginalView);
+    PC->PlayerCameraManager->UpdateCamera(0);
+}
+
 void ASiegeGameMode::Verify() {
 #if WITH_EDITOR
     if(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())return;
@@ -369,15 +426,7 @@ void ASiegeGameMode::Verify() {
         Camera->SetWorldLocationAndRotation(OldEye,OldRotation);
         PC->PlayerCameraManager->UpdateCamera(0);
         Check(TEXT("infantry uses eight movement-facing views and updates when the camera orbits"),InfantryDirections);
-        Orcs[0].Position=FVector2f(4675,RoadCenter(4675));
-        Simulate(0);
-        Check(TEXT("breach removes one base HP without giving kill resources"),Lives==MaxLives-1&&Leaks==1&&Alive==0&&Kills==0&&Gold==5000);
-        Damage(0,1000,0);Simulate(0);
-        Check(TEXT("escaped enemy cannot damage base or award resources twice"),Lives==MaxLives-1&&Leaks==1&&Kills==0&&Gold==5000);
-        Reset();Gold=5000;Lives=1;
-        SpawnHorde(2);for(auto& O:Orcs)O.Position=FVector2f(4675,RoadCenter(4675));
-        Simulate(0);
-        Check(TEXT("multiple breaches clamp base HP at zero"),Lives==0&&Leaks==2&&Gold==5000);
+        VerifyRoadExit(Check);
         Reset();TestMode=true;Gold=0;
         BeginPlacement(2);UpdatePlacement(PadScreen(3),true);
         Check(TEXT("test mode previews and builds with zero gold"),PlacementValid&&ConfirmPlacement()&&Pads[3].Kind==2&&Gold==0);
@@ -580,7 +629,8 @@ void ASiegeGameMode::Verify() {
     if(Stage==14&&Now-Start>.5) {
         Reset();PreviewPointer=FVector2D(-1,-1);NoticeTime=0;
         TestMode=true;Lives=1;Wave=1;SpawnHorde(MaxLives+1);
-        for(int32 I=0;I<MaxLives;++I)Orcs[I].Position=FVector2f(4675,RoadCenter(4675));
+        const float ExitX=TerrainColumns.Last();
+        for(int32 I=0;I<MaxLives;++I)Orcs[I].Position={ExitX,RoadCenter(ExitX)};
         Simulate(0);Damage(MaxLives,Orcs[MaxLives].Health+1,0);UpdateCrowd();
         Check(TEXT("test mode immediately restores base HP after breaches"),Lives==MaxLives&&Leaks==MaxLives&&Gold==650&&Kills==1);
         Stage=35;Start=Now;return;

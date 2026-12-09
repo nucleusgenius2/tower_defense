@@ -121,21 +121,17 @@ struct FTechFrontWeapons {
             float3 tint=lerp(float3(1,.24,.026),float3(1,.73,.22),tip);
             return float4(tint*profile*tip*(1-Age)*9.5,1);
         }
-        if(Kind>40.5&&Kind<44.5) {
-            bool Blue=Kind<42.5?Kind>41.5:Kind>43.5;
-            float3 Tint=Blue?float3(.025,.43,1):float3(1,.24,.025);
-            float3 Hot=Blue?float3(.63,.91,1):float3(1,.91,.65);
-            if(Kind<42.5) {
-                float Tip=smoothstep(0,.8,UV.x);
-                float Cross=abs(D.y)/lerp(.18,1,Tip);
-                float Halo=exp2(-7*Cross*Cross);
-                float Core=exp2(-140*Cross*Cross);
-                return float4((Tint*Halo*4+Hot*Core*7)*Tip*(1-Age),1);
-            }
-            float Radius=length(D);
-            float Halo=exp2(-6*Radius*Radius)*(1-smoothstep(.75,1,Radius));
-            float Particle=Texture2DSample(PulseParticle,PulseParticleSampler,.5+D*1.7).a;
-            return float4((Tint*Halo*5+Hot*Particle*11)*(1-Age),1);
+        if(Kind>44.5&&Kind<45.5) {
+            float Taper=smoothstep(0,.82,UV.x)*(1-smoothstep(.88,1,UV.x));
+            float Across=D.y/(.35+.65*Taper);
+            float Halo=exp2(-6*Across*Across);
+            float Core=exp2(-37*Across*Across);
+            return float4(Taper*(float3(1,.25,.04)*Halo*3.1+float3(1,.91,.66)*Core*7.2),1);
+        }
+        if(Kind>45.5&&Kind<46.5) {
+            float Across=D.y*D.y;
+            float Fade=(1-Age)*(1-Age);
+            return float4(float3(1,.36,.10)*exp2(-8*Across)*Fade*1.05,1);
         }
         return float4(0,0,0,0);
     }

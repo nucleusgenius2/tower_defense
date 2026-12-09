@@ -76,6 +76,7 @@ namespace SiegeStrike {
     inline constexpr float SunHold=180.f/30.f;
     inline constexpr float SunFade=45.f/30.f;
     inline constexpr float SunCoreHeight=180.f;
+    inline constexpr float SunCraterRadius=360.f;
     inline constexpr float SunBeamSkyHeight=3200.f;
     inline constexpr int32 SunBeamCount=6;
     inline constexpr float SunBeamBurstInterval=.42f;

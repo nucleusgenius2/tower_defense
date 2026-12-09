@@ -51,6 +51,12 @@
       "registry_dependencies": []
     },
     {
+      "file": "Content/CinematicFX/Material/M_BlackSunProjectile.uasset",
+      "sha256": "2B9A53301D3BA30CC41A18BB26BC67E8CC573FE38FB387759B6259EAB03B7BD6",
+      "registry_dependencies": [],
+      "description": "Violet emissive variant of M_Projectile for the Black Sun preview ray in flight."
+    },
+    {
       "file": "Content/CinematicFX/Material/M_Pyro_01.uasset",
       "sha256": "7343BE917B0ED763893FDEB73568E265062A195E7F4B5A7008F487677D70F95A",
       "registry_dependencies": [

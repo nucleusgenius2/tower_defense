@@ -5,5 +5,5 @@
   "source_asset": "Assets/SpecialSkillsEffectsPack/Textures/SimpleTextures/Particle_01.png",
   "asset_guid": "1071ab01a543d1c4a91150e2ed7bbb08",
   "sha256": "79a4ab26d27888f878ba80bd44e432d1ed9fc230327b00db0a91ff0d825deee5",
-  "adaptation": "The D04 projectile samples the original particle alpha for its round head. Verdant Siege draws a tapered trail with a 112 cm length limit and reuses the artillery muzzle flash and smoke at a smaller scale."
+  "adaptation": "The former D04 projectile sampled this particle alpha for its round head. The current projectile uses a procedural tracer and the shared cannon shot from the Hunter preview."
 }

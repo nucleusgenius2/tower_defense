@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeVehicleRender.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
@@ -36,7 +37,7 @@ const FSiegeTowerSpec& ASiegeGameMode::TowerSpec(int32 Kind) {
         {TEXT("ЭЛЕКТРИЧЕСКАЯ"),TEXT("Луч M5 накапливает заряд на экспериментальной броне."),1650,1.15f,115,0,240,FLinearColor(.25f,.65f,1),ESiegeDamageType::Electric},
         {TEXT("ПУЛЕМЁТ «ТРАССЕР»"),TEXT("Ур. 1: трассирующие пули. С ур. 2: пули Guardian II."),1800,.14f,18,0,120,FLinearColor(1,.42f,.08f),ESiegeDamageType::Light},
         {TEXT("ОГНЕМЁТНАЯ"),TEXT("Короткая струя накрывает наземные цели в конусе."),1250,.22f,18,0,180,FLinearColor(1,.46f,.12f),ESiegeDamageType::Light},
-        {TEXT("ИМПУЛЬСНАЯ D04"),TEXT("По одному снаряду из каждого ствола. Урон по площади."),2150,1.65f,38,110,300,FLinearColor(1,.44f,.14f),ESiegeDamageType::Medium,45.f}
+        {TEXT("ИМПУЛЬСНАЯ D04"),TEXT("По одному снаряду из каждого ствола. Урон по площади."),2150,1.65f,38,110,300,FLinearColor(1,.44f,.14f),ESiegeDamageType::Medium,67.5f}
     };
     static_assert(UE_ARRAY_COUNT(Specs)==TowerTypes);
     return Specs[FMath::Clamp(Kind,0,TowerTypes-1)];
@@ -58,7 +59,7 @@ namespace {
 struct FCombatVertex {FVector3f Position,Normal;FVector2f UV;};
 static_assert(sizeof(FCombatVertex)==32);
 const FName FortressAccentSlotName(TEXT("FortressAccent"));
-constexpr int32 KronexScorchDataFloats=8; // Two piece-local positions and radii.
+constexpr int32 KronexRenderDataFloats=SiegeVehicleRender::KronexMotionIndex+1;
 constexpr float KronexScorchRadius=17.f;
 
 void LoadVehiclePivots(const TCHAR* Name, TArrayView<FVector> Pivots) {
@@ -72,28 +73,6 @@ void LoadVehiclePivots(const TCHAR* Name, TArrayView<FVector> Pivots) {
         Pivots[Index]=FVector(Pivot);
     }
 }
-
-struct FVehicleMeshPoses {
-    TArray<FTransform> Current, Previous;
-
-    void AddPart(const FTransform& Body, const FTransform& PreviousBody, const FVector& Pivot,
-        const FQuat& Rotation, const FQuat& PreviousRotation) {
-        Current.Emplace(Body.GetRotation()*Rotation,Body.TransformPosition(Pivot),Body.GetScale3D());
-        Previous.Emplace(PreviousBody.GetRotation()*PreviousRotation,PreviousBody.TransformPosition(Pivot),
-            PreviousBody.GetScale3D());
-    }
-
-    void Upload(UInstancedStaticMeshComponent* Component, TConstArrayView<float> CustomData={}) const {
-        if (Component->GetInstanceCount()!=Current.Num()) {
-            Component->ClearInstances();
-            Component->AddInstances(Current,false,false,false);
-        }
-        if (Current.IsEmpty()) return;
-        Component->BatchUpdateInstancesTransforms(0,Current,Previous);
-        if (!CustomData.IsEmpty()) Component->SetCustomData(0,Current.Num()-1,CustomData);
-        Component->MarkRenderInstancesDirty();
-    }
-};
 
 void DecodeCombatDescription(TConstArrayView<uint8> Bytes,FMeshDescription& Description,bool bSplitFortressAccent=false) {
     check(Bytes.Num()>=12);uint32 Counts[3];FMemory::Memcpy(Counts,Bytes.GetData(),12);
@@ -393,12 +372,10 @@ void ASiegeGameMode::LoadKronex() {
             DetachableParts&(1ull<<Index)?&Piece.DebrisVertices:nullptr);
         auto* Component=NewObject<UInstancedStaticMeshComponent>(this);
         KronexMeshes[Index]=Component;
-        Component->SetMobility(EComponentMobility::Movable);
         Component->SetLightingChannels(true,false,true);
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Component->SetCanEverAffectNavigation(false);
-        Component->SetHasPerInstancePrevTransforms(true);
-        Component->NumCustomDataFloats=KronexScorchDataFloats;
+        SiegeVehicleRender::Configure(*Component,SiegeVehicleRender::KronexMotionIndex);
         Component->SetStaticMesh(Mesh);
         Component->RegisterComponent();
     }
@@ -444,7 +421,7 @@ void ASiegeGameMode::LoadKronexWreck() {
     LODs.Finish();
 }
 
-void ASiegeGameMode::RefreshKronex() {
+void ASiegeGameMode::RefreshKronex(bool bRenderMovement) {
     const bool bHasKronex=Orcs.ContainsByPredicate([](const FSiegeOrc& Unit){return Unit.Alive&&Unit.Kind==FSiegeOrc::KronexKind;});
     if(!bHasKronex&&KronexDebris.IsEmpty()&&KronexLastPose.IsEmpty()) {
         for(const auto& Mesh:KronexMeshes) if(Mesh&&Mesh->GetInstanceCount()>0) Mesh->ClearInstances();
@@ -452,7 +429,7 @@ void ASiegeGameMode::RefreshKronex() {
     }
     TArray<FVehicleMeshPoses,TInlineAllocator<32>> Parts;
     Parts.SetNum(KronexPieces.Num());
-    TArray<TArray<float,TInlineAllocator<KronexScorchDataFloats>>,TInlineAllocator<32>> DamageData;
+    TArray<TArray<float,TInlineAllocator<KronexRenderDataFloats>>,TInlineAllocator<32>> DamageData;
     DamageData.SetNum(KronexPieces.Num());
     TMap<int32,TArray<FTransform>> CurrentPoses;
     for(const auto& Unit:Orcs) {
@@ -497,11 +474,11 @@ void ASiegeGameMode::RefreshKronex() {
         for(int32 I=0;I<Pose.Num();++I) {
             if(!KronexMeshes[I]||(Detached&(1ull<<I))) continue;
             auto& Scorch=DamageData[I];
-            int32 At=Scorch.AddZeroed(KronexScorchDataFloats);
+            int32 At=Scorch.AddZeroed(KronexRenderDataFloats);
             for(int32 Step=0;Step<Stage;++Step) {
                 const auto& Site=FKronexBoss::DamageSites[Step];
                 if(Site.Piece!=I)continue;
-                check(At+3<Scorch.Num());
+                check(At+3<Scorch.Num()-1);
                 Scorch[At++]=Site.Offset.X;
                 Scorch[At++]=Site.Offset.Y;
                 Scorch[At++]=Site.Offset.Z;
@@ -510,7 +487,6 @@ void ASiegeGameMode::RefreshKronex() {
             Parts[I].Current.Add(Pose[I]);
             const FTransform& Previous=Prior?(*Prior)[I]:Pose[I];
             Parts[I].Previous.Add(Previous);
-            bTankRenderTransformsMoved|=!Pose[I].Equals(Previous);
         }
     }
     for(auto& Debris:KronexDebris) {
@@ -564,11 +540,11 @@ void ASiegeGameMode::RefreshKronex() {
         Parts[Debris.Piece].Current.Add(Debris.Pose);
         Parts[Debris.Piece].Previous.Add(Previous);
         auto& Damage=DamageData[Debris.Piece];
-        const int32 FirstSlot=Damage.AddZeroed(KronexScorchDataFloats);
+        const int32 FirstSlot=Damage.AddZeroed(KronexRenderDataFloats);
         Damage[FirstSlot+3]=-1.f; // A negative radius selects the detached-part finish.
-        bTankRenderTransformsMoved|=!Debris.Pose.Equals(Previous);
     }
-    for(int32 I=0;I<KronexMeshes.Num();++I) if(KronexMeshes[I]) Parts[I].Upload(KronexMeshes[I],DamageData[I]);
+    for(int32 I=0;I<KronexMeshes.Num();++I) if(KronexMeshes[I])
+        bVehicleRenderTransformsMoved|=Parts[I].Upload(*KronexMeshes[I],bRenderMovement,DamageData[I]);
     KronexLastPose=MoveTemp(CurrentPoses);
 }
 
@@ -711,7 +687,7 @@ void ASiegeGameMode::CreateCombatMeshes() {
 FVector ASiegeGameMode::EnemyLocation(const FSiegeOrc& O) const {
     if(O.Kind==2)return FVector(O.Position.X,O.Position.Y,CopterAltitude);
     if(O.Kind==FSiegeOrc::KronexKind)return WorldAt(O.Position.X,O.Position.Y,60.f*KronexScale);
-    return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?5.f+48.f*VehicleScaleMultiplier:40.f);
+    return WorldAt(O.Position.X,O.Position.Y,IsTank(O.Kind)?5.f+48.f*HunterScaleMultiplier:40.f);
 }
 
 FTransform ASiegeGameMode::TankTransform(const FSiegeOrc& Tank) const {
@@ -787,24 +763,20 @@ void ASiegeGameMode::AddTankWreck(const FSiegeOrc& Unit,float PreviousHealth) {
     AddWreckInstances(Wreck);
 }
 
-void ASiegeGameMode::SetHunterDetailEnabled(bool bEnabled) {
-    if(TankBodies->bRenderCustomDepth==bEnabled)return;
-    for(auto* Part : {TankBodies.Get(),HunterRoadWheels.Get(),HunterSprockets.Get()})
-        Part->SetRenderCustomDepth(bEnabled);
-    if(bEnabled)Camera->AddOrUpdateBlendable(HunterDetailMaterial.Get());
-    else Camera->RemoveBlendable(HunterDetailMaterial.Get());
+void ASiegeGameMode::UpdateVehicleDetail() {
+    if(bVehicleRenderTransformsMoved||bStrikeBombersMoved)Camera->AddOrUpdateBlendable(VehicleDetailMaterial.Get());
+    else Camera->RemoveBlendable(VehicleDetailMaterial.Get());
 }
 
 void ASiegeGameMode::RefreshCombatMeshes() {
     FVehicleMeshPoses Tanks, RoadWheels, Sprockets, Air, UpperRotors, LowerRotors;
     TArray<FTransform> LensGlows;
-    TArray<float> TankCustomData, RoadWheelCustomData, SprocketCustomData, CopterCustomData;
+    TArray<float> TankCustomData, CopterCustomData;
     const double WheelRadii[]={HunterRoadWheels->GetStaticMesh()->GetBounds().BoxExtent.X,
         HunterSprockets->GetStaticMesh()->GetBounds().BoxExtent.X};
-    bTankRenderTransformsMoved=false;
-    bool bHunterMoved=false;
-    const bool bRenderMovement=!Paused&&!MenuOpen&&!Finished;
-    RefreshKronex();
+    bVehicleRenderTransformsMoved=false;
+    const bool bRenderMovement=IsVehicleMotionActive();
+    RefreshKronex(bRenderMovement);
     TArray<FSiegeTankBurnSprite> Fire;
     const FVector Eye=Camera->GetComponentLocation();
     const FVector ViewForward=Camera->GetForwardVector();
@@ -838,15 +810,14 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         if(O.Kind==1) {
             const FTransform& Tank=Tanks.Current.Add_GetRef(TankTransform(O));
             const FTransform& Previous=Tanks.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Tank));
-            const bool bMoving=!Previous.Equals(Tank);
-            const float TemporalResponsiveness=bMoving&&bRenderMovement ? 1.f : 0.f;
-            bHunterMoved |= bMoving;
+            const FVector ToTank=Tank.GetLocation()-Eye;
+            const double Depth=FVector::DotProduct(ToTank,ViewForward);
             O.LastVehicleRenderTransform=Tank;
             const double Scale=Tank.GetScale3D().X;
             // The bottom of the source belt spans 63.27 model units per U wrap.
             TankCustomData.Add(float(-FMath::Fmod(O.TravelDistance/(63.27*Scale),1.)));
             TankCustomData.Add(bScorched ? 1.f-.19f*O.Health/(MaxTankHealth*.3f) : 0.f);
-            TankCustomData.Add(TemporalResponsiveness);
+            TankCustomData.Add(0.f);
             FQuat Roll[2], PreviousRoll[2];
             for (int32 Type=0; Type<2; ++Type) {
                 const double Radius=WheelRadii[Type]*Scale;
@@ -857,11 +828,7 @@ void ASiegeGameMode::RefreshCombatMeshes() {
                 const bool bSprocket=Axle==0 || Axle==UE_ARRAY_COUNT(HunterAxles)-1;
                 auto& Poses=bSprocket ? Sprockets : RoadWheels;
                 Poses.AddPart(Tank,Previous,HunterAxles[Axle],Roll[bSprocket],PreviousRoll[bSprocket]);
-                auto& CustomData=bSprocket ? SprocketCustomData : RoadWheelCustomData;
-                CustomData.Append({0.f,0.f,TemporalResponsiveness});
             }
-            const FVector ToTank=Tank.GetLocation()-Eye;
-            const double Depth=FVector::DotProduct(ToTank,ViewForward);
             if (Depth>0 && FMath::Abs(FVector::DotProduct(ToTank,ViewRight))<Depth*HalfWidth+100 &&
                 FMath::Abs(FVector::DotProduct(ToTank,ViewUp))<Depth*HalfHeight+100) {
                 const FVector Forward=Tank.GetUnitAxis(EAxis::X);
@@ -885,6 +852,7 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         } else if (O.Kind==2) {
             CopterCustomData.Add(0.f);
             CopterCustomData.Add(O.Health*10.f<CopterDamageHealth?1.f:0.f);
+            CopterCustomData.Add(0.f);
             const FTransform& Copter=Air.Current.Emplace_GetRef(FQuat::Identity,EnemyLocation(O),FVector(CopterScale));
             const FTransform& Previous=Air.Previous.Add_GetRef(O.LastVehicleRenderTransform.Get(Copter));
             O.LastVehicleRenderTransform=Copter;
@@ -900,7 +868,6 @@ void ASiegeGameMode::RefreshCombatMeshes() {
         O.LastRenderedTravelDistance=O.TravelDistance;
         if (!bBurning) O.NextBurnSmokeTime=0;
     }
-    bTankRenderTransformsMoved |= bHunterMoved;
     // Expired wrecks form a prefix both in simulation order and in each mesh's instances.
     TMap<UInstancedStaticMeshComponent*,int32,TInlineSetAllocator<8>> WreckIndices;
     int32 Expired=0;
@@ -940,13 +907,13 @@ void ASiegeGameMode::RefreshCombatMeshes() {
     }
     for(auto* Mesh:DirtyWreckMeshes) Mesh->MarkRenderInstancesDirty();
     // Keep motion history with the unit when the CPU array compacts after a death.
-    Tanks.Upload(TankBodies,TankCustomData);
-    RoadWheels.Upload(HunterRoadWheels,RoadWheelCustomData);
-    Sprockets.Upload(HunterSprockets,SprocketCustomData);
-    Air.Upload(Copters,CopterCustomData);
-    UpperRotors.Upload(CopterUpperRotors);
-    LowerRotors.Upload(CopterLowerRotors);
-    SetHunterDetailEnabled(bHunterMoved&&bRenderMovement);
+    bVehicleRenderTransformsMoved|=Tanks.Upload(*TankBodies,bRenderMovement,TankCustomData);
+    bVehicleRenderTransformsMoved|=RoadWheels.Upload(*HunterRoadWheels,bRenderMovement);
+    bVehicleRenderTransformsMoved|=Sprockets.Upload(*HunterSprockets,bRenderMovement);
+    bVehicleRenderTransformsMoved|=Air.Upload(*Copters,bRenderMovement,CopterCustomData);
+    bVehicleRenderTransformsMoved|=UpperRotors.Upload(*CopterUpperRotors,bRenderMovement);
+    bVehicleRenderTransformsMoved|=LowerRotors.Upload(*CopterLowerRotors,bRenderMovement);
+    UpdateVehicleDetail();
     if (TankLensGlows->GetInstanceCount()!=LensGlows.Num()) {
         TankLensGlows->ClearInstances();
         TankLensGlows->AddInstances(LensGlows,false,false,false);

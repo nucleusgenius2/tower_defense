@@ -9,6 +9,8 @@
 #include "NiagaraSystem.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundConcurrency.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 #include "TimerManager.h"
 #include <initializer_list>
@@ -103,6 +105,15 @@ void ASiegeGameMode::LoadCombatExplosions() {
     BombImpactSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BombImpact"));
     BlackSunChargeSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BlackSunCharge"));
     BlackSunImpactSound=LoadTechFrontSound(TEXT("SupportStrikes"),TEXT("BlackSunImpact"));
+    if(auto* BeamSound=LoadTechFrontSound(TEXT("TowerShots"),TEXT("Electric_Beam"))) {
+        BlackSunOverheadLoop=NewObject<USoundCue>(this);
+        auto* Player=NewObject<USoundNodeWavePlayer>(BlackSunOverheadLoop);
+        Player->SetSoundWave(BeamSound);
+        Player->bLooping=true;
+        BlackSunOverheadLoop->FirstNode=Player;
+        BlackSunOverheadLoop->Duration=INDEFINITELY_LOOPING_DURATION;
+        BlackSunOverheadLoop->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
+    }
     BlackSunOverheadExplosionSounds={
         LoadTechFrontSound(TEXT("Explosions"),TEXT("explosion_8_small")),
         LoadTechFrontSound(TEXT("Explosions"),TEXT("explosion_9"))
@@ -285,6 +296,17 @@ bool ASiegeGameMode::PlayBlackSunPreviewExplosion(USoundWave* Sound,FVector Posi
     return true;
 }
 
+void ASiegeGameMode::UpdateBlackSunOverheadAudio(const FVector& Contact,float Strength) {
+    const float Volume=.65f*Strength;
+    if(BlackSunOverheadAudio) {
+        BlackSunOverheadAudio->SetWorldLocation(Contact);
+        BlackSunOverheadAudio->SetVolumeMultiplier(Volume);
+    } else if(BlackSunOverheadLoop&&!Paused&&!MenuOpen) {
+        BlackSunOverheadAudio=UGameplayStatics::SpawnSoundAtLocation(this,BlackSunOverheadLoop,Contact,
+            FRotator::ZeroRotator,Volume,1.f,0.f,ExplosionSoundAttenuation,nullptr,false);
+    }
+}
+
 void ASiegeGameMode::UpdateKronexBeamAudio(int32 UnitId,const FVector& Muzzle) {
     if(!KronexBeamLoop)return;
     if(auto* Existing=KronexBeamAudio.Find(UnitId)) {
@@ -415,6 +437,7 @@ void ASiegeGameMode::UpdateCombatExplosionClock(float PreviousSpeed) {
     FTimerManager& Timers = GetWorldTimerManager();
     const bool bPaused = Paused || MenuOpen;
     for(const auto& Entry:KronexBeamAudio) Entry.Value->SetPaused(bPaused);
+    if(BlackSunOverheadAudio)BlackSunOverheadAudio->SetPaused(bPaused);
     // Applying pause or time dilation can finish a Niagara system synchronously.
     TArray<TObjectPtr<UNiagaraComponent>> Components;
     ActiveCombatExplosions.GenerateKeyArray(Components);
@@ -450,6 +473,7 @@ void ASiegeGameMode::OnCombatExplosionFinished(UNiagaraComponent* Component) {
 
 void ASiegeGameMode::ClearCombatExplosions() {
     ClearFireLaserPreview();
+    ClearTankShotPreview();
     for (const auto& [Dust, Age] : ActiveArtilleryDust) Dust->GetOwner()->Destroy();
     ActiveArtilleryDust.Reset();
     if (ArtilleryDustLight) ArtilleryDustLight->SetVisibility(false);
@@ -462,6 +486,7 @@ void ASiegeGameMode::ClearCombatExplosions() {
 }
 
 void ASiegeGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason) {
+    HideMissionLoadingOverlay();
     StopKronexBeamAudio();
     ClearCombatExplosions();
     ClearGroundCraters();

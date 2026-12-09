@@ -12,6 +12,8 @@ inline constexpr float PreviewButtonWidth=2*WeatherW+WeatherGap;
 inline constexpr float FireLaserButtonY=WeatherY+WeatherH+8.f,BlackSunLaserButtonY=FireLaserButtonY+WeatherH+6.f;
 inline const FBox2D FireLaserButton({WeatherX,FireLaserButtonY},{WeatherX+PreviewButtonWidth,FireLaserButtonY+WeatherH});
 inline const FBox2D BlackSunLaserButton({WeatherX,BlackSunLaserButtonY},{WeatherX+PreviewButtonWidth,BlackSunLaserButtonY+WeatherH});
+inline constexpr float TankShotButtonY=BlackSunLaserButtonY+WeatherH+6.f;
+inline const FBox2D TankShotButton({WeatherX,TankShotButtonY},{WeatherX+PreviewButtonWidth,TankShotButtonY+WeatherH});
 inline const FLinearColor Ivory(FColor(240,233,213));
 inline const FLinearColor Muted(FColor(191,183,160));
 inline const FLinearColor Gold(FColor(244,204,112));

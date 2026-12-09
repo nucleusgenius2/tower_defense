@@ -1,8 +1,10 @@
 #include "SiegeWorld.h"
+#include "SiegeMissionLoading.h"
 #include "SiegeSaveGame.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -31,6 +33,7 @@ bool UsesPreviousWaveBalance(const USiegeSaveGame& Save) {
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     if(!Save||Save->Version<1||Save->Version>USiegeSaveGame::CurrentVersion||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
+        (Save->Version>=USiegeSaveGame::MissionVersion&&(Save->Mission<1||Save->Mission>2))||
         Save->Effects.Num()>32000||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
         Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?
@@ -177,14 +180,48 @@ USiegeSaveGame* ReadSave(const FString& Path,int32 PadCount) {
 }
 
 void ASiegeGameMode::ToggleMenu() {
-    MenuOpen=!MenuOpen;MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();
+    if(ChooseMissionAtStartup){MenuScreen=MainMenu;MenuConfirm=false;MenuMessage.Empty();return;}
+    MenuOpen=!MenuOpen;MenuScreen=PauseMenu;MenuConfirm=false;MenuMessage.Empty();
     UpdateCombatExplosionClock();
     CameraDragging=false;
-    if(MenuOpen){CancelPlacement();CancelAbilityInput();SetTowerCommand(ESiegeTowerCommand::None);Selected=-1;if(bTankRenderTransformsMoved)RefreshCombatMeshes();}
+    if(MenuOpen) {
+        CancelPlacement();
+        CancelAbilityInput();
+        SetTowerCommand(ESiegeTowerCommand::None);
+        Selected=-1;
+        if(bVehicleRenderTransformsMoved)RefreshCombatMeshes();
+        if(bStrikeBombersMoved)DrawStrikeEffects();
+    }
+}
+
+const TCHAR* ASiegeGameMode::MissionTitle(int32 Number) {
+    return Number==2?TEXT("Летний перевал"):TEXT("Первая оборона");
+}
+
+void ASiegeGameMode::OpenMissionMenu() {
+    MenuScreen=MissionMenu;MenuConfirm=false;MenuMessage.Empty();
+}
+
+void ASiegeGameMode::OpenMission(int32 Number,int32 SaveSlotIndex) {
+    if(MissionTravelPending)return;
+    MissionTravelPending=true;
+    if(Number>0)SiegeMissionLoading::PrepareTravel(FText::FromString(MissionTitle(Number)));
+    FString Options=FString::Printf(TEXT("SiegeMission=%d"),Number);
+    if(SaveSlotIndex!=INDEX_NONE)Options+=FString::Printf(TEXT("?SiegeLoad=%d"),SaveSlotIndex);
+    UGameplayStatics::OpenLevel(this,FName(*GetWorld()->URL.Map),true,Options);
+}
+
+void ASiegeGameMode::SelectMission(int32 Number) {
+    if(Number<1||Number>2||MissionTravelPending)return;
+    OpenMission(Number);
+}
+
+void ASiegeGameMode::LeaveToFrontEnd() {
+    OpenMission(0);
 }
 
 void ASiegeGameMode::OpenSaveMenu(bool Loading) {
-    MenuScreen=Loading?2:1;MenuSlot=0;MenuConfirm=false;MenuMessage.Empty();RefreshSaveSlots();
+    MenuScreen=Loading?LoadMenu:SaveMenu;MenuSlot=0;MenuConfirm=false;MenuMessage.Empty();RefreshSaveSlots();
 }
 
 FString ASiegeGameMode::SaveSlotPath(int32 Slot) const {
@@ -202,9 +239,9 @@ void ASiegeGameMode::RefreshSaveSlots() {
         const FString Path=SaveSlotPath(I);
         if(Path.IsEmpty()){SaveSlotLabels[I]=TEXT("Недоступен");continue;}
         const bool Exists=IFileManager::Get().FileExists(*Path);
-        auto* Save=Exists?ReadSave(Path,Pads.Num()):nullptr;
+        auto* Save=Exists?ReadSave(Path,MissionPadCount):nullptr;
         SaveSlotExists[I]=Save!=nullptr;
-        SaveSlotLabels[I]=Save?FString::Printf(TEXT("Волна %d · HP %d · %s"),Save->Wave,Save->Lives,
+        SaveSlotLabels[I]=Save?FString::Printf(TEXT("%s · волна %d · HP %d · %s"),MissionTitle(Save->Mission),Save->Wave,Save->Lives,
             *IFileManager::Get().GetTimeStamp(*Path).ToString(TEXT("%d.%m %H:%M"))):
             Exists?TEXT("Повреждённое сохранение"):TEXT("Пустой слот");
     }
@@ -214,6 +251,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     const FString Path=SaveSlotPath(Slot);
     if(Path.IsEmpty()){MenuMessage=TEXT("Сохранения доступны только на диске F:.");return false;}
     auto* Save=NewObject<USiegeSaveGame>();
+    Save->Mission=Mission;
     Save->NextTowerId=NextTowerId;
     Save->Gold=Gold;Save->Lives=Lives;Save->Wave=Wave;Save->Kills=Kills;
     Save->WaveRemaining=WaveRemaining;Save->TotalSpawned=TotalSpawned;Save->Leaks=Leaks;
@@ -257,7 +295,7 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
     }
     for(const auto& E:Effects) {
         if(E.Kind==FSiegeEffect::TracerMuzzle||E.Kind==FSiegeEffect::MachineGunMuzzle||
-            E.Kind==FSiegeEffect::GuardianImpact||E.Kind==FSiegeEffect::PulseMuzzle)continue;
+            E.Kind==FSiegeEffect::GuardianImpact||E.Kind==FSiegeEffect::PulseMuzzle||E.Kind==FSiegeEffect::PulseShellWake)continue;
         FSiegeSavedEffect S;S.A=E.A;S.B=E.B;S.Life=E.Life;S.MaxLife=E.MaxLife;
         S.Kind=E.Kind;S.Damage=E.Damage;S.TargetId=E.TargetId;S.Radius=E.Radius;S.SourceTowerId=E.SourceTowerId;S.VeteranBeam=E.VeteranBeam;
         S.RetargetInfantry=E.RetargetInfantry;S.VeteranArtillery=E.VeteranArtillery;Save->Effects.Add(S);
@@ -283,8 +321,12 @@ bool ASiegeGameMode::SaveSlot(int32 Slot) {
 
 bool ASiegeGameMode::LoadSlot(int32 Slot) {
     const FString Path=SaveSlotPath(Slot);
-    auto* Save=Path.IsEmpty()?nullptr:ReadSave(Path,Pads.Num());
+    auto* Save=Path.IsEmpty()?nullptr:ReadSave(Path,MissionPadCount);
     if(!Save){MenuMessage=TEXT("Сохранение отсутствует или повреждено.");MenuConfirm=false;return false;}
+    if(ChooseMissionAtStartup||Save->Mission!=Mission) {
+        OpenMission(Save->Mission,Slot);
+        return true;
+    }
     // Validate the complete snapshot before changing the current match.
     Reset();
     Gold=Save->Gold;Wave=Save->Wave;Kills=Save->Kills;
@@ -427,6 +469,6 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
             FMath::Clamp(RainElapsed/SurfaceSoakSeconds,0.0,1.0));
     }
     UpdateCrowd();Crowd->MarkRenderStateDirty();UpdateWeaponFX(0);
-    MenuScreen=0;MenuConfirm=false;MenuMessage.Empty();Notice=TEXT("Игра загружена.");NoticeTime=3;
+    MenuScreen=PauseMenu;MenuConfirm=false;MenuMessage.Empty();Notice=TEXT("Игра загружена.");NoticeTime=3;
     return true;
 }

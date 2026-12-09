@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeVehicleRender.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -374,7 +375,10 @@ void ASiegeGameMode::DrawStrikeEffects() {
     if(!Camera)return;
     const FVector Eye=Camera->GetComponentLocation(),Right=Camera->GetRightVector(),Up=Camera->GetUpVector();
     FStrikeMesh Energy,Cloud,Footprints,SunVolumes,SunSmoke,SunShaftTextures,BomberSmoke,BomberFlame;
-    TArray<FTransform> Bombers,Bombs;
+    FVehicleMeshPoses Bombers;
+    TArray<FTransform> Bombs;
+    const float PreviousRenderTime=LastStrikeRenderTime.Get(GameTime);
+    LastStrikeRenderTime=GameTime;
     TArray<FStrikeLight> Lights;
     TArray<FSunShaft,TInlineAllocator<SunBeamCount>> Shafts;
     const bool bHasLaserPreview=BlackSunLaserAge>=0.f;
@@ -398,7 +402,10 @@ void ASiegeGameMode::DrawStrikeEffects() {
                 for(int32 Plane=0;Plane<3;++Plane) {
                     if(Age<BomberExitAge) {
                         const FTransform Flight=BomberTransform(Ground,Plane,Age);
-                        Bombers.Add(Flight);
+                        Bombers.Current.Add(Flight);
+                        const float PreviousAge=PreviousRenderTime-Area.StartedAt;
+                        Bombers.Previous.Add(PreviousAge>=0.f&&PreviousAge<Age ?
+                            BomberTransform(Ground,Plane,PreviousAge) : Flight);
                         const FVector Aft=-Flight.GetUnitAxis(EAxis::X);
                         const float Coverage=FMath::SmoothStep(0.f,.18f,Age);
                         for(int32 Engine=0;Engine<BomberEngineCount;++Engine) {
@@ -567,7 +574,9 @@ void ASiegeGameMode::DrawStrikeEffects() {
     SunShaftTextures.Upload(*StrikeVisuals,SunShaftTextureSection);
     BomberSmoke.Upload(*StrikeVisuals,BomberSmokeSection);
     BomberFlame.Upload(*StrikeVisuals,BomberFlameSection);
-    UpdateInstances(*StrikeBombers,Bombers);UpdateInstances(*StrikeBombs,Bombs);
+    bStrikeBombersMoved=Bombers.Upload(*StrikeBombers,IsVehicleMotionActive());
+    UpdateVehicleDetail();
+    UpdateInstances(*StrikeBombs,Bombs);
     while(StrikeLights.Num()<Lights.Num()) {
         auto* Light=NewObject<UPointLightComponent>(this);
         Light->SetMobility(EComponentMobility::Movable);

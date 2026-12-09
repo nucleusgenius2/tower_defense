@@ -11,10 +11,11 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
-// Compare the same subpixel pan near the entrance trees and at the far grass view.
+// Compare the same subpixel pan at each inspection point.
 // Wind is frozen only here so image differences measure camera aliasing.
 void ASiegeGameMode::VerifyVegetationMotion() {
-    constexpr int32 Warmup=32,CaptureFrames=24,Views=2;
+    constexpr int32 Warmup=32,CaptureFrames=24;
+    const int32 Views=IsSummerPass()?4:2;
     constexpr EAntiAliasingMethod Profiles[]={AAM_FXAA,AAM_TemporalAA,AAM_TSR};
     constexpr int32 ProfileCount=UE_ARRAY_COUNT(Profiles);
     static int32 Pass=0,Frame=0;
@@ -37,8 +38,20 @@ void ASiegeGameMode::VerifyVegetationMotion() {
                 Material->SetScalarParameterValue(TEXT("WindScale"),0);
         }
         IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->Set(Method,ECVF_SetByCode);
-        const FVector Focus=View==0?WorldAt(-220,1510,12):ShrubCanopyReviewFocus;
-        const FVector Offset=View==0?FVector(300,1550,2000):FVector(0,0,9200);
+        const bool SummerCliffs=IsSummerPass()&&View==0;
+        const FVector SummerFocus=View==0?
+            (SummerCliffs?WorldAt(3450,-2740,575):WorldAt(3780,-1500,35)):
+            WorldAt(3130,310,18);
+        FVector Focus=IsSummerPass()?SummerFocus:View==0?WorldAt(-220,1510,12):ShrubCanopyReviewFocus;
+        FVector Offset=SummerCliffs?FVector(-770,4200,1770):
+            View==0?FVector(300,1550,2000):FVector(0,0,9200);
+        if(View==2) {
+            Focus=WorldAt(3230,2260,85);
+            Offset=FVector(-650,-3470,3330);
+        } else if(View==3) {
+            Focus=WorldAt(3300,-3100,380);
+            Offset=FVector(-525,4140,8590);
+        }
         const FRotator Rotation=(-Offset).Rotation();
         Origin=Focus+Offset;Right=FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
         int32 Width=0,Height=0;GetWorld()->GetFirstPlayerController()->GetViewportSize(Width,Height);
@@ -57,8 +70,8 @@ void ASiegeGameMode::VerifyVegetationMotion() {
     if(++Frame>=Warmup+CaptureFrames+1) {
         Frame=0;
         if(++Pass>=Views*ProfileCount) {
-            UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames, near trees and far grass."),
-                Views*ProfileCount*CaptureFrames);
+            UE_LOG(LogTemp,Display,TEXT("Vegetation motion review complete: %d frames across %d views."),
+                Views*ProfileCount*CaptureFrames,Views);
             FPlatformMisc::RequestExitWithStatus(false,0);
         }
     }

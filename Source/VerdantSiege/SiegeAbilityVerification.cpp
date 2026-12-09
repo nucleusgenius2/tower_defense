@@ -3,6 +3,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/Count.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Components/PointLightComponent.h"
@@ -21,6 +22,7 @@
 #include "Misc/Paths.h"
 #include "NiagaraComponent.h"
 #include "ProceduralMeshComponent.h"
+#include "Sound/SoundCue.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 #if WITH_EDITOR
@@ -193,8 +195,8 @@ void ASiegeGameMode::VerifyAbilities(TFunctionRef<void(const TCHAR*,bool)> Check
     UpdateAbilities();
     Check(TEXT("artillery and bombing finish separately while Black Sun is charging"),Impacts(E::Artillery)==3&&
         Impacts(E::Bombardment)==7&&Impacts(E::BlackSun)==0&&!Orcs[0].Alive&&Orcs[1].Alive);
-    Check(TEXT("shells and aircraft bombs each leave a crater at impact"),
-        GroundCraters.Num()==CratersBeforeAirAndArtillery+3+7+HuntersInside);
+    Check(TEXT("artillery and bombing each leave one crater for the whole strike"),
+        GroundCraters.Num()==CratersBeforeAirAndArtillery+2+HuntersInside);
     bool Covered=true;
     for(int32 I=0;I<HuntersInside;++I)Covered&=!Orcs[FirstHunter+I].Alive;
     Check(TEXT("artillery kills full-health final-wave Hunters around the full rim and spares a Hunter just outside"),
@@ -212,8 +214,8 @@ void ASiegeGameMode::VerifyAbilities(TFunctionRef<void(const TCHAR*,bool)> Check
     GameTime=CastTime+SiegeStrike::SunImpact+.02f;
     UpdateAbilities();
     Check(TEXT("the Black Sun core releases its own blast after convergence"),Impacts(E::BlackSun)==1);
-    Check(TEXT("the Black Sun core leaves a crater before the outward rays"),
-        GroundCraters.Num()>CratersBeforeSunCore);
+    Check(TEXT("the Black Sun core leaves one crater before the outward rays"),
+        GroundCraters.Num()==CratersBeforeSunCore+1);
     ClearCombatExplosions();
     GameTime=CastTime+SiegeStrike::SunRayHit(2)+.01f;
     UpdateAbilities();
@@ -328,6 +330,43 @@ void ASiegeGameMode::VerifyAbilities(TFunctionRef<void(const TCHAR*,bool)> Check
     }
     TestMode=WasTestMode;
     Reset();GameTime=PreviousTime;
+
+    PreviewBlackSunLaser();
+    const FVector2D PreviewCenter=BlackSunLaserArea.Center;
+    const FVector2D PreviewContact=SiegeStrike::SunBeamContact(PreviewCenter,FirstBeamImpact/SiegeStrike::SunCharge,0,BeamStrength);
+    SpawnHorde(1,true);
+    Orcs[0].Position=FVector2f(PreviewContact);
+    Orcs[0].Kind=0;
+    Orcs[0].Health=ProbeHealth;
+    UpdateBlackSunLaserPreview(FirstBeamImpact-.01f);
+    const bool bBeforeBeamImpact=Orcs[0].Health==ProbeHealth;
+    UpdateBlackSunLaserPreview(.02f);
+    Check(TEXT("Black Sun 2 overhead explosions damage enemies when they hit"),
+        bBeforeBeamImpact&&FMath::IsNearlyEqual(Orcs[0].Health,ProbeHealth-.50f*SunDamage,.01f));
+
+    const float FinalImpact=SiegeStrike::SunImpact+BlackSunLaserFinalImpact;
+    UpdateBlackSunLaserPreview(SiegeStrike::SunCharge-BlackSunLaserAge);
+    SpawnHorde(2,true);
+    const float SalvoRadius=SiegeStrike::SunRadius;
+    Orcs[0].Position=FVector2f(PreviewCenter);
+    Orcs[1].Position=FVector2f(PreviewCenter+FVector2D(SalvoRadius-1.f,0));
+    Orcs[2].Position=FVector2f(PreviewCenter+FVector2D(SalvoRadius+1.f,0));
+    for(auto& Orc:Orcs) {
+        Orc.Kind=0;
+        Orc.Health=ProbeHealth;
+    }
+    UpdateBlackSunLaserPreview(FinalImpact-BlackSunLaserAge-.03f);
+    const bool bBeforeFinalImpact=Algo::AllOf(Orcs,[](const FSiegeOrc& Orc){return Orc.Health==ProbeHealth;});
+    UpdateBlackSunLaserPreview(.06f);
+    const auto FinalDamageMatches=[&] {
+        const float Expected=ProbeHealth-SunDamage;
+        return FMath::IsNearlyEqual(Orcs[0].Health,Expected,.01f)&&
+            FMath::IsNearlyEqual(Orcs[1].Health,Expected,.01f)&&Orcs[2].Health==ProbeHealth;
+    };
+    Check(TEXT("Black Sun 2 final blast covers the full salvo radius"),bBeforeFinalImpact&&FinalDamageMatches());
+    UpdateBlackSunLaserPreview(.12f);
+    Check(TEXT("Black Sun 2 final blast damages each enemy only once"),FinalDamageMatches());
+    Reset();GameTime=PreviousTime;
 }
 
 void ASiegeGameMode::ReviewAbilities() {
@@ -344,8 +383,10 @@ void ASiegeGameMode::ReviewAbilities() {
     static TSet<FTimerHandle> PreviewImpacts;
     static float PreviewElapsed=0.f;
     static int32 PreviewChargeFrame=0;
+    static bool bCapturedSalvoEnd=false;
     static float PreviewSunStartWidth=0.f;
     static double PreviewOverheadAudioEnd=0.;
+    static TWeakObjectPtr<UAudioComponent> PreviewBeamAudio;
     const auto IsFireLaserAtScale=[](const UNiagaraComponent* Component,const UNiagaraSystem* System,float Scale) {
         if(Component->GetAsset()!=System)return false;
         bool bHasScale=false;
@@ -362,14 +403,14 @@ void ASiegeGameMode::ReviewAbilities() {
         return Data.IsValidIndex(SunContactTintDataIndex)&&Data[SunContactTintDataIndex]>=1.f;
     };
     const auto IsPreviewImpact=[&](const UNiagaraComponent* Component) {
-        return HasVioletTint(Component)&&(IsFireLaserAtScale(Component,BlackSunLaserImpact,PreviewImpactScale)||
+        return !HasVioletTint(Component)&&(IsFireLaserAtScale(Component,BlackSunLaserImpact,PreviewImpactScale)||
             IsFireLaserAtScale(Component,BlackSunLaserImpact,PreviewAirImpactScale));
     };
     const double Now=FPlatformTime::Seconds();
     const float Dt=FMath::Clamp(Now-PreviousFrame,0.,.10);
+    if(SequenceAt>=0.f||Stage>=34)GameTime+=Dt;
     if(SequenceAt>=0.f) {
-        GameTime+=Dt;
-        UpdateAbilities();UpdateWeaponFX(Dt);UpdateGroundCraters();DrawStrikeEffects();
+        UpdateAbilities();UpdateWeaponFX(Dt);DrawStrikeEffects();
     }
     if(Stage>=34) {
         PreviewElapsed+=Dt;
@@ -379,6 +420,7 @@ void ASiegeGameMode::ReviewAbilities() {
             if(IsPreviewImpact(Component))PreviewImpacts.Add(Timer);
         DrawStrikeEffects();
     }
+    UpdateGroundCraters();
     PreviousFrame=Now;
     const float CaptureAges[]={2.06f,2.67f,3.40f,5.35f,0.f,2.57f,5.86f,7.72f,9.85f,
         SiegeStrike::SunRayHit(SiegeStrike::SunGroundRayCount-8),
@@ -392,8 +434,11 @@ void ASiegeGameMode::ReviewAbilities() {
     if(!bCaptureCharge&&Stage==34&&BlackSunLaserAge>=0.f&&BlackSunLaserAge<SiegeStrike::SunCharge*.31f)return;
     if(!bCaptureCharge&&Stage==35&&BlackSunLaserAge>=0.f&&BlackSunLaserAge<SiegeStrike::SunImpact+.28f)return;
     if(Stage==36&&BlackSunLaserAge>=0.f&&BlackSunLaserAge<SiegeStrike::SunImpact+.88f)return;
-    if(Stage==38&&FireLaserAge>=0.f&&FireLaserAge<.66f)return;
-    if(Stage==39&&BlackSunLaserAge>=0.f&&BlackSunLaserAge<SiegeStrike::SunImpact+BlackSunLaserDarkenEnd+.25f)return;
+    if((Stage==38||Stage==43)&&FireLaserAge>=0.f&&FireLaserAge<.66f)return;
+    const bool bCaptureSalvoEnd=Stage==39&&!bCapturedSalvoEnd&&
+        BlackSunLaserAge>=SiegeStrike::SunImpact+BlackSunLaserFinalImpact+.18f;
+    if(!bCaptureSalvoEnd&&Stage==39&&BlackSunLaserAge>=0.f&&
+        BlackSunLaserAge<SiegeStrike::SunImpact+BlackSunLaserDarkenEnd+.25f)return;
 #if WITH_EDITOR
     if(Stage==30&&GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())return;
 #endif
@@ -427,6 +472,11 @@ void ASiegeGameMode::ReviewAbilities() {
     const FEdgeDocks Docks(Height/Scale,BuildTowerCount,AbilityProgress.Learned.Num());
     const auto Click=[&](FVector2D Point){PreviewPointer=Point*Scale;PreviewClick=true;};
     const auto Shot=[&](const TCHAR* Name){FScreenshotRequest::RequestScreenshot(Dir/Name,true,false);};
+    if(bCaptureSalvoEnd) {
+        bCapturedSalvoEnd=true;
+        Shot(TEXT("BlackSunLaserAfterLastImpact.png"));
+        return;
+    }
     if(bCaptureCharge) {
         if(PreviewChargeFrame==OrbitFrame||PreviewChargeFrame==OrbitFrame+1) {
             FRotator Orbit=CameraOrbit;
@@ -445,12 +495,16 @@ void ASiegeGameMode::ReviewAbilities() {
         const float SunWidth=bVisibleSun?SunSize.X:0.f;
         if(PreviewChargeFrame==0) {
             PreviewSunStartWidth=SunWidth;
+            PreviewBeamAudio=BlackSunOverheadAudio.Get();
             Check(TEXT("the violet sun is visible as the charge starts"),bVisibleSun);
         }
         if(PreviewChargeFrame==UE_ARRAY_COUNT(PreviewChargeAges)-1)
             Check(TEXT("the violet sun grows with the charging sphere"),PreviewSunStartWidth>0.f&&SunWidth>2.f*PreviewSunStartWidth);
-        if(PreviewChargeFrame==OrbitFrame)
+        if(PreviewChargeFrame==OrbitFrame) {
             Check(TEXT("the violet sun keeps its spherical bounds when the camera orbits"),bVisibleSun);
+            Check(TEXT("the same beam audio component plays throughout the spiral"),PreviewBeamAudio.IsValid()&&
+                PreviewBeamAudio.Get()==BlackSunOverheadAudio.Get()&&PreviewBeamAudio->IsPlaying());
+        }
         const auto* Glow=StrikeVisuals->GetProcMeshSection(3);
         constexpr int32 VerticesPerBeam=16;
         bool bArchiveHits=BlackSunOverheadHits.Num()==SiegeStrike::SunBeamCount;
@@ -788,6 +842,7 @@ void ASiegeGameMode::ReviewAbilities() {
         PreviewImpacts.Reset();
         PreviewElapsed=0.f;
         PreviewChargeFrame=0;
+        bCapturedSalvoEnd=false;
         PreviewSunStartWidth=0.f;
         CameraFocus={TerrainCenterX,0,0};
         const FVector Offset=CameraOrbit.Vector()*CameraZoom;
@@ -803,6 +858,15 @@ void ASiegeGameMode::ReviewAbilities() {
             FMath::IsNearlyEqual(BlackSunLaserAge,PreviewElapsed,.10f));
         Check(TEXT("overhead bursts schedule a short explosion sample"),
             BlackSunOverheadExplosionSounds.Num()==2&&BlackSunNextExplosionAudioTime>0.);
+        const auto* BeamAudio=BlackSunOverheadAudio.Get();
+        SetPaused(true);
+        const bool bAudioPaused=BeamAudio&&BeamAudio->GetPlayState()==EAudioComponentPlayState::Paused;
+        SetPaused(false);
+        Check(TEXT("the Black Sun beam audio pauses and resumes on the same component"),
+            bAudioPaused&&BeamAudio==BlackSunOverheadAudio.Get()&&BeamAudio->GetPlayState()==EAudioComponentPlayState::Playing);
+        Check(TEXT("the looping Black Sun audio follows a beam contact"),
+            BeamAudio&&BlackSunOverheadLoop&&BeamAudio->Sound==BlackSunOverheadLoop&&BlackSunOverheadLoop->IsLooping()&&
+            !BlackSunOverheadHits.IsEmpty()&&BeamAudio->GetComponentLocation().Equals(BlackSunOverheadHits[0]->GetComponentLocation()));
         float Opacity=0.f;
         const auto* Collection=BlackSunBeamParameters?GetWorld()->GetParameterCollectionInstance(BlackSunBeamParameters):nullptr;
         const auto* LegacyShafts=StrikeVisuals->GetProcMeshSection(SiegeStrike::SunShaftTextureSection);
@@ -816,20 +880,24 @@ void ASiegeGameMode::ReviewAbilities() {
         break;
     }
     case 35: {
-        const int32 FireProjectiles=Algo::CountIf(ActiveCombatExplosions,[&](const auto& Item) {
+        const int32 VioletProjectiles=Algo::CountIf(ActiveCombatExplosions,[&](const auto& Item) {
             return IsFireLaserAtScale(Item.Key,FireLaserProjectile,BlackSunLaserEffectScale*.8f)&&
-                !HasVioletTint(Item.Key);
+                HasVioletTint(Item.Key);
         });
         const auto* Energy=StrikeVisuals->GetProcMeshSection(0);
         const auto* Shafts=StrikeVisuals->GetProcMeshSection(SiegeStrike::SunShaftTextureSection);
         const auto* Sun=StrikeVisuals->GetProcMeshSection(1);
         Check(TEXT("the violet sun stays visible as the salvo launches"),Sun&&Sun->bSectionVisible);
+        Check(TEXT("the Black Sun beam loop stops when the spiral ends"),!BlackSunOverheadAudio);
         Check(TEXT("the preview fires its reduced Niagara trail with its mesh core and no orbital plasma ribbon"),
-            FireProjectiles>0&&!BlackSunLaserCores.IsEmpty()&&BlackSunLaserCores[0]->IsVisible()&&
+            VioletProjectiles>0&&!BlackSunLaserCores.IsEmpty()&&BlackSunLaserCores[0]->IsVisible()&&
             (!Energy||!Energy->bSectionVisible)&&(!Shafts||!Shafts->bSectionVisible)&&
             BlackSunOverheadBeams.IsEmpty()&&BlackSunOverheadHits.IsEmpty()&&PreviewImpacts.IsEmpty());
-        Check(TEXT("the first Black Sun rays and trails use the original fire palette"),
-            FireProjectiles>0&&!BlackSunLaserCores.IsEmpty()&&!HasVioletTint(BlackSunLaserCores[0]));
+        Check(TEXT("the Black Sun rays and trails launch violet and the Fire Laser keeps its own core material"),
+            VioletProjectiles>0&&BlackSunLaserCoreMaterial&&FireLaserCore->GetMaterial(0)!=BlackSunLaserCoreMaterial&&
+            !BlackSunLaserCores.IsEmpty()&&Algo::AllOf(BlackSunLaserCores,[this](const auto& Core) {
+                return Core->GetMaterial(0)==BlackSunLaserCoreMaterial;
+            }));
         PreviewOverheadAudioEnd=BlackSunNextExplosionAudioTime;
         Shot(TEXT("BlackSunLaserFirstShots.png"));
         break;
@@ -839,30 +907,35 @@ void ASiegeGameMode::ReviewAbilities() {
             return IsPreviewImpact(Item.Key);
         });
         Check(TEXT("scaled Black Sun impacts overlap active projectiles"),Impacts>0&&!BlackSunLaserShots.IsEmpty());
+        Check(TEXT("the Black Sun preview leaves one crater during its salvo"),GroundCraters.Num()==1);
         Check(TEXT("salvo impacts schedule a distinct heavier explosion sample"),
             BlackSunFinalExplosionSound&&!BlackSunOverheadExplosionSounds.Contains(BlackSunFinalExplosionSound)&&
             BlackSunFinalExplosionSound->GetDuration()>1.f&&BlackSunNextExplosionAudioTime>PreviewOverheadAudioEnd);
-        const int32 VioletTails=Algo::CountIf(ActiveCombatExplosions,[&](const auto& Item) {
+        int32 SpentTails=0;
+        bool bTrailsMatchFlightPhase=true;
+        for(const auto& [Component,Timer]:ActiveCombatExplosions) {
+            if(!IsFireLaserAtScale(Component,FireLaserProjectile,BlackSunLaserEffectScale*.8f))continue;
             const bool bInFlight=BlackSunLaserShots.ContainsByPredicate([&](const auto& Shot) {
-                return Shot.Trail.Get()==Item.Key.Get();
+                return Shot.Trail.Get()==Component.Get();
             });
-            return IsFireLaserAtScale(Item.Key,FireLaserProjectile,BlackSunLaserEffectScale*.8f)&&
-                HasVioletTint(Item.Key)&&!bInFlight;
-        });
-        Check(TEXT("the spent Black Sun projectiles use the violet emission palette"),VioletTails>0);
+            SpentTails+=bInFlight?0:1;
+            bTrailsMatchFlightPhase&=HasVioletTint(Component)==bInFlight;
+        }
+        Check(TEXT("every Black Sun trail switches from violet to the fire palette on impact"),
+            SpentTails>0&&bTrailsMatchFlightPhase);
         const auto* Sun=StrikeVisuals->GetProcMeshSection(1);
         Check(TEXT("the violet sun remains visible through the salvo impacts"),Sun&&Sun->bSectionVisible);
         const int32 AirImpacts=Algo::CountIf(ActiveCombatExplosions,[&](const auto& Item) {
-            if(!IsFireLaserAtScale(Item.Key,BlackSunLaserImpact,PreviewAirImpactScale))return false;
+            if(HasVioletTint(Item.Key)||!IsFireLaserAtScale(Item.Key,BlackSunLaserImpact,PreviewAirImpactScale))return false;
             const FVector Position=Item.Key->GetComponentLocation();
             return Position.Z>WorldAt(Position.X,Position.Y,150.f).Z;
         });
-        Check(TEXT("violet airborne and ground Black Sun explosions use 80 percent of their previous scale"),
+        Check(TEXT("airborne and ground Black Sun explosions use the fire palette at 80 percent of their previous scale"),
             AirImpacts>0&&Impacts>AirImpacts);
         for(const auto* System:{FireLaserShockwave.Get(),FireLaserSparks.Get(),FireLaserSmoke.Get()}) {
-            Check(TEXT("the ground impact uses 80 percent of its previous scale for shockwave, sparks and smoke"),
+            Check(TEXT("ground impact particles keep the fire palette and use 80 percent of their previous scale"),
                 Algo::CountIf(ActiveCombatExplosions,[&](const auto& Item){
-                    return IsFireLaserAtScale(Item.Key,System,PreviewEffectScale);
+                    return !HasVioletTint(Item.Key)&&IsFireLaserAtScale(Item.Key,System,PreviewEffectScale);
                 })>0);
         }
         const auto* Shape=LoadObject<UTexture2DArray>(nullptr,
@@ -900,6 +973,7 @@ void ASiegeGameMode::ReviewAbilities() {
         Check(TEXT("the violet sun stays gone after the explosions"),Sun&&!Sun->bSectionVisible);
         Shot(TEXT("BlackSunPreviewAfterSalvo.png"));
         Check(TEXT("every Black Sun preview ray produces an explosion"),PreviewImpacts.Num()==BlackSunLaserRayCount);
+        Check(TEXT("the preview crater expires without new craters from later rays"),GroundCraters.IsEmpty());
         Check(TEXT("all preview projectiles finish the shorter salvo and clear their cores"),
             BlackSunLaserSalvoDuration<3.f&&
             BlackSunNextAirRay==BlackSunLaserAirRayCount&&BlackSunNextGroundRay==BlackSunLaserGroundRayCount&&
@@ -928,6 +1002,13 @@ void ASiegeGameMode::ReviewAbilities() {
     }
     case 41:
         Shot(TEXT("BlackSunImpactScaleComparison.png"));
+        break;
+    case 42:
+        ClearCombatExplosions();
+        Click(SiegeHUDStyle::FireLaserButton.GetCenter());
+        break;
+    case 43:
+        Shot(TEXT("FireLaserImpactReference.png"));
         break;
     default:
         UE_LOG(LogTemp,Display,TEXT("ABILITY REVIEW %dx%d: %s"),Width,Height,Passed?TEXT("PASS"):TEXT("FAIL"));

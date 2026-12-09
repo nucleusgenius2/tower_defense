@@ -1,0 +1,74 @@
+[
+  {
+    "asset": "asphalt_02",
+    "author": "Rob Tuytel",
+    "license": "CC0 1.0",
+    "url": "https://polyhaven.com/a/asphalt_02",
+    "size": [
+      2048,
+      2048
+    ],
+    "files": [
+      {
+        "file": "SummerAsphaltColor.jpg",
+        "sha256": "28f5ba8690553f192c0e5e1a5ff40f34765b4b93f4cc7059b1a3e9c795b6c28c"
+      },
+      {
+        "file": "SummerAsphaltNormal.jpg",
+        "sha256": "64dc04b1fc4288e1ceea00202ad581ef6e1715b12fd7a3e30c9d8b325772fa80"
+      },
+      {
+        "file": "SummerAsphaltARM.jpg",
+        "sha256": "ed70e88640e4ed51cf1c3e57cb20db26983599b20b867c2526439e3a2c849fea"
+      }
+    ]
+  },
+  {
+    "asset": "worn_asphalt",
+    "author": "Amal Kumar",
+    "license": "CC0 1.0",
+    "url": "https://polyhaven.com/a/worn_asphalt",
+    "size": [
+      2048,
+      2048
+    ],
+    "files": [
+      {
+        "file": "SummerWornAsphaltColor.jpg",
+        "sha256": "8313d3f8d25515d6ef0be59d461cdeb0feb484694eae385711ecf688c0afa4de"
+      },
+      {
+        "file": "SummerWornAsphaltNormal.jpg",
+        "sha256": "dcbd83e1ad67ce9b95b0e0d3ca0e900ec5564edd4b80cc63d957616f28cf7d3e"
+      },
+      {
+        "file": "SummerWornAsphaltARM.jpg",
+        "sha256": "82e4e37bf67f0f5cbd3bd534ac617eef17e536b612beea7948cae53067c1cd66"
+      }
+    ]
+  },
+  {
+    "asset": "asphalt_track",
+    "author": "Dimitrios Savva",
+    "license": "CC0 1.0",
+    "url": "https://polyhaven.com/a/asphalt_track",
+    "size": [
+      2048,
+      2048
+    ],
+    "files": [
+      {
+        "file": "SummerTrackColor.jpg",
+        "sha256": "742d1d79560bd661d5871afc857e981e25dcd563bfd24385cbd063ebcaeef06c"
+      },
+      {
+        "file": "SummerTrackNormal.jpg",
+        "sha256": "33e5f2d8af1e23653b7849cf3e45830cd36e81fb3614c9065c2708ea1ff846e2"
+      },
+      {
+        "file": "SummerTrackARM.jpg",
+        "sha256": "064f8469a0f9e2a9581551926f02eb760992a9b3e2a3890ec6f6ac00d582944a"
+      }
+    ]
+  }
+]

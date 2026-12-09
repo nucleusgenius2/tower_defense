@@ -311,7 +311,6 @@ void ASiegeGameMode::UpdateAbilities() {
                 ++Area.SunGroundContacts;
                 const FVector Position=SunRayContact(Area.Center,Ray);
                 SpawnSunContact(Position,Ray,false);
-                if(Ray%3==0)SpawnGroundCrater(Position,57.f);
                 if(Area.bExpandedSun)ApplySunBlastDamage(Area,FVector2D(Position),SunGroundSplashRadius,.55f);
             }
         }
@@ -342,7 +341,7 @@ void ASiegeGameMode::SpawnSunBeamBursts(FSiegeAbilityArea& Area,float Age,bool b
                     if(PlayBlackSunPreviewExplosion(BlackSunOverheadExplosionSounds[BlackSunNextOverheadSound],Position,.72f))
                         BlackSunNextOverheadSound=(BlackSunNextOverheadSound+1)%BlackSunOverheadExplosionSounds.Num();
                 }
-                if(!bVioletPreview&&Area.bExpandedSun)ApplySunBlastDamage(Area,At,SunOrbitalSplashRadius,.50f);
+                if(Area.bExpandedSun&&!Finished)ApplySunBlastDamage(Area,At,SunOrbitalSplashRadius,.50f);
             }
         }
     }
@@ -375,12 +374,13 @@ void ASiegeGameMode::ImpactAbility(const FSiegeAbilityArea& Area,int32 Impact) {
     }
 
     const FVector Position=WorldAt(Center.X,Center.Y,12);
-    switch(Area.Ability) {
-    case E::Artillery: SpawnGroundCrater(Position,108.f); break;
-    case E::Bombardment: SpawnGroundCrater(Position,Impact%3==0?102.f:82.f); break;
-    case E::BlackSun: SpawnGroundCrater(Position,Impact==0?184.f:120.f); break;
-    case E::NuclearStrike: SpawnGroundCrater(Position,215.f); break;
-    default: break;
+    if(Scattered&&Impact==Spec.Impacts-1) {
+        const float CraterRadius=Area.Ability==E::Artillery?240.f:480.f;
+        SpawnGroundCrater(WorldAt(Area.Center.X,Area.Center.Y,12.f),CraterRadius);
+    } else if(Area.Ability==E::BlackSun&&Impact==0) {
+        SpawnGroundCrater(Position,SiegeStrike::SunCraterRadius);
+    } else if(Area.Ability==E::NuclearStrike) {
+        SpawnGroundCrater(Position,215.f);
     }
     if(Area.Ability==E::NuclearStrike) {
         SpawnCombatExplosion(VeteranArtilleryExplosion,Position,2.3f);

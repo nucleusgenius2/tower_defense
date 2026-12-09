@@ -28,17 +28,21 @@ foreach($match in [regex]::Matches($runtime,'TEXT\("((?:PBR|Platforms|Effects|UI
     if(-not $expected.ContainsKey($relative)){throw "Explicit runtime art is not inventoried: $relative"}
 }
 $registryRefs=@{}
+$importMetadataRefs=@{}
 # Imported UE packages can encode numeric FName suffixes separately. A byte
 # text scan then sees ff_flow24 where the actual package is ff_flow24_2.
 # Use the importer-recorded Asset Registry graph for hash-matched native assets.
-foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/CinematicFX/Source.json','Content/BeamPack/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json')) {
+foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/CinematicFX/Source.json','Content/BeamPack/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json','Content/Cliff_Rock_Pack01/Source.json')) {
     if(-not $expected.ContainsKey($recordPath)){continue}
     $record=Get-Content -LiteralPath $expected[$recordPath] -Raw | ConvertFrom-Json
     foreach($asset in $record.files) {
-        if($null -eq $asset.PSObject.Properties['registry_dependencies']){continue}
+        $hasRegistry=$null -ne $asset.PSObject.Properties['registry_dependencies']
+        $hasMetadata=$null -ne $asset.PSObject.Properties['import_metadata_paths']
+        if(!$hasRegistry -and !$hasMetadata){continue}
         if(-not $expected.ContainsKey($asset.file)){throw "Native asset is not inventoried: $($asset.file)"}
         if((Get-FileHash -LiteralPath $expected[$asset.file] -Algorithm SHA256).Hash -ne $asset.sha256){throw "Native asset dependency record is stale: $($asset.file)"}
-        $registryRefs[$asset.file]=@($asset.registry_dependencies)
+        if($hasRegistry){$registryRefs[$asset.file]=@($asset.registry_dependencies)}
+        if($hasMetadata){$importMetadataRefs[$asset.file]=@($asset.import_metadata_paths)}
     }
 }
 foreach($relative in @($expected.Keys | Where-Object {$_ -like '*.uasset'})){
@@ -57,6 +61,7 @@ foreach($relative in @($expected.Keys | Where-Object {$_ -like '*.uasset'})){
             # Some importers also serialize the asset's destination folder.
             if($match.Value -eq $packageFolder){continue}
             $package=($match.Value -split '\.')[0]
+            if($importMetadataRefs.ContainsKey($relative) -and $package -cin $importMetadataRefs[$relative]){continue}
             $dependency='Content/'+$package.Substring(6)+'.uasset'
             if(-not $expected.ContainsKey($dependency)){throw "Uninventoried package dependency in ${relative}: $dependency"}
         }

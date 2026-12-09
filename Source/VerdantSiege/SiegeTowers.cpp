@@ -130,8 +130,7 @@ void ASiegeGameMode::FirePulseTower(FSiegePad& Pad,const FVector& Destination,fl
     const int32 MuzzleIndex=Pad.NextMuzzle;
     const FVector Muzzle=TowerMuzzle(Pad,MuzzleIndex);
     const float FlightTime=FMath::Max(.06f,float(FVector::Dist(Muzzle,Destination))/ShellSpeed);
-    const int32 Shell=MuzzleIndex==1?FSiegeEffect::BluePulseShell:FSiegeEffect::PulseShell;
-    Effects.Add_GetRef({Muzzle,Destination,FlightTime+Dt,FlightTime,Shell,TowerDamage(Pad)}).SourceTowerId=Pad.TowerId;
+    Effects.Add_GetRef({Muzzle,Destination,FlightTime+Dt,FlightTime,FSiegeEffect::PulseShell,TowerDamage(Pad)}).SourceTowerId=Pad.TowerId;
     Pad.ArtilleryOffset.Reset();
 
     constexpr float MuzzleLife=FSiegeEffect::PulseMuzzleDuration;

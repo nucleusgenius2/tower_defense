@@ -22,6 +22,10 @@ const FLinearColor RankGold(1,.73f,.12f),RankHighlight(1,.93f,.52f),RankOutline(
 constexpr float ResourceX=18,ResourceY=16,ResourceW=268,ResourceH=82;
 constexpr float WavesY=16,WavesH=62;
 
+FString ScatterLabel(float Radius) {
+    return TEXT("   ·   Разброс до ")+FString::SanitizeFloat(Radius,0).Replace(TEXT("."),TEXT(","));
+}
+
 const FLinearColor& DamageInk(float Multiplier) {
     static const FLinearColor ReducedDamage(FColor(166,166,166));
     return Multiplier<1.f?ReducedDamage:Multiplier>1.f?Danger:Gold;
@@ -541,20 +545,12 @@ void ASiegeHUD::DrawHUD() {
         for(float Size:{8.f,9.f,10.f,11.f,12.f,13.f,14.f,15.f,16.f,17.f,18.f,20.f,21.f,22.f,29.f,30.f,31.f})
             Text(Glyphs,0,-100,Size,Ivory);
         for(float Size:{14.f,16.f,17.f,18.f,19.f,20.f,22.f,24.f,31.f,35.f})Text(Glyphs,0,-100,Size,Ivory,false,true);
-        Rect(0,0,1600,H,GlassDark);
-        const float Y=H*.5f-76;
-        Frame(524,Y,552,152,Gold,1.f);
-        Text(TEXT("VERDANT SIEGE"),800,Y+26,35,Ivory,true,true);
-        Rect(652,Y+80,296,3,EdgeColor);
-        const float Slide=.5f+.5f*FMath::Sin(float(GetWorld()->GetRealTimeSeconds()*3.0));
-        Rect(652+Slide*244,Y+80,52,3,Gold);
-        Text(TEXT("Загрузка"),800,Y+92,15,Gold,true);
-        Text(Game->LoadingStatus,800,Y+117,13,Muted,true);
         return;
     }
     if(Game->DesignPhoto){VeteranMarkers();return;}
     float MX=-100,MY=-100;bool HasMouse=PlayerOwner->GetMousePosition(MX,MY);Mouse=FVector2D(MX/Scale,MY/Scale);WasClick=PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
     if(Game->PreviewPointer.X>=0){MX=Game->PreviewPointer.X;MY=Game->PreviewPointer.Y;HasMouse=true;Mouse=Game->PreviewPointer/Scale;WasClick=Game->PreviewClick;Game->PreviewClick=false;}
+    if(Game->ChooseMissionAtStartup){FrontEndMenu(H);return;}
     const bool MenuClick=WasClick;
     if(Game->MenuOpen){WasClick=false;HasMouse=false;}
     const float Bottom=H-172;
@@ -581,7 +577,13 @@ void ASiegeHUD::DrawHUD() {
         BlackSunLaserButton.GetSize().X,WeatherH,false,Game->CanPreviewBlackSunLaser())) {
         Game->PreviewBlackSunLaser();
     }
-    if(OverFireLaserButton||OverBlackSunLaserButton)WasClick=false;
+    const bool OverTankShotButton=FEdgeDocks::Contains(TankShotButton,Mouse);
+    if(MenuButton(TEXT("Танковый выстрел"),TankShotButton.Min.X,TankShotButton.Min.Y,
+        TankShotButton.GetSize().X,WeatherH,false,Game->CanPreviewTankShot())) {
+        Game->PreviewTankShot();
+    }
+    const bool OverPreviewButtons=OverFireLaserButton||OverBlackSunLaserButton||OverTankShotButton;
+    if(OverPreviewButtons)WasClick=false;
     const bool ShowBossAttack=!Game->Stress&&!Game->Finished&&Game->HasActiveKronex();
     const bool ShowWaveTimer=!ShowBossAttack&&!Game->Stress&&!Game->Finished&&Game->Wave==0;
     const float WavesW=ShowWaveTimer?478.f:(Game->Stress?216.f:374.f);
@@ -590,7 +592,7 @@ void ASiegeHUD::DrawHUD() {
     const bool OverWaves=Mouse.X>=WavesX&&Mouse.X<=WavesX+WavesW&&Mouse.Y>=WavesY&&Mouse.Y<=WavesY+WavePanelH;
     constexpr float ControlsX=1252,ControlW=156,ControlH=34,ControlsGap=10;
     const float SpeedX=ControlsX+ControlW+ControlsGap,ControlsY=H-145;
-    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverFireLaserButton||OverBlackSunLaserButton||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
+    bool OverUI=(Game->Selected>=0&&Mouse.X>=620&&Mouse.X<=1228&&Mouse.Y>=Bottom&&Mouse.Y<=Bottom+148)||OverResources||OverWeather||OverPreviewButtons||OverWaves||Docks.Covers(Mouse,ShowKronexAttack,Game->AbilityMenuOpen)
         ||(Mouse.X>=ControlsX&&Mouse.X<=SpeedX+ControlW&&Mouse.Y>=ControlsY&&Mouse.Y<=ControlsY+ControlH);
     const bool bPointerInWorld=HasMouse&&!OverUI;
     Game->UpdatePlacement(FVector2D(MX,MY),bPointerInWorld);
@@ -739,7 +741,7 @@ void ASiegeHUD::DrawHUD() {
             Spec.Splash>0?TEXT("По площади"):P.Kind==ASiegeGameMode::TeslaTower?TEXT("Оглушает экспериментальные цели"):TEXT("Одна цель");
         FString RangeText=FString::Printf(TEXT("Дальность %.0f   ·   %s"),ASiegeGameMode::TowerRange(P.Kind,P.Level),Targeting);
         if(P.Kind==ASiegeGameMode::PulseTower)RangeText+=FString::Printf(TEXT("   ·   Радиус %.0f"),Spec.Splash);
-        if(Spec.ScatterRadius>0.f)RangeText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
+        if(Spec.ScatterRadius>0.f)RangeText+=ScatterLabel(Spec.ScatterRadius);
         Text(RangeText,X+18,Y+78,11,Muted);
         if(P.Level<ASiegeGameMode::MaxTowerLevel) {
             const int32 Price=ASiegeGameMode::UpgradeCost(P.Level);
@@ -782,7 +784,7 @@ void ASiegeHUD::DrawHUD() {
         }
         if(Spec.Splash>0) {
             FString AreaText=FString::Printf(TEXT("Радиус поражения %.0f"),Spec.Splash);
-            if(Spec.ScatterRadius>0.f)AreaText+=FString::Printf(TEXT("   ·   Разброс до %.0f"),Spec.ScatterRadius);
+            if(Spec.ScatterRadius>0.f)AreaText+=ScatterLabel(Spec.ScatterRadius);
             Text(AreaText,X+20,Y+120,11,Muted);
         }
         Text(DamageText,X+52,Y+98,12,Ivory);

@@ -98,7 +98,7 @@ int32 ASiegeGameMode::KronexTargetPad(const FSiegeOrc& Unit) const {
     });
 }
 
-FRotator ASiegeGameMode::KronexRoadHeading(float X) {
+FRotator ASiegeGameMode::KronexRoadHeading(float X) const {
     return FVector(100.,RoadCenter(X+50.f)-RoadCenter(X-50.f),0.).Rotation();
 }
 
@@ -130,7 +130,7 @@ bool ASiegeGameMode::AimKronex(FSiegeOrc& Unit,const FSiegePad* Target,float Dt)
 
 bool ASiegeGameMode::UpdateKronexAttack(FSiegeOrc& Unit,float Dt) {
     if(Dt<=0.f)return Unit.KronexHoldingPosition;
-    if(Unit.KronexTowersBurned>=KronexTowerLimit) {
+    if(Unit.Position.X>=MissionLength()||Unit.KronexTowersBurned>=KronexTowerLimit) {
         AimKronex(Unit,nullptr,Dt);
         return false;
     }

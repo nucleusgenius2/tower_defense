@@ -1,0 +1,28 @@
+{
+  "source": "Realistic Looking Cliff and Rock Pack 4.27.zip (user-provided)",
+  "archiveSha256": "fe1ee9ee1ecd6cfa95f504eee48a552a998ba1592eef08590349f3ee81887914",
+  "notes": "Only the dependency closure of the twelve placed rock meshes. The original LODs and layered materials are retained. Texture source images and runtime limits are at most 2048 pixels per side.",
+  "files": [
+    {
+      "file": "Content/Cliff_Rock_Pack01/Textures/Tilable/snow_BC.uasset",
+      "sha256": "1941d375e7d38ea5c62607f1806e4db26cb47c3c1e4578f67b67153da2ff9cc9",
+      "import_metadata_paths": [
+        "/Game/Materials_and_Textures/textures/Landscape_tex/snow_BC"
+      ]
+    },
+    {
+      "file": "Content/Cliff_Rock_Pack01/Textures/Tilable/snow_N.uasset",
+      "sha256": "e07ec1c6e244ff85889556ce8112b4d9beca761add0ad6ec889bfb9bd762401c",
+      "import_metadata_paths": [
+        "/Game/Materials_and_Textures/textures/Landscape_tex/snow_N"
+      ]
+    },
+    {
+      "file": "Content/Cliff_Rock_Pack01/Textures/Tilable/snow_ORM.uasset",
+      "sha256": "5d96991310cbcccb10ac49817b4825d03fc164ac8bbf2bbdbeb49ab432670c1d",
+      "import_metadata_paths": [
+        "/Game/Materials_and_Textures/textures/Landscape_tex/snow_ORM"
+      ]
+    }
+  ]
+}

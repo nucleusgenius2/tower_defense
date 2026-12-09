@@ -1,6 +1,7 @@
 # Назначение: запуск игры с перенаправлением временных данных, DDC и файловых операций C: на F:.
-param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[switch]$MotionReview,[switch]$MenuReview,[switch]$AbilityReview,[switch]$CombatReview,[switch]$LightReview,[switch]$NativeReview,[switch]$VeteranReview,[switch]$Windowed,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='',[string]$ProjectRoot='',[switch]$Standard)
+param([switch]$Verify,[switch]$PrepareOnly,[switch]$Hidden,[switch]$Stress,[switch]$Review,[switch]$MotionReview,[switch]$MenuReview,[switch]$MissionReview,[switch]$AbilityReview,[switch]$CombatReview,[switch]$LightReview,[switch]$NativeReview,[switch]$VeteranReview,[switch]$Windowed,[ValidateRange(0,2)][int]$Mission=0,[int]$Width=1600,[int]$Height=1000,[string]$EngineRoot='F:/UE_5.8',[string]$OutputRoot='',[string]$CaptureStartup='',[string]$ProjectRoot='',[switch]$Standard)
 $ErrorActionPreference='Stop'
+if($MissionReview -and !$OutputRoot) { throw 'Mission review requires an isolated -OutputRoot on F: for test saves.' }
 $projectRoot=if($ProjectRoot){[IO.Path]::GetFullPath($ProjectRoot)}else{Split-Path -Parent $PSScriptRoot}
 $launchRoot=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{Join-Path $projectRoot 'Saved/Runtime'}
 foreach($path in @($projectRoot,$launchRoot,$EngineRoot)) {
@@ -29,12 +30,14 @@ $arguments=@(
 if($Windowed -or $Hidden) { $arguments+=@('-windowed',"-ResX=$Width","-ResY=$Height") }
 else { $arguments+=@('-fullscreen','-ResX=0','-ResY=0') }
 if($Verify){$arguments+='-SiegeVerify'}
+if($Mission){$arguments+="-SiegeMission=$Mission"}
 if(!$Standard){$arguments+='-SiegeTest'}
 if($Hidden){$arguments+=@('-RenderOffScreen','-ForceRes')}
 if($Stress) { $arguments+='-SiegeStress' }
 if($Review) { $arguments+='-SiegeReview' }
 if($MotionReview) { $arguments+='-SiegeVegetationMotion' }
 if($MenuReview) { $arguments+='-SiegeMenuReview' }
+if($MissionReview) { $arguments+='-SiegeMissionReview' }
 if($AbilityReview) { $arguments+='-SiegeAbilityReview' }
 if($CombatReview) { $arguments+='-SiegeCombatReview' }
 if($LightReview) { $arguments+='-SiegeLightReview' }

@@ -1,14 +1,18 @@
 #include "SiegeWorld.h"
+#include "SiegeMissionLoading.h"
+#include "SiegeVehicleRender.h"
 #include "SiegeHUDStyle.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Particles/ParticleSystemComponent.h"
+#include "ConvexVolume.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "UnrealClient.h"
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
@@ -63,8 +67,10 @@ void SiegeVerifyMenuUI(ASiegeGameMode& Game);
 ASiegeGameMode::ASiegeGameMode() {
     PrimaryActorTick.bCanEverTick=true;HUDClass=ASiegeHUD::StaticClass();DefaultPawnClass=nullptr;
     Crowd=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Horde"));
-    Crowd->SetCollisionEnabled(ECollisionEnabled::NoCollision);Crowd->SetCastShadow(false);Crowd->NumCustomDataFloats=3;
+    Crowd->SetCollisionEnabled(ECollisionEnabled::NoCollision);Crowd->SetCastShadow(false);Crowd->NumCustomDataFloats=4;
     Crowd->SetLightingChannels(true,false,true);
+    Crowd->SetMobility(EComponentMobility::Movable);
+    Crowd->SetHasPerInstancePrevTransforms(true);
     Crowd->SetRemoveSwap();
     Corpses=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Corpses"));
     Corpses->SetCollisionEnabled(ECollisionEnabled::NoCollision);Corpses->SetCastShadow(false);Corpses->NumCustomDataFloats=2;
@@ -121,37 +127,29 @@ ASiegeGameMode::ASiegeGameMode() {
     ShieldDome->SetVisibility(false);
     StrikeBombers=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("VirexSupportBombers"));
     StrikeBombs=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("VirexAircraftBombs"));
-    StrikeBombers->NumCustomDataFloats=2;
     for(auto* Part:{StrikeBombers.Get(),StrikeBombs.Get()}) {
         Part->SetMobility(EComponentMobility::Movable);
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Part->SetCanEverAffectNavigation(false);
     }
+    SiegeVehicleRender::Configure(*StrikeBombers,SiegeVehicleRender::ArmorMotionIndex);
     StrikeBombs->SetCastShadow(false);
     TankBodies=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterTanks"));
     TankBodies->SetLightingChannels(true,false,true);
-    TankBodies->SetMobility(EComponentMobility::Movable);
-    TankBodies->SetHasPerInstancePrevTransforms(true);
     HunterRoadWheels=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterRoadWheels"));
     HunterSprockets=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterSprockets"));
-    for(auto* Part : {TankBodies.Get(),HunterRoadWheels.Get(),HunterSprockets.Get()}) {
-        Part->SetCustomDepthStencilValue(1);
-        Part->NumCustomDataFloats=3; // Belt scroll, scorch and temporal responsiveness.
-    }
     TankLensGlows=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterLensGlows"));
     TankLensGlows->SetCastShadow(false);
     HunterWrecks=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HunterWrecks"));
     HunterWrecks->SetLightingChannels(true,false,true);
     HunterWrecks->NumCustomDataFloats=1;
     Copters=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("AirborneCopters"));
-    Copters->NumCustomDataFloats=2;
     CopterUpperRotors=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CopterUpperRotors"));
     CopterLowerRotors=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CopterLowerRotors"));
-    for (auto* Part : {HunterRoadWheels.Get(), HunterSprockets.Get(), Copters.Get(),
-                        CopterUpperRotors.Get(), CopterLowerRotors.Get()}) {
+    for(auto* Part : {TankBodies.Get(),HunterRoadWheels.Get(),HunterSprockets.Get(),Copters.Get(),
+                     CopterUpperRotors.Get(),CopterLowerRotors.Get()}) {
         Part->SetLightingChannels(true,false,true);
-        Part->SetMobility(EComponentMobility::Movable);
-        Part->SetHasPerInstancePrevTransforms(true);
+        SiegeVehicleRender::Configure(*Part,SiegeVehicleRender::ArmorMotionIndex);
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Part->SetCanEverAffectNavigation(false);
     }
@@ -160,8 +158,46 @@ ASiegeGameMode::ASiegeGameMode() {
     CombatSmoke->SetCastShadow(false);Missiles->SetCastShadow(false);
 }
 
+void ASiegeGameMode::InitGame(const FString& MapName,const FString& Options,FString& ErrorMessage) {
+    Super::InitGame(MapName,Options,ErrorMessage);
+    const TCHAR* CommandLine=FCommandLine::Get();
+    int32 LaunchMission=0;
+    FParse::Value(CommandLine,TEXT("SiegeMission="),LaunchMission);
+    const int32 Requested=UGameplayStatics::GetIntOption(Options,TEXT("SiegeMission"),LaunchMission);
+    Mission=Requested==2?2:1;
+    StartupSaveSlot=UGameplayStatics::GetIntOption(Options,TEXT("SiegeLoad"),INDEX_NONE);
+    if(IsSummerPass()) {
+        NX=FMath::CeilToInt(MissionLength()/Grid);
+        NavHalfWidth=FirstNavHalfWidth*2.f+200.f;
+        NY=FMath::RoundToInt(2.f*NavHalfWidth/Grid);
+        CameraFocus=FVector(MissionLength()*.5f,-510.,110.);
+    }
+    const bool Review=FParse::Param(CommandLine,TEXT("SiegeVerify"))||FParse::Param(CommandLine,TEXT("SiegeReview"))||
+        FParse::Param(CommandLine,TEXT("SiegeVegetationMotion"))||FParse::Param(CommandLine,TEXT("SiegeCombatReview"))||
+        FParse::Param(CommandLine,TEXT("SiegeLightReview"))||FParse::Param(CommandLine,TEXT("SiegeVeteranReview"))||
+        FParse::Param(CommandLine,TEXT("SiegeMenuReview"))||FParse::Param(CommandLine,TEXT("SiegeAbilityReview"))||
+        FParse::Param(CommandLine,TEXT("SiegeStress"))||FCString::Strifind(CommandLine,TEXT("-SiegeStartupScreenshot="));
+    ChooseMissionAtStartup=Requested==0&&!Review;
+    if(ChooseMissionAtStartup) {
+        MenuOpen=true;
+        MenuScreen=MainMenu;
+    }
+}
+
 void ASiegeGameMode::BeginPlay() {
     Super::BeginPlay();
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    PC->bShowMouseCursor=true;
+    AddTickPrerequisiteActor(PC);
+    FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
+    if(auto* Viewport=GetWorld()->GetGameViewport()) Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
+    if(ChooseMissionAtStartup) {
+        ReadyToPlay=true;
+        UE_LOG(LogTemp,Display,TEXT("Verdant Siege main menu ready before loading a mission."));
+        return;
+    }
+    using SiegeMissionLoading::EStage;
+    SiegeMissionLoading::SetTravelStage(EStage::Assets);
     // Stabilize subpixel terrain and vegetation during camera movement.
     // Apply these settings after user scalability settings.
     for(auto Setting:{TPair<const TCHAR*,float>(TEXT("r.AntiAliasingMethod"),AAM_TSR),
@@ -186,14 +222,18 @@ void ASiegeGameMode::BeginPlay() {
         Layer->SetStaticMesh(Plane);
     }
     TankLensGlows->SetStaticMesh(Plane);
-    CreateMaterials();CreateCombatMeshes();LoadNativeWeapons();LoadCombatExplosions();CreateTerrain();CreateScenery();CreateVegetation();
-    CreateSandPebbles();
+    CreateMaterials();CreateCombatMeshes();LoadNativeWeapons();LoadCombatExplosions();
+    SiegeMissionLoading::SetTravelStage(EStage::Terrain);
+    CreateTerrain();CreateScenery();CreateVegetation();
+    if(!IsSummerPass())CreateSandPebbles();
+    SiegeMissionLoading::SetTravelStage(EStage::World);
     RebuildNavigation();
     CreateWeather();
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
     Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=47;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    const FVector Eye(3150,4000,5700),Offset=Eye-CameraFocus;
+    const FVector Eye=IsSummerPass()?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
+    const FVector Offset=Eye-CameraFocus;
     CameraOrbit=Offset.Rotation();
     CameraZoom=Offset.Size();
     Camera->SetWorldLocationAndRotation(Eye,(-Offset).Rotation());
@@ -208,9 +248,14 @@ void ASiegeGameMode::BeginPlay() {
     Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0;
     Camera->PostProcessSettings.bOverride_AmbientOcclusionIntensity=true;Camera->PostProcessSettings.AmbientOcclusionIntensity=.8f;
     Camera->PostProcessSettings.bOverride_AmbientOcclusionRadius=true;Camera->PostProcessSettings.AmbientOcclusionRadius=95;
-    auto* PC=GetWorld()->GetFirstPlayerController();PC->bShowMouseCursor=true;PC->SetViewTarget(View);
+    PC->SetViewTarget(View);
     PrimeStrikeMaterials();
 #if WITH_EDITOR
+    // Draw the shared shot materials in view so the first preview has all three layers.
+    const FVector ShotWarmupPosition=WorldAt(CameraFocus.X,CameraFocus.Y,120.f);
+    const FQuat ShotWarmupRotation=FRotationMatrix::MakeFromXZ(Camera->GetRightVector(),-Camera->GetForwardVector()).ToQuat();
+    const FTransform ShotWarmup(ShotWarmupRotation,ShotWarmupPosition,FVector(.3));
+    for(auto* Layer : {WeaponFX.Get(),MuzzleFX.Get(),CombatSmoke.Get()})Layer->AddInstance(ShotWarmup);
     // Prime the fireball, volume and mesh decal shaders while the loading screen is visible.
     for (UNiagaraSystem* System : TankExplosionSystems) {
         SpawnCombatExplosion(System, WorldAt(CameraFocus.X, CameraFocus.Y, 75.f));
@@ -218,9 +263,6 @@ void ASiegeGameMode::BeginPlay() {
     SpawnArtilleryDust(WorldAt(CameraFocus.X, CameraFocus.Y, 0.f), .2f);
     SpawnGroundCrater(WorldAt(CameraFocus.X,CameraFocus.Y,0.f),57.f);
 #endif
-    AddTickPrerequisiteActor(PC);
-    FInputModeGameAndUI Input;Input.SetHideCursorDuringCapture(false);PC->SetInputMode(Input);
-    if(auto* Viewport=GetWorld()->GetGameViewport()) Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
     Notice=TEXT("Выберите башню в меню, наведите на платформу и нажмите ЛКМ.");NoticeTime=9;
     VerifyMode=FParse::Param(FCommandLine::Get(),TEXT("SiegeVerify"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeReview"))
         ||FParse::Param(FCommandLine::Get(),TEXT("SiegeVegetationMotion"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeLightReview"))||FParse::Param(FCommandLine::Get(),TEXT("SiegeVeteranReview"));
@@ -233,18 +275,27 @@ void ASiegeGameMode::BeginPlay() {
     int32 ConcretePads=0;
     TInlineComponentArray<UProceduralMeshComponent*> Foundations(this);
     for(const auto* Mesh:Foundations)ConcretePads+=Mesh->ComponentHasTag(TEXT("ConcreteFoundation"))?1:0;
-    UE_LOG(LogTemp,Display,TEXT("Verdant Siege ready: %d concrete platforms, continuous sandy rock terrain, %d navigation cells."),ConcretePads,NX*NY);
+    UE_LOG(LogTemp,Display,TEXT("Verdant Siege ready: mission %d, %d concrete platforms, %.0f cm length and %d navigation cells."),
+        Mission,ConcretePads,MissionLength(),NX*NY);
+    SiegeMissionLoading::SetTravelStage(EStage::Rendering);
+}
+
+void ASiegeGameMode::HideMissionLoadingOverlay() {
+    if(!MissionLoadingOverlay)return;
+    if(auto* Viewport=GetWorld()->GetGameViewport())
+        Viewport->RemoveViewportWidgetContent(MissionLoadingOverlay.ToSharedRef());
+    MissionLoadingOverlay.Reset();
 }
 
 int32 ASiegeGameMode::Cell(FVector2f P) const {
-    int32 X=FMath::Clamp(FMath::FloorToInt((P.X-MapEntranceX)/Grid),0,NX-1),Y=FMath::Clamp(FMath::FloorToInt((P.Y+800)/Grid),0,NY-1);return Y*NX+X;
+    int32 X=FMath::Clamp(FMath::FloorToInt((P.X-MapEntranceX)/Grid),0,NX-1),Y=FMath::Clamp(FMath::FloorToInt((P.Y+NavHalfWidth)/Grid),0,NY-1);return Y*NX+X;
 }
 
 void ASiegeGameMode::RebuildNavigation() {
     Distance.Init(MAX_int32,NX*NY);Blocked.SetNum(NX*NY);Directions.Init(FVector2f(0,0),NX*NY);Heads.Init(-1,NX*NY);
     TArray<int32> Queue;Queue.Reserve(NX*NY);
     for(int32 Y=0;Y<NY;++Y)for(int32 X=0;X<NX;++X) {
-        int32 I=Y*NX+X;float WX=MapEntranceX+(X+.5f)*Grid,WY=(Y+.5f)*Grid-800;
+        int32 I=Y*NX+X;float WX=MapEntranceX+(X+.5f)*Grid,WY=(Y+.5f)*Grid-NavHalfWidth;
         Blocked[I]=!Walkable(WX,WY,21);
         if(!Blocked[I] && X==NX-3) {Distance[I]=0;Queue.Add(I);}
     }
@@ -270,8 +321,12 @@ void ASiegeGameMode::RebuildNavigation() {
     }
 }
 
-float ASiegeGameMode::InfantryFileOffset(int32 Column) {
-    return (Column-(InfantryColumns-1)*.5f)*InfantrySpacing;
+float ASiegeGameMode::InfantryColumnSpacing() const {
+    return InfantrySpacing*(IsSummerPass()?2.f:1.f);
+}
+
+float ASiegeGameMode::InfantryFileOffset(int32 Column) const {
+    return (Column-(InfantryColumns-1)*.5f)*InfantryColumnSpacing();
 }
 
 void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap,float InfantrySpawnAdvance,float EntryX) {
@@ -302,8 +357,9 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap,float InfantrySpawnAd
         } else {
             bool FoundSpawn=false;
             for(int32 Try=0;Try<200;++Try) {
-                const float X=AcrossMap?Rng.FRandRange(55,4500):MapEntranceX+Rng.FRandRange(45,110);
-                const float Y=AcrossMap?Rng.FRandRange(-400,400):RoadCenter(X)+Rng.FRandRange(-105,105);
+                const float X=AcrossMap?Rng.FRandRange(55,MissionLength()-300.f):MapEntranceX+Rng.FRandRange(45,110);
+                const float Width=IsSummerPass()?2.f:1.f;
+                const float Y=AcrossMap?Rng.FRandRange(-400,400)*Width:RoadCenter(X)+Rng.FRandRange(-105,105)*Width;
                 O.Position=FVector2f(X,Y);
                 const int32 C=Cell(O.Position);
                 FoundSpawn=!Blocked[C]&&Distance[C]!=MAX_int32&&Walkable(X,Y,21);
@@ -436,10 +492,10 @@ float ASiegeGameMode::CopterFlightSpeed() const {
     return WaveFormation()==EWaveFormation::CombinedConvoy?InfantryMarchSpeed:CopterSpeed;
 }
 
-TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float FormationDepth) const {
+bool ASiegeGameMode::GetCameraFrustum(FConvexVolume& Frustum) const {
     int32 Width=0,Height=0;
     GetWorld()->GetFirstPlayerController()->GetViewportSize(Width,Height);
-    if(Width<=0||Height<=0)return {};
+    if(Width<=0||Height<=0)return false;
 
     const double TanHalfX=FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5));
     const double TanHalfY=TanHalfX*Height/Width;
@@ -448,22 +504,45 @@ TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float Formatio
     const FVector Up=Camera->GetUpVector();
     const FVector InwardNormals[]={Forward,Forward*TanHalfX+Right,Forward*TanHalfX-Right,
         Forward*TanHalfY+Up,Forward*TanHalfY-Up};
+    const FVector Eye=Camera->GetComponentLocation();
+    for(const FVector& Normal:InwardNormals)Frustum.Planes.Emplace(Eye,-Normal.GetSafeNormal());
+    Frustum.Init();
+    return true;
+}
+
+TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float FormationDepth) const {
+    FConvexVolume Frustum;
+    if(!GetCameraFrustum(Frustum))return {};
 
     // Bound the road lanes, full models and any rows behind the entry point.
-    const FVector Extent(250.+FormationDepth*.5,500.,400.);
+    const FVector Extent(250.+FormationDepth*.5,IsSummerPass()?720.:500.,400.);
     const float MinX=TerrainCenterX-TerrainRadius+FormationDepth+250.f;
     if(StartX<MinX)return {};
-    const FVector ToCenter=FVector(StartX-FormationDepth*.5,0.,300.)-Camera->GetComponentLocation();
+    const FVector Center(StartX-FormationDepth*.5,0.,300.);
     float NearestEntry=-MAX_flt;
-    for(const FVector& Normal:InwardNormals) {
-        const double FurthestPoint=FVector::DotProduct(Normal,ToCenter)+FVector::DotProduct(Normal.GetAbs(),Extent);
-        if(FurthestPoint<0.)return StartX;
-        if(Normal.X<=0.)continue;
+    for(const FPlane& Plane:Frustum.Planes) {
+        const double NearestPoint=Plane.PlaneDot(Center)-FVector::DotProduct(Plane.GetNormal().GetAbs(),Extent);
+        if(NearestPoint>0.)return StartX;
+        if(Plane.X>=0.)continue;
         // Leave room outside the frustum for the full models on the next frame.
-        const double ExitX=StartX-FurthestPoint/Normal.X;
-        if(ExitX>MinX)NearestEntry=FMath::Max(NearestEntry,static_cast<float>(ExitX)-25.f);
+        const double EntryX=StartX-NearestPoint/Plane.X;
+        if(EntryX>MinX)NearestEntry=FMath::Max(NearestEntry,static_cast<float>(EntryX)-25.f);
     }
     return NearestEntry>=MinX?TOptional<float>(NearestEntry):TOptional<float>();
+}
+
+bool ASiegeGameMode::HasExitedView(const FSiegeOrc& Unit,const FConvexVolume& Frustum) const {
+    FVector Center=EnemyLocation(Unit);
+    if(Unit.Kind==0) {
+        const FVector Up=Camera->GetUpVector();
+        Center=WorldAt(Unit.Position.X,Unit.Position.Y,4)+Up*42.;
+        const FVector Extent=(Camera->GetRightVector().GetAbs()+Up.GetAbs())*(50.*InfantrySpriteScale);
+        return !Frustum.IntersectBox(Center,Extent);
+    }
+    // Include the Hunter's hull and wheels, the copter's spinning rotors and Kronex's gun and stride.
+    if(IsTank(Unit.Kind))return !Frustum.IntersectBox(Center,FVector(145,85,110));
+    if(Unit.Kind==2)return !Frustum.IntersectBox(Center+FVector(0,0,40),FVector(80,96,44));
+    return !Frustum.IntersectSphere(Center,360.f);
 }
 
 void ASiegeGameMode::SpawnWaveRank(EWaveFormation Formation,int32 Count,float RankX) {
@@ -501,7 +580,8 @@ void ASiegeGameMode::SpawnWaveRank(EWaveFormation Formation,int32 Count,float Ra
         O.Health=bTank?TankMaxHealth(Wave):60+Wave*7;
         const float X=RankX+Slot.X+(bTank?0.f:Rng.FRandRange(-9,9));
         const float OffsetY=I<ConvoyTankSlots&&!bTank?Slot.Y*.62f:Slot.Y;
-        const float Y=RoadCenter(X)+Side*OffsetY+(bTank?0.f:Rng.FRandRange(-8,8));
+        const float LaneScale=IsSummerPass()?2.f:1.f;
+        const float Y=RoadCenter(X)+Side*OffsetY*LaneScale+(bTank?0.f:Rng.FRandRange(-8,8));
         O.Position={X,Y};
         Orcs.Add(O);++Alive;
     }
@@ -681,8 +761,10 @@ void ASiegeGameMode::Reset() {
     TankLensGlows->ClearInstances();
     MissileWakes.Reset();MissileWakeTime=0;NextMissileWakeId=0;
     ClearVehicleTrails();
-    bTankRenderTransformsMoved=false;
-    SetHunterDetailEnabled(false);
+    bVehicleRenderTransformsMoved=false;
+    bStrikeBombersMoved=false;
+    LastStrikeRenderTime.Reset();
+    UpdateVehicleDetail();
     HunterWrecks->ClearInstances();
     for(const auto& Mesh:KronexWreckMeshes) Mesh->ClearInstances();
     TankWrecks.Reset();
@@ -798,6 +880,8 @@ void ASiegeGameMode::Simulate(float Dt) {
     const bool RoadConvoy=IsRoadConvoy();
     const float FlightSpeed=CopterFlightSpeed();
     const bool InfantryFormation=!Stress&&Wave>0;
+    const float RoadEnd=MissionLength();
+    const float NavigationEnd=MapEntranceX+(NX-3)*Grid;
     TArray<int32,TInlineAllocator<32>> GroundTanks;
     if(!Stress)for(int32 I=0;I<Orcs.Num();++I) {
         if(Orcs[I].Alive&&IsTank(Orcs[I].Kind))GroundTanks.Add(I);
@@ -836,12 +920,14 @@ void ASiegeGameMode::Simulate(float Dt) {
             NextPositions[I]=O.Position;
             return;
         }
-        if((RoadConvoy&&O.Kind!=2)||O.Kind==FSiegeOrc::KronexKind) {
+        // Free-moving infantry leave the navigation field along the road once they reach its goal cells.
+        const bool bLeavingNavigation=!Stress&&!InfantryFormation&&O.Kind==0&&O.Position.X>=NavigationEnd;
+        if((RoadConvoy&&O.Kind!=2)||O.Kind==FSiegeOrc::KronexKind||bLeavingNavigation) {
             O.Slow=FMath::Max(0.f,O.Slow-Dt);
             float EndSpeed=InfantryMarchSpeed;
             float Advance=EndSpeed*Dt;
             if(O.Kind==FSiegeOrc::KronexKind) {
-                const bool bStopToScan=O.KronexTowersBurned<KronexTowerLimit;
+                const bool bStopToScan=O.Position.X<RoadEnd&&O.KronexTowersBurned<KronexTowerLimit;
                 const float Remaining=FMath::Max(.02f,static_cast<float>(O.KronexResumeDistance-O.TravelDistance));
                 const float BrakingSpeed=FMath::Sqrt(2.f*FKronexBoss::MarchAcceleration*Remaining);
                 const float Desired=bStopToScan?FMath::Min(InfantryMarchSpeed,FMath::Max(8.f,BrakingSpeed)):InfantryMarchSpeed;
@@ -878,7 +964,7 @@ void ASiegeGameMode::Simulate(float Dt) {
             const float Step=InfantryMarchSpeed*Dt;
             const float X=O.Position.X+Step;
             const float Offset=O.Position.Y-RoadCenter(O.Position.X);
-            const int32 Column=FMath::Clamp(FMath::RoundToInt((Offset-InfantryFileOffset(0))/InfantrySpacing),0,InfantryColumns-1);
+            const int32 Column=FMath::Clamp(FMath::RoundToInt((Offset-InfantryFileOffset(0))/InfantryColumnSpacing()),0,InfantryColumns-1);
             const float Y=RoadCenter(X)+FMath::FInterpConstantTo(Offset,InfantryFileOffset(Column),Dt,InfantryMarchSpeed);
             const FVector2f P(X,Y);
             if(Dt>0.f) {
@@ -936,6 +1022,10 @@ void ASiegeGameMode::Simulate(float Dt) {
             Infantry.Velocity=Infantry.InfantryHeading/Dt;
         }
     }
+    const float StressLoopX=RoadEnd*(4670.f/FirstMissionLength);
+    const float TerrainEnd=RoadEnd*.5f+TerrainRadius;
+    FConvexVolume Frustum;
+    const bool bHasFrustum=!Stress&&GetCameraFrustum(Frustum);
     for(int32 I=Orcs.Num()-1;I>=0;--I) {
         auto& O=Orcs[I];if(!O.Alive)continue;
         if(O.Kind==FSiegeOrc::KronexKind) {
@@ -945,7 +1035,10 @@ void ASiegeGameMode::Simulate(float Dt) {
             RecordVehicleTrail(O,NextPositions[I],Dt);
         }
         O.Position=NextPositions[I];
-        if(O.Position.X>4670) {
+        // A camera move must never count enemies that are still on the playable part of the road.
+        const bool bReachedExit=Stress?O.Position.X>StressLoopX:
+            O.Position.X>=RoadEnd&&(O.Position.X>=TerrainEnd||(bHasFrustum&&HasExitedView(O,Frustum)));
+        if(bReachedExit) {
             Lives=FMath::Max(0,Lives-1);
             if(UsesTestRules())Lives=MaxLives;
             if(Stress){O.Position.X=65;O.Position.Y=FMath::Clamp(O.Position.Y,-330.f,330.f);O.LastTrailX.Reset();O.LastVehicleRenderTransform.Reset();}
@@ -999,10 +1092,21 @@ void ASiegeGameMode::UpdateCrowd() {
     const FVector2f CameraForward(FVector2D(Camera->GetForwardVector()));
     const FVector Scale(InfantrySpriteScale);
     const float InfantryDamageHealth=(60.f+Wave*7.f)*3.f;
+    const bool bRenderInfantryMotion=!Paused&&!Finished&&!MenuOpen;
+    bInfantryRenderTransformsMoved=false;
     Transforms.SetNumUninitialized(Orcs.Num());
+    PreviousCrowdTransforms.SetNumUninitialized(Orcs.Num());
     for(int32 I=0;I<Orcs.Num();++I) {
         auto& O=Orcs[I];
+        const FVector Foot=WorldAt(O.Position.X,O.Position.Y,4);
+        Transforms[I]=FTransform(Billboard,Foot+CenterOffset,O.Kind==0?Scale:FVector(.00001));
+        PreviousCrowdTransforms[I]=Transforms[I];
         if(O.Kind==0) {
+            if(O.InfantrySpriteRow!=INDEX_NONE)Crowd->GetInstanceTransform(I,PreviousCrowdTransforms[I]);
+            const bool bMoving=bRenderInfantryMotion&&!O.Velocity.IsNearlyZero()&&
+                !Transforms[I].GetLocation().Equals(PreviousCrowdTransforms[I].GetLocation());
+            const float Responsiveness=bMoving?1.f:0.f;
+            bInfantryRenderTransformsMoved|=bMoving;
             // The atlas starts with the rear view, then turns clockwise on screen.
             FVector2f Heading=O.InfantryHeading;
             if(Heading.IsNearlyZero())Heading=O.Velocity;
@@ -1017,13 +1121,14 @@ void ASiegeGameMode::UpdateCrowd() {
                 O.InfantrySpriteRow=Row;
             }
             const float Damage=O.BurnUntil>GameTime||O.Health*10.f<InfantryDamageHealth?1.f:0.f;
-            if(Crowd->PerInstanceSMCustomData[I*Crowd->NumCustomDataFloats+2]!=Damage)
+            const int32 DataStart=I*Crowd->NumCustomDataFloats;
+            if(Crowd->PerInstanceSMCustomData[DataStart+2]!=Damage)
                 Crowd->SetCustomDataValue(I,2,Damage,false);
+            if(Crowd->PerInstanceSMCustomData[DataStart+3]!=Responsiveness)
+                Crowd->SetCustomDataValue(I,3,Responsiveness,false);
         }
-        const FVector Foot=WorldAt(O.Position.X,O.Position.Y,4);
-        Transforms[I]=FTransform(Billboard,Foot+CenterOffset,O.Kind==0?Scale:FVector(.00001));
     }
-    if(Transforms.Num())Crowd->BatchUpdateInstancesTransforms(0,Transforms,false,true,true);
+    if(Transforms.Num())Crowd->BatchUpdateInstancesTransforms(0,Transforms,PreviousCrowdTransforms,false,true,true);
     DrawInfantryBurns(Billboard);
     RefreshCombatMeshes();
 }
@@ -1233,8 +1338,11 @@ FVector ASiegeGameMode::CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,doubl
 }
 
 void ASiegeGameMode::ClampCameraFocus() {
-    CameraFocus.X=FMath::Clamp(CameraFocus.X,TerrainCenterX-900.,TerrainCenterX+900.);
-    CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-650.,650.);
+    const double Center=MissionLength()*.5;
+    const double PanX=IsSummerPass()?2470.:900.;
+    const double PanY=IsSummerPass()?1330.:650.;
+    CameraFocus.X=FMath::Clamp(CameraFocus.X,Center-PanX,Center+PanX);
+    CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-PanY,PanY);
 }
 
 void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
@@ -1288,21 +1396,32 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
 
 void ASiegeGameMode::Tick(float Dt) {
     Super::Tick(Dt);FrameMilliseconds=FMath::Lerp(FrameMilliseconds,Dt*1000,.04f);
+    if(ChooseMissionAtStartup) {
+        if(FParse::Param(FCommandLine::Get(),TEXT("SiegeMissionReview")))VerifyMissionSelection();
+        else if(GetWorld()->GetFirstPlayerController()->WasInputKeyJustPressed(EKeys::Escape))ToggleMenu();
+        return;
+    }
     if(!ReadyToPlay) {
+        if(!MissionLoadingOverlay) {
+            if(auto* Viewport=GetWorld()->GetGameViewport()) {
+                MissionLoadingOverlay=SiegeMissionLoading::MakeWarmupScreen(FText::FromString(MissionTitle(Mission)));
+                Viewport->AddViewportWidgetContent(MissionLoadingOverlay.ToSharedRef());
+            }
+        }
 #if WITH_EDITOR
         if(CombatExplosionsCompiling()||(GShaderCompilingManager&&GShaderCompilingManager->IsCompiling())||
             FAssetCompilingManager::Get().GetNumRemainingAssets()>0) {
-            LoadingStatus=TEXT("Подготовка материалов и текстур");
             StartupFenceQueued=false;StartupStableFrames=0;return;
         }
 #endif
-        LoadingStatus=TEXT("Подготовка сцены");
         if(!StartupFenceQueued) {
             StartupRenderFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
             StartupFenceQueued=true;return;
         }
         if(!StartupRenderFence.IsFenceComplete()||++StartupStableFrames<3)return;
         WeaponFX->ClearInstances();ProjectileCores->ClearInstances();NativeTracers->ClearInstances();NativeParticlesUsed.Reset();FinishNativeWeapons();
+        MuzzleFX->ClearInstances();
+        CombatSmoke->ClearInstances();
         HellcoreProjectiles->ClearInstances();
         TankDamageFire->ClearInstances();
         TankDamageSmoke->ClearInstances();
@@ -1315,12 +1434,19 @@ void ASiegeGameMode::Tick(float Dt) {
         DrawStrikeEffects();
         PuddleMesh->SetVisibility(false);
         ReadyToPlay=true;
+        if(StartupSaveSlot!=INDEX_NONE) {
+            const int32 Slot=StartupSaveSlot;
+            StartupSaveSlot=INDEX_NONE;
+            if(!LoadSlot(Slot)){MenuOpen=true;OpenSaveMenu(true);MenuMessage=TEXT("Не удалось загрузить сохранение.");}
+        }
+        HideMissionLoadingOverlay();
         UE_LOG(LogTemp,Display,TEXT("Startup resources ready: shaders, textures, scene and build icons prepared before gameplay."));
         return;
     }
     UpdateWeather(Dt);
     UpdateArtilleryDust(FMath::Min(Dt,.05f)*Speed);
     NoticeTime=FMath::Max(0.f,NoticeTime-Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("SiegeMissionReview"))){VerifyMissionSelection();return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeMenuReview"))){SiegeVerifyMenuUI(*this);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeAbilityReview"))){ReviewAbilities();return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("SiegeCombatReview"))){ReviewCombat();return;}
@@ -1365,6 +1491,10 @@ void ASiegeGameMode::Tick(float Dt) {
         UpdateWeaponFX(SimDt);
         UpdateWaveProgress(FMath::Min(Dt,.25f));
         if(Finished) {
+            if(TankShotPreviewAge>=0.f) {
+                ClearTankShotPreview();
+                UpdateWeaponFX(0.f);
+            }
             StopKronexBeamAudio();
             SetTowerCommand(ESiegeTowerCommand::None);
             CancelAbilityInput();
@@ -1380,8 +1510,8 @@ void ASiegeGameMode::Tick(float Dt) {
             (!CorpseExpirations.IsEmpty()||!TankWrecks.IsEmpty()||!TankBurnSmoke.IsEmpty()||!KronexDebris.IsEmpty()||!GroundCraters.IsEmpty()||
              Orcs.ContainsByPredicate([this](const FSiegeOrc& O) { return O.BurnUntil>GameTime; }));
         if(bFinishedEffects)GameTime+=SimDt;
-        if(bCameraMoved||bFinishedEffects)UpdateCrowd();
-        else if(bTankRenderTransformsMoved)RefreshCombatMeshes();
+        if(bCameraMoved||bFinishedEffects||bInfantryRenderTransformsMoved)UpdateCrowd();
+        else if(bVehicleRenderTransformsMoved)RefreshCombatMeshes();
         if(bCameraMoved){DrawVehicleTrails();UpdateWeaponFX(0);}
     }
     if(!Paused)UpdateGroundCraters();
