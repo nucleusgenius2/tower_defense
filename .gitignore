@@ -3,6 +3,7 @@ Intermediate/
 DerivedDataCache/
 Saved/
 .task/
+/.task-tmp/
 .vs/
 *.sln
 *.suo
