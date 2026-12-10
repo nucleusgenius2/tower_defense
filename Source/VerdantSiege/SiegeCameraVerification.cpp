@@ -159,7 +159,6 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const FTransform SavedTransform=Camera->GetComponentTransform();
     const FVector MapCenter(MissionLength()*.5,0,0);
     const FVector2D PanLimit(Mission==1?900.:2470.,IsRockyDesert()?1871.25:IsPassMission()?1330.:650.);
-    const double MaxZoom=IsDesertMission()?DesertMaxCameraZoom:9200.;
     const auto ResetView=[&](double Zoom,double Pitch,double Yaw) {
         CameraFocus=MapCenter;
         CameraOrbit=FRotator(Pitch,Yaw,0);
@@ -174,7 +173,7 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Idle.HasCursor=true;
     Idle.Cursor=FVector2D(Idle.Size.X*.5,Idle.Size.Y*.5);
 
-    const auto MoveWithKey=[&](const FKey& Key) {
+    const auto ViewWithKey=[&](const FKey& Key) {
         ResetView(7000,55,105);
         auto Input=Idle;
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
@@ -192,17 +191,23 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     for(int32 I=0;I<UE_ARRAY_COUNT(MovementKeys);++I) {
         ResetView(7000,55,105);
         const FTransform Start=Camera->GetComponentTransform();
-        const FTransform Arrow=MoveWithKey(ArrowKeys[I]);
-        const FTransform Letter=MoveWithKey(MovementKeys[I]);
+        const FTransform Arrow=ViewWithKey(ArrowKeys[I]);
+        const FTransform Letter=ViewWithKey(MovementKeys[I]);
         WasdMatchesArrows&=!Letter.GetLocation().Equals(Start.GetLocation(),.01)&&
             Letter.GetRotation().Equals(Start.GetRotation(),.000001)&&Letter.Equals(Arrow,.000001);
     }
     Check(TEXT("WASD moves in the same directions and at the same speed as the arrow keys with fixed rotation"),WasdMatchesArrows);
 
+    ResetView(7000,55,105);
+    const FTransform FixedView=Camera->GetComponentTransform();
+    const FTransform ViewWithQ=ViewWithKey(CameraLetterKey(EKeys::Q,0x10));
+    const FTransform ViewWithE=ViewWithKey(CameraLetterKey(EKeys::E,0x12));
+    Check(TEXT("Q and E leave the camera view fixed"),ViewWithQ.Equals(FixedView,.000001)&&ViewWithE.Equals(FixedView,.000001));
+
     bool DragWorks=true,StopsImmediately=true;
     double WorstPixelError=0;
     int32 DragCases=0;
-    for(double Zoom:{3600.,7000.,MaxZoom})for(double Pitch:{30.,55.,76.})
+    for(double Zoom:{MinCameraZoom,7000.,MaxCameraZoom})for(double Pitch:{30.,55.,76.})
     for(double Yaw:{0.,105.,180.,270.})for(float Dt:{1.f/30,1.f/60,1.f/144}) {
         ResetView(Zoom,Pitch,Yaw);
         auto Drag=Idle;Drag.Dragging=true;
@@ -255,11 +260,11 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
 
     for(int32 I=0;I<300;++I) ApplyCameraInput(Input,1.f/30);
     Check(TEXT("camera pan and zoom retain map bounds"),FMath::Abs(CameraFocus.X-MapCenter.X)<=PanLimit.X&&
-        FMath::Abs(CameraFocus.Y)<=PanLimit.Y&&CameraZoom>=3600&&CameraZoom<=MaxZoom);
+        FMath::Abs(CameraFocus.Y)<=PanLimit.Y&&CameraZoom==MinCameraZoom);
 
     const FVector2D PanDirections[]={FVector2D(-1,0),FVector2D(1,0),FVector2D(0,-1),FVector2D(0,1)};
     bool KeysStopAtBounds=true,DragStopsAtBounds=true;
-    for(double Zoom:{3600.,7000.,MaxZoom})for(const FVector2D& Direction:PanDirections) {
+    for(double Zoom:{MinCameraZoom,7000.,MaxCameraZoom})for(const FVector2D& Direction:PanDirections) {
         ResetView(Zoom,55,90);
         Input=Idle;Input.Keys=Direction;
         for(int32 I=0;I<300;++I) ApplyCameraInput(Input,.05f);
@@ -276,7 +281,16 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("mouse drag cannot pull the focus beyond any mission limit"),DragStopsAtBounds);
 
     if(IsDesertMission()) {
-        ResetView(3600.,55.,90.);
+        const FVector PassOffset(875.,4650.,7550.);
+        Check(TEXT("desert camera starts with the second mission's field of view, tilt, yaw and distance"),
+            Camera->FieldOfView==47.f&&SavedOrbit.Equals(PassOffset.Rotation(),.01)&&
+            FMath::IsNearlyEqual(SavedZoom,PassOffset.Size(),.01));
+        ResetView(7000.,SavedOrbit.Pitch,SavedOrbit.Yaw);
+        Input=Idle;Input.Wheel=-24.;
+        ApplyCameraInput(Input,1.f/60);
+        Check(TEXT("desert camera stops at the second mission's far zoom limit"),CameraZoom==9200.);
+
+        ResetView(MinCameraZoom,SavedOrbit.Pitch,SavedOrbit.Yaw);
         const FVector Offset=CameraOrbit.Vector()*CameraZoom;
         const auto CanInspect=[&](const FVector& Point) {
             CameraFocus=FVector(Point.X,Point.Y,SavedFocus.Z);

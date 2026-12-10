@@ -758,7 +758,7 @@ void ASiegeHUD::DrawHUD() {
     } else if(Game->AimedAbility!=ESiegeAbility::None) {
         Text(TEXT("ЛКМ — ПРИМЕНИТЬ    ПКМ / ESC — ОТМЕНА"),632,H-24,11,Gold);
     } else {
-        Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    Q/E — ПОВОРОТ    PGUP/PGDN — НАКЛОН"),632,H-24,11,Muted);
+        Text(TEXT("КРАЙ ЭКРАНА / СКМ — СДВИГ    КОЛЕСО — МАСШТАБ    PGUP/PGDN — НАКЛОН"),632,H-24,11,Muted);
     }
     if(Game->PreviewTooltip>=0)HoverBuild=Game->PreviewTooltip;
     if(HoverBuild>=0&&HoverBuild<ASiegeGameMode::TowerTypes) {

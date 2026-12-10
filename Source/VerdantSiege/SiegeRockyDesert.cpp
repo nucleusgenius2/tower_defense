@@ -27,7 +27,8 @@ constexpr float RouteSpacing=1620.f;
 constexpr float RidgeRise=119.f;
 constexpr float OutcropSetback=265.f;
 constexpr int32 SandReliefSize=256;
-constexpr float DemoMountainFront=-2600.f;
+constexpr float DemoMountainAdvance=750.f;
+constexpr float DemoMountainFront=-2600.f+DemoMountainAdvance;
 
 struct FDemoMountain {
     struct FMeshGroup {
@@ -55,6 +56,7 @@ struct FDemoMountain {
            Step.X<=0.f||Step.Y<=0.f||Reader.TotalSize()-Reader.Tell()<GridSize.X*GridSize.Y*FloatBytes)
             UE_LOG(LogTemp,Fatal,TEXT("Invalid Rocky Desert demo mountain height grid"));
 
+        Origin.Y+=DemoMountainAdvance;
         Heights.SetNumUninitialized(GridSize.X*GridSize.Y);
         Reader.Serialize(Heights.GetData(),Heights.Num()*FloatBytes);
         int32 GroupCount=0;
@@ -74,6 +76,7 @@ struct FDemoMountain {
                 FQuat4f Rotation;
                 Reader<<Position.X<<Position.Y<<Position.Z<<Rotation.X<<Rotation.Y<<Rotation.Z<<Rotation.W
                       <<Scale.X<<Scale.Y<<Scale.Z;
+                Position.Y+=DemoMountainAdvance;
                 Group.Instances.Emplace(FQuat(Rotation).GetNormalized(),FVector(Position),FVector(Scale));
             }
         }
@@ -223,53 +226,56 @@ float FormerRoadOffset(float X) {
 }
 
 float SouthernDuneHeight(float X,float RoadClearance) {
-    if(RoadClearance<=250.f||RoadClearance>=5720.f)return 0.f;
+    if(RoadClearance<=450.f||RoadClearance>=6800.f)return 0.f;
     struct FDune {
         FVector2f Center;
-        float HalfLength,Width,Rise,Angle,Curve;
+        FVector2f Along;
+        float HalfLength,WindwardWidth,Rise,Curve,RadiusSquared;
+
+        FDune(float AtX,float AtClearance,float Length,float Width,float Height,float Angle,float Bend)
+            :Center(AtX,AtClearance),Along(FVector2f(1.f,0.f).GetRotated(Angle)),
+             HalfLength(Length),WindwardWidth(Width),Rise(Height),Curve(Bend),
+             RadiusSquared(FMath::Square(Length+FMath::Max(Width,.48f*Width+Bend))) {}
     };
+    // Two near groups bend away from the terraces, with open sand between
+    // their tapering ends. Farther out, the crests run at different offsets.
     static const FDune Dunes[]={
-        {{-2650, 810},620,490, 73,24,162}, {{-1510, 680},660,440, 81,33,178},
-        {{ -440, 920},710,570, 91,29,187}, {{  750, 720},640,460, 71,22,153},
-        {{ 1910, 890},695,535, 95,31,198}, {{ 3080, 665},630,435, 75,21,166},
-        {{ 4110, 980},775,540,102,34,205}, {{ 5310, 760},670,490, 83,26,179},
-        {{ 6490, 955},760,525, 94,29,192}, {{ 7760, 690},690,480, 73,21,161},
-        {{ 8990, 915},740,530, 87,35,194}, {{10240, 740},650,470, 76,25,180},
-        {{11480, 980},730,550, 93,31,194}, {{12810, 800},720,510, 84,22,174},
+        {-2360,1120,1460, 960,206,21,270}, { -170, 820,1220, 920,218,14,310},
+        {  990,1280,1490,1040,274,24,340}, { 1850,1990,1100, 770,164,29,190},
+        { 3770, 830,1360, 950,248,14,360}, { 4990,1460,1370,1140,298,23,370},
+        { 6120, 890, 960, 730,148,19,225}, { 7360,1320,1550,1190,285,30,420},
+        { 9230, 890,1180, 900,183,17,260}, {10900,1360,1600,1160,275,26,430},
+        {12830, 940,1060, 850,179,20,245},
 
-        {{-2120,2050},780,620, 94,26,210}, {{ -900,2295},880,695,108,33,250},
-        {{  430,1890},790,590, 86,21,198}, {{ 1660,2360},845,630,113,31,242},
-        {{ 3010,1960},900,680,106,28,249}, {{ 4430,2365},870,645,111,34,230},
-        {{ 5730,1900},775,610, 88,22,207}, {{ 7030,2270},860,640,108,29,245},
-        {{ 8375,1880},790,610, 96,24,215}, {{ 9740,2310},890,670,111,32,240},
-        {{11110,1930},785,640, 92,25,205}, {{12470,2300},875,660,102,34,246},
+        {-2720,3060,1650,1260,279,30,415}, {-1130,2400,1340,1070,245,16,385},
+        {  440,3420,1720,1280,302,26,460}, { 2510,3460,1120, 980,214,21,345},
+        { 4020,2670,1460,1190,311,32,450}, { 5580,3420,1640,1250,275,17,385},
+        { 6730,2570,1090, 980,208,27,320}, { 8160,3500,1730,1350,324,20,485},
+        { 9950,2680,1460,1030,245,31,377}, {12230,3500,1810,1310,316,22,485},
 
-        {{-1880,3525},925,740, 89,31,264}, {{ -320,3700},960,750,100,23,259},
-        {{ 1200,3380},895,710, 94,29,231}, {{ 2750,3790},990,780,109,32,269},
-        {{ 4480,3450},915,705, 89,23,220}, {{ 6010,3855},950,735,103,34,256},
-        {{ 7510,3440},895,705, 86,24,224}, {{ 9050,3700},960,745, 95,30,260},
-        {{10630,3370},900,680, 87,23,233}, {{12200,3820},980,770,106,32,267},
+        {-1780,4700,1740,1260,273,21,435}, { 1170,5050,1820,1360,290,30,480},
+        { 3280,4690,1450,1110,216,17,355}, { 6140,5260,1810,1420,308,27,490},
+        { 8730,4730,1540,1150,265,24,385}, {11610,5120,1840,1460,297,31,500},
     };
     float Height=0.f;
     for(const FDune& Dune:Dunes) {
         const FVector2f Delta=FVector2f(X,RoadClearance)-Dune.Center;
-        const float Radius=Dune.HalfLength+Dune.Width+Dune.Curve;
-        if(Delta.SquaredLength()>FMath::Square(Radius))continue;
-        const FVector2f Along=FVector2f(1.f,0.f).GetRotated(Dune.Angle);
-        const float T=FVector2f::DotProduct(Delta,Along)/Dune.HalfLength;
-        const float Wings=1.f-FMath::SmoothStep(.14f,1.f,FMath::Abs(T));
+        if(Delta.SquaredLength()>Dune.RadiusSquared)continue;
+        const float T=FVector2f::DotProduct(Delta,Dune.Along)/Dune.HalfLength;
+        const float Wings=1.f-FMath::SmoothStep(.08f,1.f,FMath::Abs(T));
         if(Wings<=0.f)continue;
-        const float Across=FVector2f::CrossProduct(Along,Delta)-Dune.Curve*FMath::Square(T);
-        const float Width=Dune.Width*(Across>0.f?.49f:1.f)*FMath::Lerp(.58f,1.f,Wings);
+        const float Across=FVector2f::CrossProduct(Dune.Along,Delta)-Dune.Curve*FMath::Square(T);
+        const float Width=Dune.WindwardWidth*(Across>0.f?.48f:1.f)*FMath::Lerp(.55f,1.f,Wings);
         const float Profile=1.f-FMath::SmoothStep(0.f,Width,FMath::Abs(Across));
         const float Crest=Dune.Rise*Wings*Profile;
         // Blend the saddles where two crests overlap while keeping the open sand flat.
-        constexpr float BlendDepth=27.f;
+        constexpr float BlendDepth=48.f;
         const float Overlap=FMath::Max(0.f,1.f-FMath::Abs(Height-Crest)/BlendDepth);
         const float BlendWeight=FMath::SmoothStep(0.f,BlendDepth,FMath::Min(Height,Crest));
         Height=FMath::Max(Height,Crest)+.25f*BlendDepth*FMath::Square(Overlap)*BlendWeight;
     }
-    return Height*FMath::SmoothStep(250.f,550.f,RoadClearance);
+    return Height*FMath::SmoothStep(450.f,790.f,RoadClearance)*
+        (1.f-FMath::SmoothStep(5550.f,6800.f,RoadClearance));
 }
 
 float SandOnStone(float X,float Band) {
@@ -399,24 +405,33 @@ float ASiegeGameMode::DesertGroundHeight(float X,float Y) const {
     const float Relief=SandRelief(Wind/FVector2D(1120.,670.)+FVector2D(.21*Broad,.14*Sandbank))-.40f;
     const float ReliefGain=FMath::Lerp(2.f,9.f,Shoulder);
     const float RoadClearance=bSouthernSide?Y-DesertRoadCenter(X,Route)-DesertRoadHalfWidth:0.f;
-    const float DuneReliefMask=FMath::SmoothStep(260.f,680.f,RoadClearance);
+    const float Dunes=SouthernDuneHeight(X,RoadClearance);
     float SandDetail=Drift+Relief*ReliefGain;
-    if(bSouthernSide) {
-        // Rocky Desert used adaptive tessellation and this height map for the small sand ridges.
-        const FVector2D Warp(71.f*Broad+39.f*Sandbank,52.f*Sandbank-17.f*Broad);
-        const FVector2D SandUV=(Wind+Warp)/FVector2D(710.,505.);
-        const float DeepRelief=SandRelief(SandUV)-.394f;
-        const float FineRelief=SandRelief(SandUV.GetRotated(37.)*1.73+FVector2D(.27,.61))-.394f;
-        const float SourceRelief=45.f*(.81f*DeepRelief+.19f*FineRelief);
-        SandDetail=FMath::Lerp(SandDetail,SourceRelief,DuneReliefMask);
-    } else {
+    if(RoadClearance>260.f) {
+        // Match the material regions in RockyDesert.ush for the old, muted and full sand.
+        const double Region=.55*FMath::Sin(Wind.X/665.+.95*FMath::Sin(Wind.Y/480.))+
+            .29*FMath::Sin(Wind.Y/425.-.52*FMath::Sin(Wind.X/615.))+
+            .16*FMath::Sin(Wind.X/280.+Wind.Y/345.+1.4);
+        const float ScanCover=FMath::SmoothStep(-.49,-.21,Region);
+        if(ScanCover>0.f) {
+            const float FullRelief=FMath::SmoothStep(.06,.38,Region);
+            const FVector2D Warp(71.f*Broad+39.f*Sandbank,52.f*Sandbank-17.f*Broad);
+            const FVector2D SandUV=(Wind+Warp)/FVector2D(710.,505.);
+            const float DeepRelief=SandRelief(SandUV)-.394f;
+            const float FineRelief=SandRelief(SandUV.GetRotated(37.)*1.73+FVector2D(.27,.61))-.394f;
+            const float SourceRelief=FMath::Lerp(15.f,45.f,FullRelief)*(.81f*DeepRelief+.19f*FineRelief);
+            const float ShoulderFade=FMath::SmoothStep(260.f,680.f,RoadClearance);
+            SandDetail=FMath::Lerp(SandDetail,SourceRelief,ScanCover*ShoulderFade);
+        }
+    } else if(!bSouthernSide) {
         SandDetail+=SandOnStone(X,Band);
     }
-    const float Dunes=SouthernDuneHeight(X,RoadClearance);
     const float Base=Grade+Ridge+OpenSand+SandDetail;
     if(Y<DemoMountainFront) {
         const auto& Mountain=DemoMountain();
-        const float Blend=Mountain.BlendAt(X,Y);
+        const float Clearance=DesertRoadCenter(X,1)-DesertRoadHalfWidth-Y;
+        // The shifted foothill meets the back of the terraces without raising the pads or the road.
+        const float Blend=Mountain.BlendAt(X,Y)*FMath::SmoothStep(540.f,865.f,Clearance);
         if(Blend>0.f)return FMath::Lerp(Base,Mountain.HeightAt(X,Y),Blend);
     }
     if(FMath::Abs(Band)>1840.f||X<245.f||X>6000.f)return Base+Dunes;
@@ -563,6 +578,8 @@ void ASiegeGameMode::CreateDesertScenery() {
             const FRotator Rotation(StoneRandom.FRandRange(-3.f,5.f),Shelf.Yaw+StoneRandom.FRandRange(-11.f,11.f),
                 Shelf.Side*StoneRandom.FRandRange(3.f,11.f));
             const double Width=StoneRandom.FRandRange(.88f,1.08f);
+            // The rock wall now forms the backdrop directly behind the north terraces.
+            if(Shelf.Side<0&&X>=-650.f&&X<=MissionLength()+650.f)continue;
             Place(Layer.Mesh,X,Y,Rotation,Layer.Scale*FVector(Width,Width,Shelf.Rise/240.f),Layer.Exposed);
         }
     }

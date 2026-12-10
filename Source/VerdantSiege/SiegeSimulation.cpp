@@ -174,7 +174,7 @@ void ASiegeGameMode::InitGame(const FString& MapName,const FString& Options,FStr
         NX=FMath::CeilToInt(MissionLength()/Grid);
         NavHalfWidth=IsDesertMission()?1675.f*DesertWidthScale+DesertOutsideShift:FirstNavHalfWidth*2.f+200.f;
         NY=FMath::RoundToInt(2.f*NavHalfWidth/Grid);
-        CameraFocus=IsDesertMission()?FVector(MissionLength()*.5f,-145.*DesertWidthScale,100.):
+        CameraFocus=IsDesertMission()?FVector(MissionLength()*.5f,80.,100.):
             FVector(MissionLength()*.5f,-510.,110.);
     }
     const bool Review=FParse::Param(CommandLine,TEXT("SiegeVerify"))||FParse::Param(CommandLine,TEXT("SiegeReview"))||
@@ -236,10 +236,9 @@ void ASiegeGameMode::BeginPlay() {
     RebuildNavigation();
     CreateWeather();
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
-    Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=IsDesertMission()?52.f:47.f;Camera->bConstrainAspectRatio=false;
+    Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=47.f;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    const FVector Eye=IsDesertMission()?CameraFocus+FVector(1490,5460,7175):
-        IsPassMission()?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
+    const FVector Eye=Mission!=1?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
     const FVector Offset=Eye-CameraFocus;
     CameraOrbit=Offset.Rotation();
     CameraZoom=Offset.Size();
@@ -1352,9 +1351,6 @@ void ASiegeGameMode::ReadCameraKeyboard(const APlayerController& PC,FSiegeCamera
     const bool PanUp=PC.IsInputKeyDown(EKeys::Up)||PC.IsInputKeyDown(CameraLetterKey(EKeys::W,0x11));
     const bool PanDown=PC.IsInputKeyDown(EKeys::Down)||PC.IsInputKeyDown(CameraLetterKey(EKeys::S,0x1F));
     Input.Keys=FVector2D(int32(PanRight)-int32(PanLeft),int32(PanUp)-int32(PanDown));
-    const bool OrbitRight=PC.IsInputKeyDown(CameraLetterKey(EKeys::E,0x12));
-    const bool OrbitLeft=PC.IsInputKeyDown(CameraLetterKey(EKeys::Q,0x10));
-    Input.Orbit=int32(OrbitRight)-int32(OrbitLeft);
     Input.Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
 }
 
@@ -1436,13 +1432,12 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
     }
 
     ClampCameraFocus();
-    CameraZoom=FMath::Clamp(CameraZoom-Input.Wheel*420,3600.,IsDesertMission()?DesertMaxCameraZoom:9200.);
-    if(Input.Orbit!=0) CameraOrbit.Yaw=FRotator::NormalizeAxis(CameraOrbit.Yaw+Input.Orbit*Step*32);
+    CameraZoom=FMath::Clamp(CameraZoom-Input.Wheel*420,MinCameraZoom,MaxCameraZoom);
     if(Input.Tilt!=0) CameraOrbit.Pitch=FMath::Clamp(CameraOrbit.Pitch+Input.Tilt*Step*22,30.,76.);
     // No delayed target: releasing a key or mouse button stops on this frame.
     const FVector Offset=CameraOrbit.Vector()*CameraZoom;
     const FVector Location=CameraFocus+Offset;
-    if(Input.Orbit!=0||Input.Tilt!=0) Camera->SetWorldLocationAndRotation(Location,(-Offset).Rotation());
+    if(Input.Tilt!=0) Camera->SetWorldLocationAndRotation(Location,(-Offset).Rotation());
     else if(!Location.Equals(Camera->GetComponentLocation())) Camera->SetWorldLocation(Location);
     if(CameraDragging) CameraDragAnchor=CameraPointOnPlane(Input.Cursor,Size,CameraDragAnchor.Z);
 }

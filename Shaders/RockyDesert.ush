@@ -31,12 +31,20 @@ float3 VSRockyDesert(
     const float3 RockColor = RockX*Blend.x + RockY*Blend.y + RockZ*Blend.z;
     const float RockValue = dot(RockColor,float3(0.21,0.72,0.07));
     const float SandCoverage = VSDesertSandCoverage(Wind,World,Normal,RockValue);
-    const float ArchiveSlope = DemoFinish * smoothstep(2880.0,3520.0,-World.y)
-        * (1.0-smoothstep(10900.0,12100.0,-World.y));
+    // Sample the rock finish relative to the shifted demo mountain.
+    const float ArchiveY = 750.0-World.y;
+    const float ArchiveSlope = DemoFinish * smoothstep(2880.0,3520.0,ArchiveY)
+        * (1.0-smoothstep(10900.0,12100.0,ArchiveY));
     const float ExposedSandstone = smoothstep(0.055,0.34,Slope)
         * smoothstep(230.0,440.0,World.z);
     const float DuneSand = DemoFinish * smoothstep(780.0,1440.0,World.y);
-    const float DuneFinish = DuneSand * (1.0-Road);
+    // Keep the region boundaries in step with DesertGroundHeight in SiegeRockyDesert.cpp.
+    const float Region = 0.55*sin(Wind.x/665.0 + 0.95*sin(Wind.y/480.0))
+        + 0.29*sin(Wind.y/425.0 - 0.52*sin(Wind.x/615.0))
+        + 0.16*sin(Wind.x/280.0 + Wind.y/345.0 + 1.4);
+    const float ScanCover = smoothstep(-0.49,-0.21,Region);
+    const float FullRelief = smoothstep(0.06,0.38,Region);
+    const float DuneFinish = DuneSand * (1.0-Road) * ScanCover;
     const float Bank = lerp(lerp(SlopeRock,1.0-SandCoverage,HighShelf),ExposedSandstone,ArchiveSlope)
         *(1.0-Road)*(1.0-DuneSand);
     const float Bedding = sin(Bed/28.0+1.4*Weathering);
@@ -67,11 +75,20 @@ float3 VSRockyDesert(
     const float ToneField = 0.63*VSDesertDepositNoise(ToneUV+ToneWarp*0.68)
         +0.26*VSDesertDepositNoise(ToneUV*2.35+17.6)+0.11*VSDesertDepositNoise(ToneUV*5.2+32.9);
     const float Powder = smoothstep(0.36,0.70,ToneField);
-    const float FineSand = smoothstep(0.27,0.60,VSDesertDepositNoise(Wind/float2(250.0,170.0)+5.7));
+    const float FineField = VSDesertDepositNoise(Wind/float2(250.0,170.0)+5.7);
+    const float FineSand = smoothstep(0.27,0.60,FineField);
+    // Let isolated windblown patches reach the terraces and gentle slopes above the dunes.
+    const float PatchField = 0.72*VSDesertDepositNoise(Wind/float2(510.0,340.0)+float2(13.4,8.2))
+        +0.28*FineField;
+    const float UpperFinish = 0.85*DemoFinish*(1.0-DuneSand)*(1.0-HighShelf)
+        *(1.0-smoothstep(0.0,0.65,Road))*(1.0-smoothstep(0.08,0.36,Bank))
+        *smoothstep(0.64,0.82,PatchField);
+    const float SandFinish = DuneFinish+UpperFinish;
+    const float MutedScan = DuneFinish*(1.0-FullRelief)+UpperFinish;
     const float3 WarmSand = float3(1.05,0.87,0.70);
     const float3 PaleCrest = float3(1.09,1.02,0.92);
-    const float3 DuneTint = lerp(WarmSand,PaleCrest,Powder) * lerp(0.94,1.07,FineSand);
-    const float3 LayeredSand = lerp(LooseColor,SandColor*DuneTint,DuneFinish);
+    const float3 WindblownSand = lerp(WarmSand,PaleCrest,Powder) * lerp(0.94,1.07,FineSand);
+    const float3 LayeredSand = lerp(LooseColor,SandColor*WindblownSand,SandFinish);
 
     // Wind ripples bend, fade out over packed sand and lose contrast below pixel scale.
     const float Phase = Wind.y/8.5 + 2.0*sin(Wind.x/126.0 + Wind.y/700.0) +
@@ -79,7 +96,8 @@ float3 VSRockyDesert(
     const float BandLimit = 1.0-smoothstep(0.62,2.1,fwidth(Phase));
     const float CrestGaps = smoothstep(-0.74,0.44,
         sin(Wind.x/139.0 + Wind.y/200.0) + 0.48*sin(Wind.x/63.0 - Wind.y/77.0));
-    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-Bank) * (1.0-HighShelf) * (1.0-0.82*DuneFinish) *
+    const float RippleGain = 1.0-0.82*SandFinish-0.09*MutedScan;
+    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-Bank) * (1.0-HighShelf) * RippleGain *
         BandLimit * lerp(0.35,1.0,CrestGaps);
     float Wave, WaveSlope;
     sincos(Phase,Wave,WaveSlope);
@@ -99,7 +117,8 @@ float3 VSRockyDesert(
     const float3 RockDetail = float3(0.0,RockXyX)*Blend.x +
         float3(RockXyY.x,0.0,RockXyY.y)*Blend.y + float3(RockXyZ,0.0)*Blend.z;
     const float2 Grain = lerp(DepositXY, WorldWindXY, 0.25+0.48*LooseSand);
-    const float2 SandXY = lerp(0.67*Grain,0.32*Grain+0.10*A,TravelWear) +
+    const float GrainGain = 0.67-0.24*MutedScan;
+    const float2 SandXY = lerp(GrainGain*Grain,0.32*Grain+0.10*A,TravelWear) +
         WindRipple*(0.14*RippleXY - WindDirection*WaveSlope*(0.17+0.05*Wave));
     const float3 Tangent = normalize(abs(Normal.x)<0.92 ? cross(float3(0,1,0),Normal) : cross(Normal,float3(0,0,1)));
     const float3 SandDetail = Tangent*SandXY.x+cross(Normal,Tangent)*SandXY.y;

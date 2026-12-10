@@ -444,8 +444,8 @@ const FCliffStratum SnowCliffStrata[] = {
     {5, 2340,-2470,-134,{ 205,-190, 483}, 863, 834, 57},
     {0, 2310,-1735,-138,{ 241,-313, 641},1035, 803, 94},
     {4, 2575,-1420,-100,{ 107,-354, 332}, 941, 661, 23},
-    {3, 1705,-1040, -85,{ 519,-559, 339}, 495, 453, 68},
-    {5, 1925,-1240,-110,{ 280,-271, 243}, 591, 515, 12},
+    {3, 1660, -978, -85,{ 519,-559, 339}, 495, 453, 68},
+    {5, 1965,-1218,-110,{ 280,-271, 243}, 591, 515, 12},
     {4, 1320,-1670,-102,{ 303,-233, 370}, 880, 735, 41},
     {5, 2035,-1715,-118,{ 305,-226, 367},1010, 756, 53},
     {5, 3200,-1420,-124,{ 107,-419, 413}, 970, 694, 31},
@@ -462,7 +462,7 @@ const FCliffStratum SnowCliffStrata[] = {
     {5, 4830,-2560,-121,{ 219,-210, 443}, 961, 828, 19},
     {0, 5715,-1510,-142,{-160,-305, 559}, 935, 789, 30},
     {4, 5180,-1355,-109,{  63,-316, 364}, 990, 755, 59},
-    {1, 4105, -953, -75,{ 452,-663, 359}, 561, 540, 84},
+    {1, 4053, -936, -75,{ 452,-663, 359}, 561, 540, 84},
     {5, 4420,-1135, -97,{ 160,-340, 245}, 673, 570, 29},
     {4, 3900,-1850,-110,{ 140,-277, 386}, 895, 765, 35},
 
@@ -495,6 +495,23 @@ const FCliffStratum SnowCliffStrata[] = {
     {8, 4680, 1085, -40,{  29,  50,  98}, 221, 175,135}
 };
 
+// Seat the original rock meshes below the surrounding crowns at the open saddles.
+const FCliffStratum SnowSaddleRocks[] = {
+    {4, -645,-2695,-105,{ 142, -36,508},1070,920, 57},
+    {5, -190,-2730,-132,{-122, 114,345}, 675,740,112},
+    {4, 3660,-2560,-122,{ 164,-132,439},1035,865, 74},
+    {5, 4220,-2535,-112,{ 103,-114,395},1050,800, 38},
+    {3, 3940,-2755,-139,{ 122,  67,486}, 780,740,107},
+    {2, 2420, 2230, -89,{  44,  75,278}, 710,575,133},
+    {4, 2490, 2630,-112,{ -45, 130,482},1170,950,148},
+    {4, 2640, 2440, -89,{  61,  86,324}, 800,650,123},
+    {5, 2710, 2945,-121,{ 128, -60,348}, 820,825,117},
+    {2, 2960, 3010,-101,{  64, -40,313}, 665,640,113},
+    {5, 4540, 2490,-108,{ -39, 114,415}, 880,815,142},
+    {4, 4650, 2690, -94,{  45, -54,293}, 610,655,154},
+};
+
+constexpr int32 CliffMeshCount=6;
 constexpr const TCHAR* RockMeshes[] = {
     TEXT("Cliffs/cliff_01"), TEXT("Cliffs/cliff_02"),
     TEXT("Cliffs/split_cliff_01"), TEXT("Cliffs/split_cliff_02"),
@@ -533,6 +550,7 @@ struct FSnowCliffJoint {
     float FrontLeft,FrontRight,BackLeft,BackRight;
     float FrontRise,BackRise;
     int32 Side;
+    float ToeCenter=0.f,ToeOffset=0.f;
 };
 
 // Each end reaches into the adjacent spur. The front edge of the first two
@@ -541,10 +559,9 @@ constexpr FSnowCliffJoint SnowCliffJoints[] = {
     {-1750,-290, 1900,1420, 2640,2190,112,410,-1},
     {-650,  650, 1440,1240, 2190,2135,87,338,-1},
     {  310,1230, 1100,1120, 1810,1740,66,302,-1},
-    {1190,2480, 1000, 985, 2110,2220, 96,472,-1},
-    {3470,5140, 1030, 980, 2090,2140,112,445,-1},
+    {1190,2480, 1000, 985, 2110,2220, 96,472,-1, 1540,-72},
+    {3470,5140, 1030, 980, 2090,2140,112,445,-1, 3830, 96},
     {2485,3520, 1165,1180, 1690,1800,102,295,-1},
-    {3275,4700, 1880,1950, 2690,2900,218,563,-1},
     {1920,3600, 1260,1325, 2110,2300, 87,348, 1},
     {3750,5390, 1270,1240, 2200,2080, 98,357, 1},
 };
@@ -552,6 +569,7 @@ constexpr FSnowCliffJoint SnowCliffJoints[] = {
 UStaticMesh* BuildSnowCliffJoint(UObject* Outer,UMaterialInterface* Material,const FSnowCliffJoint& Joint,
     TConstArrayView<FSnowCliffSurface> Cliffs,TFunctionRef<float(float,float)> Ground,float RoadWidening) {
     constexpr int32 Columns=14,Rows=9;
+    constexpr float AlongRepeat=1250.f,AcrossRepeat=960.f;
     FMeshDescription Mesh;
     FStaticMeshAttributes Attributes(Mesh);
     Attributes.Register();
@@ -568,12 +586,26 @@ UStaticMesh* BuildSnowCliffJoint(UObject* Outer,UMaterialInterface* Material,con
         return Z;
     };
     auto Face=[&](FVertexID A,FVertexID B,FVertexID C) {
+        const FVector3f FaceCross=FVector3f::CrossProduct(Positions[B]-Positions[A],Positions[C]-Positions[A]);
+        const FVector3f Normal=FaceCross.GetSafeNormal();
+        const FVector3f Axis=Normal.GetAbs();
+        // Keep the original texture phase on well-projected faces. Use the
+        // dominant plane only where the slanted projection crushes detail.
+        const bool bReproject=FMath::Abs(.89f*Normal.Z-.47f*Normal.Y)<.72f;
+        const float Bank=Joint.Side*(RoadWidening+Joint.FrontLeft);
         FVertexInstanceID Corners[3];
         int32 Index=0;
         for(const FVertexID Vertex:{A,B,C}) {
             const FVertexInstanceID Corner=Mesh.CreateVertexInstance(Vertex);
             const FVector3f P=Positions[Vertex];
-            const FVector2f UV((P.X-Joint.Left)/1250.f,(P.Y*.89f+P.Z*.47f)/960.f);
+            FVector2f UV((P.X-Joint.Left)/AlongRepeat,(.89f*P.Y+.47f*P.Z)/AcrossRepeat);
+            if(bReproject) {
+                if(Axis.Z>=FMath::Max(Axis.X,Axis.Y))UV.Y=(P.Y+.47f*Joint.FrontRise)/AcrossRepeat;
+                else {
+                    UV.Y=(P.Z+.89f*Bank)/AcrossRepeat;
+                    if(Axis.X>Axis.Y)UV.X=(P.Y-Bank+.5f*(Joint.Right-Joint.Left))/AlongRepeat;
+                }
+            }
             UVs.Set(Corner,0,UV);
             UVs.Set(Corner,1,UV);
             Colors[Corner]=FVector4f(0.f,0.f,0.f,1.f);
@@ -591,8 +623,9 @@ UStaticMesh* BuildSnowCliffJoint(UObject* Outer,UMaterialInterface* Material,con
         const float Shape=FMath::Sin(U*PI);
         const float X=FMath::Lerp(Joint.Left,Joint.Right,U)+
             32.f*Shape*FMath::Sin(Row*1.73f+Column*.71f);
+        const float ToeBend=Joint.ToeOffset*(1.f-FMath::SmoothStep(0.f,240.f,FMath::Abs(X-Joint.ToeCenter)));
         const float Front=FMath::Lerp(Joint.FrontLeft,Joint.FrontRight,U)+
-            Shape*(63.f*FMath::Sin(10.f*U)-47.f*FMath::Sin(16.f*U));
+            Shape*(63.f*FMath::Sin(10.f*U)-47.f*FMath::Sin(16.f*U))+ToeBend;
         const float Back=FMath::Lerp(Joint.BackLeft,Joint.BackRight,U);
         const float Y=Joint.Side*(RoadWidening+FMath::Lerp(Front,Back,V));
         const float Grade=Ground(X,Y);
@@ -600,19 +633,18 @@ UStaticMesh* BuildSnowCliffJoint(UObject* Outer,UMaterialInterface* Material,con
         const float Relief=19.f*FMath::Sin(Row*1.96f+Column*.79f)+11.f*FMath::Cos(Column*1.91f-Row);
         float Top=Grade+Bedding*(.86f+.14f*Shape)+Relief;
         const float Rock=SampleTop(FVector2f(X,Y));
-        // An existing surface determines the seat. The new slab enters below
-        // that surface, so it leaves a narrow seam without crossing its face.
+        // A joint can tuck below a neighboring face. Pulling individual grid
+        // vertices up to that face can form spikes between the outcrops.
         if(Rock>Grade+28.f) {
             const float Seat=FMath::Max(Grade+18.f,Rock-29.f);
-            const float End=1.f-FMath::SmoothStep(.04f,.22f,FMath::Min(U,1.f-U));
-            const float Rear=FMath::SmoothStep(.49f,.95f,V);
-            Top=FMath::Min(Seat,FMath::Lerp(Top,Seat,FMath::Max(End,Rear)*.82f));
+            Top=FMath::Min(Top,Seat);
         }
         Surface[Row][Column]=Mesh.CreateVertex();
         Underside[Row][Column]=Mesh.CreateVertex();
         Positions[Surface[Row][Column]]=FVector3f(X,Y,Top);
         Positions[Underside[Row][Column]]=FVector3f(X,Y,Grade-72.f);
     }
+
     // MeshDescription uses clockwise winding when viewed from the lit side.
     const bool Reverse=Joint.Side>0;
     for(int32 Row=0;Row<Rows;++Row)for(int32 Column=0;Column<Columns;++Column) {
@@ -656,40 +688,41 @@ constexpr FSnowCliffForm SnowCliffForms[] = {
     {1.27f,.70f,.19f,-.17f, .17f,-.25f, .23f,.16f},
 };
 
-UStaticMesh* BuildSnowCliffMesh(UObject* Outer,UStaticMesh* Source,int32 Variant) {
+UStaticMesh* BuildSnowCliffMesh(UObject* Outer,UStaticMesh* Source,const FSnowCliffForm* Form) {
     const FMeshDescription* Original=Source->GetMeshDescription(0);
     if(!Original||Original->Triangles().Num()==0)return nullptr;
     FMeshDescription Surface=*Original;
-    FStaticMeshAttributes Attributes(Surface);
-    auto Positions=Attributes.GetVertexPositions();
-    const FBox Bounds=Source->GetBoundingBox();
-    const FVector3f Size(Bounds.GetSize());
-    if(Size.GetMin()<=UE_SMALL_NUMBER)return nullptr;
-    const FVector3f Center(Bounds.GetCenter());
-    const float Base=static_cast<float>(Bounds.Min.Z);
-    const FSnowCliffForm& Form=SnowCliffForms[Variant];
+    if(Form) {
+        FStaticMeshAttributes Attributes(Surface);
+        auto Positions=Attributes.GetVertexPositions();
+        const FBox Bounds=Source->GetBoundingBox();
+        const FVector3f Size(Bounds.GetSize());
+        if(Size.GetMin()<=UE_SMALL_NUMBER)return nullptr;
+        const FVector3f Center(Bounds.GetCenter());
+        const float Base=static_cast<float>(Bounds.Min.Z);
 
-    for(const FVertexID Vertex:Surface.Vertices().GetElementIDs()) {
-        const FVector3f P=Positions[Vertex];
-        const float Height=FMath::Clamp((P.Z-Base)/Size.Z,0.f,1.f);
-        const float X=(P.X-Center.X)/Size.X;
-        const float Y=(P.Y-Center.Y)/Size.Y;
-        const float Shoulder=FMath::SmoothStep(.13f,.46f,Height)*
-            (1.f-FMath::SmoothStep(.52f,.94f,Height));
-        const float Width=FMath::Lerp(Form.ToeWidth,Form.CrownWidth,Height)+Form.Shoulder*Shoulder;
-        const float Bench=FMath::SmoothStep(.27f,.56f,Height+.22f*X);
-        const float Crown=FMath::SmoothStep(.34f,1.f,Height);
-        const float Notch=1.f-FMath::SmoothStep(.03f,.25f,FMath::Abs(X-Form.NotchCenter));
-        const float Crest=Height+Crown*(Form.CrownSlope*X-Form.NotchDepth*Notch);
-        Positions[Vertex]=FVector3f(
-            Center.X+Size.X*(X*Width+Form.Lean*Height*Height),
-            Center.Y+Size.Y*(Y*(1.12f-.25f*Height)+Form.BeddingStep*Bench),
-            Base+Size.Z*Crest);
+        for(const FVertexID Vertex:Surface.Vertices().GetElementIDs()) {
+            const FVector3f P=Positions[Vertex];
+            const float Height=FMath::Clamp((P.Z-Base)/Size.Z,0.f,1.f);
+            const float X=(P.X-Center.X)/Size.X;
+            const float Y=(P.Y-Center.Y)/Size.Y;
+            const float Shoulder=FMath::SmoothStep(.13f,.46f,Height)*
+                (1.f-FMath::SmoothStep(.52f,.94f,Height));
+            const float Width=FMath::Lerp(Form->ToeWidth,Form->CrownWidth,Height)+Form->Shoulder*Shoulder;
+            const float Bench=FMath::SmoothStep(.27f,.56f,Height+.22f*X);
+            const float Crown=FMath::SmoothStep(.34f,1.f,Height);
+            const float Notch=1.f-FMath::SmoothStep(.03f,.25f,FMath::Abs(X-Form->NotchCenter));
+            const float Crest=Height+Crown*(Form->CrownSlope*X-Form->NotchDepth*Notch);
+            Positions[Vertex]=FVector3f(
+                Center.X+Size.X*(X*Width+Form->Lean*Height*Height),
+                Center.Y+Size.Y*(Y*(1.12f-.25f*Height)+Form->BeddingStep*Bench),
+                Base+Size.Z*Crest);
+        }
+
+        FStaticMeshOperations::ComputeTriangleTangentsAndNormals(Surface);
+        FStaticMeshOperations::ComputeTangentsAndNormals(Surface,EComputeNTBsFlags::Normals|
+            EComputeNTBsFlags::UseMikkTSpace|EComputeNTBsFlags::IgnoreDegenerateTriangles);
     }
-
-    FStaticMeshOperations::ComputeTriangleTangentsAndNormals(Surface);
-    FStaticMeshOperations::ComputeTangentsAndNormals(Surface,EComputeNTBsFlags::Normals|
-        EComputeNTBsFlags::UseMikkTSpace|EComputeNTBsFlags::IgnoreDegenerateTriangles);
     auto* Result=NewObject<UStaticMesh>(Outer);
     Result->GetStaticMaterials()=Source->GetStaticMaterials();
     UStaticMesh::FBuildMeshDescriptionsParams Params;
@@ -835,7 +868,7 @@ void ASiegeGameMode::CreateSnowTowerTerraces() {
 }
 
 void ASiegeGameMode::CreateSummerScenery() {
-    UHierarchicalInstancedStaticMeshComponent* RockBatches[UE_ARRAY_COUNT(RockMeshes)]{};
+    UHierarchicalInstancedStaticMeshComponent* RockBatches[UE_ARRAY_COUNT(RockMeshes)+CliffMeshCount]{};
 #if WITH_EDITOR
     TArray<FSnowCliffSurface> SnowCliffSurfaces;
 #endif
@@ -867,8 +900,8 @@ void ASiegeGameMode::CreateSummerScenery() {
         Surface->SetScalarParameterValue(TEXT("ALB_SlopeMask_Intensity"),SmallStone?3.5f:4.4f);
         Surface->SetScalarParameterValue(TEXT("ALB_SlopeMask_Offset"),SmallStone?.14f:.26f+.025f*(Variant%3));
     };
-    auto BatchFor=[&](int32 Variant) {
-        auto*& Batch=RockBatches[Variant];
+    auto BatchFor=[&](int32 Variant,bool bOriginalShape=false) {
+        auto*& Batch=RockBatches[Variant+(bOriginalShape?UE_ARRAY_COUNT(RockMeshes):0)];
         if(!Batch) {
             const FString MeshPath=RockMeshes[Variant];
             const FString Asset=TEXT("/Game/Cliff_Rock_Pack01/Meshes/")+MeshPath+TEXT(".")+FPaths::GetCleanFilename(MeshPath);
@@ -876,9 +909,12 @@ void ASiegeGameMode::CreateSummerScenery() {
             checkf(Mesh,TEXT("Missing Summer Pass rock %s"),*Asset);
 #if WITH_EDITOR
             if(IsSnowMission()&&Variant<UE_ARRAY_COUNT(SnowCliffForms)) {
-                if(UStaticMesh* Reshaped=BuildSnowCliffMesh(this,Mesh,Variant)) {
-                    Mesh=Reshaped;
-                    Resources.Add(Reshaped);
+                // Use the imported vertices for saddle rocks while giving them
+                // the same material path as the rest of the snow cliffs.
+                const FSnowCliffForm* Form=bOriginalShape?nullptr:&SnowCliffForms[Variant];
+                if(UStaticMesh* SnowMesh=BuildSnowCliffMesh(this,Mesh,Form)) {
+                    Mesh=SnowMesh;
+                    Resources.Add(SnowMesh);
                 }
             }
 #endif
@@ -889,7 +925,7 @@ void ASiegeGameMode::CreateSummerScenery() {
             Batch->SetCanEverAffectNavigation(false);
             Batch->ComponentTags.Add(TEXT("SummerPassRock"));
             Batch->bAutoRebuildTreeOnInstanceChanges=false;
-            if(Variant<6) {
+            if(Variant<CliffMeshCount) {
                 Batch->ComponentTags.Add(TEXT("SummerCliff"));
                 Batch->SetForcedLodModel(1);
                 auto* Surface=UMaterialInstanceDynamic::Create(Mesh->GetMaterial(0),this);
@@ -912,6 +948,7 @@ void ASiegeGameMode::CreateSummerScenery() {
                 ApplySnowLayer(Surface,Variant);
                 Resources.Add(Surface);
                 Batch->SetMaterial(0,Surface);
+                if(bOriginalShape)for(int32 Slot=1;Slot<Mesh->GetStaticMaterials().Num();++Slot)Batch->SetMaterial(Slot,Surface);
             } else if(IsSnowMission()) {
                 auto* Surface=UMaterialInstanceDynamic::Create(Mesh->GetMaterial(0),this);
                 ApplySnowLayer(Surface,Variant);
@@ -920,7 +957,7 @@ void ASiegeGameMode::CreateSummerScenery() {
                 Batch->SetForcedLodModel(1);
             }
             Batch->RegisterComponent();
-            if(Variant<6)Batch->SetTextureForceResidentFlag(true);
+            if(Variant<CliffMeshCount)Batch->SetTextureForceResidentFlag(true);
         }
         return Batch;
     };
@@ -933,13 +970,13 @@ void ASiegeGameMode::CreateSummerScenery() {
         ++RockCount;
     };
 
-    auto PlaceCliff=[&](UHierarchicalInstancedStaticMeshComponent* Batch,const FBox& Bounds,const FTransform& Placement) {
+    auto PlaceCliff=[&](UHierarchicalInstancedStaticMeshComponent* Batch,const FBox& Bounds,const FTransform& Placement,bool bFitJoints) {
         const FBox Footprint=Bounds.TransformBy(Placement);
         SummerRockFootprints.Emplace(FVector2D(Footprint.Min),FVector2D(Footprint.Max));
         Batch->AddInstance(Placement,true);
         ++RockCount;
 #if WITH_EDITOR
-        if(IsSnowMission()&&Batch->ComponentTags.Contains(TEXT("SummerCliff"))) {
+        if(IsSnowMission()&&bFitJoints&&Batch->ComponentTags.Contains(TEXT("SummerCliff"))) {
             const FStaticMeshLODResources& LOD=Batch->GetStaticMesh()->GetRenderData()->LODResources[0];
             const FIndexArrayView IndexView=LOD.IndexBuffer.GetArrayView();
             if(IndexView.Num()==0)return;
@@ -956,8 +993,8 @@ void ASiegeGameMode::CreateSummerScenery() {
 #endif
     };
 
-    auto PlaceStratum=[&](const FCliffStratum& Stratum) {
-        auto* Batch=BatchFor(Stratum.Model);
+    auto PlaceStratum=[&](const FCliffStratum& Stratum,bool bOriginalShape=false) {
+        auto* Batch=BatchFor(Stratum.Model,bOriginalShape);
         const FBox Bounds=Batch->GetStaticMesh()->GetBoundingBox();
         const FVector Size=Bounds.GetSize();
         const FVector CrownDelta(Stratum.CrownDelta.X,Stratum.CrownDelta.Y,Stratum.CrownDelta.Z*Stratum.HeightScale);
@@ -967,10 +1004,11 @@ void ASiegeGameMode::CreateSummerScenery() {
         const auto Rotation=FRotationMatrix::MakeFromZX(CrownDelta.GetSafeNormal(),
             FRotator(0,Stratum.Yaw,0).Vector()).ToQuat();
         const FVector LocalToe(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z);
-        PlaceCliff(Batch,Bounds,FTransform(Rotation,Bed-Rotation.RotateVector(LocalToe*Scale),Scale));
+        PlaceCliff(Batch,Bounds,FTransform(Rotation,Bed-Rotation.RotateVector(LocalToe*Scale),Scale),!bOriginalShape);
     };
     if(IsSnowMission()) {
         for(const FCliffStratum& Stratum:SnowCliffStrata)PlaceStratum(Stratum);
+        for(const FCliffStratum& Stratum:SnowSaddleRocks)PlaceStratum(Stratum,true);
 #if WITH_EDITOR
         UMaterialInterface* JointMaterial=BatchFor(4)->GetMaterial(0);
         for(const FSnowCliffJoint& Joint:SnowCliffJoints) {
@@ -1093,8 +1131,8 @@ void ASiegeGameMode::CreateSummerScenery() {
         {8, 3740,1830,156,{180,119,82},.57f, 4, 8}, {9, 3890,1760, 82,{72,53,38},.61f},
         {6, 4970,2050, 40,{150,102,68},.54f,-7, 5}, {10,5100,1980,235,{58,45,32},.66f},
         {7,  695,-1775, 32,{ 73,56,41},.69f, 4,-6}, {9,  937,-1795,244,{56,38,32},.72f},
-        {10,1625,-1550,136,{ 51,36,29},.76f,-9, 4}, {8, 1770,-1590, 39,{77,59,45},.67f},
-        {7, 3620,-1695,159,{ 88,69,44},.70f,-6, 3}, {11,3710,-1560,209,{45,32,28},.75f},
+        {10,1625,-1550,136,{ 51,36,29},.76f,-9, 4}, {8, 1815,-1645, 39,{77,59,45},.67f},
+        {7, 3745,-1720,159,{ 88,69,44},.70f,-6, 3}, {11,3710,-1560,209,{45,32,28},.75f},
         {6, 4245,-1528, 83,{ 92,61,44},.66f, 5, 5}, {10,4370,-1615,171,{48,35,27},.73f},
         {8, 4605,-1695,123,{ 78,58,43},.69f, 6,-3}, {9, 4705,-1600, 49,{55,37,29},.74f}
     };

@@ -22,6 +22,7 @@ constexpr int32 LastLegacyLaserTankImpact=22;
 constexpr int32 LegacyGiantTower=2;
 constexpr int32 LegacyFortressTower=4;
 constexpr int32 LegacyPulseShotsPerBarrel=3;
+constexpr double LegacyDesertMaxCameraZoom=13500.;
 
 bool UsesPreviousWavePlan(const USiegeSaveGame& Save) {
     return Save.Version<USiegeSaveGame::TutorialWavePlanVersion||Save.PreviousWavePlan;
@@ -48,8 +49,8 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->SpawnClock)||Save->SpawnClock<0||!FMath::IsFinite(Save->WaveEntryX)||
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
-        !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||
-        Save->CameraZoom>(Save->Mission==3?ASiegeGameMode::DesertMaxCameraZoom:9200.))return false;
+        !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<ASiegeGameMode::MinCameraZoom||
+        Save->CameraZoom>(Save->Mission==3?LegacyDesertMaxCameraZoom:ASiegeGameMode::MaxCameraZoom))return false;
     if(Save->Version>=USiegeSaveGame::AbilityVersion&&!Save->AbilityProgress.IsValid(Save->GameTime,Save->Kills))return false;
     const bool HasPulseTower=Save->Version>=USiegeSaveGame::PulseTowerVersion;
     const int32 TowerCount=HasPulseTower?ASiegeGameMode::TowerTypes:
@@ -502,7 +503,8 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         Debris.Pose.SetScale3D(FVector(KronexScale));
         Debris.LastTime=GameTime;
     }
-    CameraFocus=Save->CameraFocus;CameraOrbit=Save->CameraOrbit;CameraZoom=Save->CameraZoom;
+    CameraFocus=Save->CameraFocus;CameraOrbit=Save->CameraOrbit;
+    CameraZoom=FMath::Clamp(Save->CameraZoom,MinCameraZoom,MaxCameraZoom);
     ClampCameraFocus();
     const FVector Offset=CameraOrbit.Vector()*CameraZoom;
     Camera->SetWorldLocationAndRotation(CameraFocus+Offset,(-Offset).Rotation());

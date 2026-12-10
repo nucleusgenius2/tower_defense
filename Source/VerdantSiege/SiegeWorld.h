@@ -261,7 +261,7 @@ struct FSiegeCameraInput {
     FIntPoint Size=FIntPoint::ZeroValue;
     FVector2D Cursor=FVector2D::ZeroVector, Keys=FVector2D::ZeroVector;
     bool HasCursor=false, Dragging=false, OtherMouseButton=false;
-    float Wheel=0, Orbit=0, Tilt=0;
+    float Wheel=0, Tilt=0;
 };
 
 UCLASS()
@@ -292,7 +292,8 @@ public:
     bool IsRockyDesert() const { return Mission == 3; }
     float MissionLength() const { return FirstMissionLength * (Mission==1 ? 1.f : ExpandedMissionScale); }
     static constexpr float DesertWidthScale=1.25f;
-    static constexpr double DesertMaxCameraZoom=13500.;
+    static constexpr double MinCameraZoom=3600.;
+    static constexpr double MaxCameraZoom=9200.;
     static float DesertRoadCenter(float X,int32 Route);
     static double WidenDesertY(float X,double Y);
     static FVector2f DesertPadSite(int32 Index);

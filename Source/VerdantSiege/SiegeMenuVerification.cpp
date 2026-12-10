@@ -61,7 +61,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
     } else if(Stage==2) {
         Check(TEXT("campaign opens the mission selector before loading a map"),
             ChooseMissionAtStartup&&MenuScreen==MissionMenu&&Pads.IsEmpty());
-        Click(397,7);
+        Click(397,-32);
         Advance();
     } else if(Stage==3) {
         Check(TEXT("selecting a mission updates its preview without starting it"),
@@ -69,7 +69,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Screenshot(TEXT("MissionSelection.png"));
         Advance();
     } else if(Stage==4) {
-        Click(487,141);
+        Click(487,172);
         Advance();
     } else if(Stage==5&&IsSummerPass()) {
         VerifyCamera(Check);
@@ -141,7 +141,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Advance();
     } else if(Stage==11&&ChooseMissionAtStartup) {
         OpenMissionMenu();
-        Click(397,69);
+        Click(397,12);
         Advance();
     } else if(Stage==12&&ChooseMissionAtStartup) {
         Check(TEXT("third mission preview selects the desert before loading"),
@@ -149,7 +149,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Screenshot(TEXT("RockyDesertSelection.png"));
         Advance();
     } else if(Stage==13) {
-        Click(487,141);
+        Click(487,172);
         Advance();
     } else if(Stage==14&&IsRockyDesert()) {
         VerifyCamera(Check);
@@ -226,10 +226,13 @@ void ASiegeGameMode::VerifyMissionSelection() {
         UpdateCrowd();
         Screenshot(TEXT("RockyDesert.png"));
         const FVector FocusBeforeSave=CameraFocus;
+        const double ZoomBeforeSave=CameraZoom;
         CameraFocus.X=MissionLength()*.5+2950.;
         CameraFocus.Y=2900.*DesertWidthScale+DesertOutsideShift;
+        CameraZoom=13500.;
         Check(TEXT("third mission saves both routes"),SaveSlot(2));
         CameraFocus=FocusBeforeSave;
+        CameraZoom=ZoomBeforeSave;
         Advance();
     } else if(Stage==15&&IsRockyDesert()) {
         LeaveToFrontEnd();
@@ -244,7 +247,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
             Pads[0].Kind==TracerTower&&Pads[9].Kind==TracerTower&&Routes[0]&&Routes[1]);
         Check(TEXT("desert save made beyond the new camera limits loads inside them"),
             FMath::IsNearlyEqual(CameraFocus.X,MissionLength()*.5+2470.,.01)&&
-            FMath::IsNearlyEqual(CameraFocus.Y,1871.25,.01));
+            FMath::IsNearlyEqual(CameraFocus.Y,1871.25,.01)&&CameraZoom==MaxCameraZoom);
         FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
         Advance();
     }
