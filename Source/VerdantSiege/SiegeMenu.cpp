@@ -33,9 +33,8 @@ bool UsesPreviousWaveBalance(const USiegeSaveGame& Save) {
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     if(!Save||Save->Version<1||Save->Version>USiegeSaveGame::CurrentVersion||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
-        (Save->Version>=USiegeSaveGame::MissionVersion&&(Save->Mission<1||Save->Mission>
-            (Save->Version>=USiegeSaveGame::SnowMissionVersion?ASiegeGameMode::MissionCount:
-                Save->Version>=USiegeSaveGame::AncientValleyMissionVersion?4:3)))||
+        (Save->Version>=USiegeSaveGame::MissionVersion&&(!ASiegeGameMode::IsAvailableMission(Save->Mission)||
+            (Save->Mission==ASiegeGameMode::SnowMissionNumber&&Save->Version<USiegeSaveGame::SnowMissionVersion)))||
         Save->Effects.Num()>32000||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
         Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?
@@ -50,7 +49,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||
-        Save->CameraZoom>((Save->Mission==3||Save->Mission==4)?ASiegeGameMode::DesertMaxCameraZoom:9200.))return false;
+        Save->CameraZoom>(Save->Mission==3?ASiegeGameMode::DesertMaxCameraZoom:9200.))return false;
     if(Save->Version>=USiegeSaveGame::AbilityVersion&&!Save->AbilityProgress.IsValid(Save->GameTime,Save->Kills))return false;
     const bool HasPulseTower=Save->Version>=USiegeSaveGame::PulseTowerVersion;
     const int32 TowerCount=HasPulseTower?ASiegeGameMode::TowerTypes:
@@ -198,8 +197,7 @@ void ASiegeGameMode::ToggleMenu() {
 }
 
 const TCHAR* ASiegeGameMode::MissionTitle(int32 Number) {
-    if(Number==5)return TEXT("Снежный перевал");
-    if(Number==4)return TEXT("Долина древних");
+    if(Number==SnowMissionNumber)return TEXT("Снежный перевал");
     if(Number==3)return TEXT("Каменные ущелья");
     return Number==2?TEXT("Летний перевал"):TEXT("Первая оборона");
 }
@@ -209,7 +207,7 @@ void ASiegeGameMode::OpenMissionMenu() {
 }
 
 void ASiegeGameMode::OpenMission(int32 Number,int32 SaveSlotIndex) {
-    if(MissionTravelPending)return;
+    if(MissionTravelPending||(Number!=0&&!IsAvailableMission(Number)))return;
     MissionTravelPending=true;
     if(Number>0)SiegeMissionLoading::PrepareTravel(FText::FromString(MissionTitle(Number)));
     FString Options=FString::Printf(TEXT("SiegeMission=%d"),Number);
@@ -218,7 +216,7 @@ void ASiegeGameMode::OpenMission(int32 Number,int32 SaveSlotIndex) {
 }
 
 void ASiegeGameMode::SelectMission(int32 Number) {
-    if(Number<1||Number>MissionCount||MissionTravelPending)return;
+    if(!IsAvailableMission(Number))return;
     OpenMission(Number);
 }
 
@@ -333,7 +331,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         OpenMission(Save->Mission,Slot);
         return true;
     }
-    if(IsRockyDesert()&&!IsAncientValley()&&Save->Version<USiegeSaveGame::DesertRoadWidthVersion) {
+    if(IsRockyDesert()&&Save->Version<USiegeSaveGame::DesertRoadWidthVersion) {
         const double PreviousScale=Save->Version<USiegeSaveGame::DesertWidthVersion?DesertWidthScale:1.;
         const auto Reposition=[PreviousScale](auto& Position) {
             Position.Y=WidenDesertY(Position.X,Position.Y*PreviousScale);

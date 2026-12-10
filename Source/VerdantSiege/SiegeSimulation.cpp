@@ -22,6 +22,9 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
 #include "AssetCompilingManager.h"
@@ -164,13 +167,14 @@ void ASiegeGameMode::InitGame(const FString& MapName,const FString& Options,FStr
     int32 LaunchMission=0;
     FParse::Value(CommandLine,TEXT("SiegeMission="),LaunchMission);
     const int32 Requested=UGameplayStatics::GetIntOption(Options,TEXT("SiegeMission"),LaunchMission);
-    Mission=Requested>=1&&Requested<=MissionCount?Requested:1;
+    const bool MissionRequested=IsAvailableMission(Requested);
+    Mission=MissionRequested?Requested:1;
     StartupSaveSlot=UGameplayStatics::GetIntOption(Options,TEXT("SiegeLoad"),INDEX_NONE);
     if(Mission!=1) {
         NX=FMath::CeilToInt(MissionLength()/Grid);
-        NavHalfWidth=IsAncientValley()?2500.f:IsDesertMission()?1675.f*DesertWidthScale+DesertOutsideShift:FirstNavHalfWidth*2.f+200.f;
+        NavHalfWidth=IsDesertMission()?1675.f*DesertWidthScale+DesertOutsideShift:FirstNavHalfWidth*2.f+200.f;
         NY=FMath::RoundToInt(2.f*NavHalfWidth/Grid);
-        CameraFocus=IsAncientValley()?FVector(MissionLength()*.5f,0.,100.):IsDesertMission()?FVector(MissionLength()*.5f,-145.*DesertWidthScale,100.):
+        CameraFocus=IsDesertMission()?FVector(MissionLength()*.5f,-145.*DesertWidthScale,100.):
             FVector(MissionLength()*.5f,-510.,110.);
     }
     const bool Review=FParse::Param(CommandLine,TEXT("SiegeVerify"))||FParse::Param(CommandLine,TEXT("SiegeReview"))||
@@ -178,7 +182,7 @@ void ASiegeGameMode::InitGame(const FString& MapName,const FString& Options,FStr
         FParse::Param(CommandLine,TEXT("SiegeLightReview"))||FParse::Param(CommandLine,TEXT("SiegeVeteranReview"))||
         FParse::Param(CommandLine,TEXT("SiegeMenuReview"))||FParse::Param(CommandLine,TEXT("SiegeAbilityReview"))||
         FParse::Param(CommandLine,TEXT("SiegeStress"))||FCString::Strifind(CommandLine,TEXT("-SiegeStartupScreenshot="));
-    ChooseMissionAtStartup=Requested==0&&!Review;
+    ChooseMissionAtStartup=!MissionRequested&&!Review;
     if(ChooseMissionAtStartup) {
         MenuOpen=true;
         MenuScreen=MainMenu;
@@ -234,7 +238,7 @@ void ASiegeGameMode::BeginPlay() {
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
     Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=IsDesertMission()?52.f:47.f;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    const FVector Eye=IsAncientValley()?CameraFocus+FVector(650,2200,9100):IsDesertMission()?CameraFocus+FVector(1490,5460,7175):
+    const FVector Eye=IsDesertMission()?CameraFocus+FVector(1490,5460,7175):
         IsPassMission()?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
     const FVector Offset=Eye-CameraFocus;
     CameraOrbit=Offset.Rotation();
@@ -1331,6 +1335,29 @@ void ASiegeGameMode::UpdateTowers(float Dt) {
     }
 }
 
+FKey ASiegeGameMode::CameraLetterKey(const FKey& Letter,uint32 ScanCode) {
+#if PLATFORM_WINDOWS
+    // Resolve the physical key through the same key map as Windows Slate input.
+    const uint32 VirtualKey=::MapVirtualKeyW(ScanCode,MAPVK_VSC_TO_VK_EX);
+    if(VirtualKey!=0) {
+        return FInputKeyManager::Get().GetKeyFromCodes(VirtualKey,::MapVirtualKeyW(VirtualKey,MAPVK_VK_TO_CHAR));
+    }
+#endif
+    return Letter;
+}
+
+void ASiegeGameMode::ReadCameraKeyboard(const APlayerController& PC,FSiegeCameraInput& Input) {
+    const bool PanRight=PC.IsInputKeyDown(EKeys::Right)||PC.IsInputKeyDown(CameraLetterKey(EKeys::D,0x20));
+    const bool PanLeft=PC.IsInputKeyDown(EKeys::Left)||PC.IsInputKeyDown(CameraLetterKey(EKeys::A,0x1E));
+    const bool PanUp=PC.IsInputKeyDown(EKeys::Up)||PC.IsInputKeyDown(CameraLetterKey(EKeys::W,0x11));
+    const bool PanDown=PC.IsInputKeyDown(EKeys::Down)||PC.IsInputKeyDown(CameraLetterKey(EKeys::S,0x1F));
+    Input.Keys=FVector2D(int32(PanRight)-int32(PanLeft),int32(PanUp)-int32(PanDown));
+    const bool OrbitRight=PC.IsInputKeyDown(CameraLetterKey(EKeys::E,0x12));
+    const bool OrbitLeft=PC.IsInputKeyDown(CameraLetterKey(EKeys::Q,0x10));
+    Input.Orbit=int32(OrbitRight)-int32(OrbitLeft);
+    Input.Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
+}
+
 void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
     if(VerifyMode) return;
     const UGameViewportClient* Client=GetWorld()->GetGameViewport();
@@ -1345,14 +1372,8 @@ void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
     Input.HasCursor=Client->GetMousePosition(Input.Cursor);
     Input.Dragging=Viewport->KeyState(EKeys::MiddleMouseButton);
     Input.OtherMouseButton=Viewport->KeyState(EKeys::LeftMouseButton)||Viewport->KeyState(EKeys::RightMouseButton);
-    const bool PanRight=PC.IsInputKeyDown(EKeys::Right)||PC.IsInputKeyDown(EKeys::D);
-    const bool PanLeft=PC.IsInputKeyDown(EKeys::Left)||PC.IsInputKeyDown(EKeys::A);
-    const bool PanUp=PC.IsInputKeyDown(EKeys::Up)||PC.IsInputKeyDown(EKeys::W);
-    const bool PanDown=PC.IsInputKeyDown(EKeys::Down)||PC.IsInputKeyDown(EKeys::S);
-    Input.Keys=FVector2D(int32(PanRight)-int32(PanLeft),int32(PanUp)-int32(PanDown));
+    ReadCameraKeyboard(PC,Input);
     Input.Wheel=PC.GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-    Input.Orbit=int32(PC.IsInputKeyDown(EKeys::E))-int32(PC.IsInputKeyDown(EKeys::Q));
-    Input.Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
     ApplyCameraInput(Input,Dt);
 }
 

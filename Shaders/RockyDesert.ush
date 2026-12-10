@@ -35,7 +35,10 @@ float3 VSRockyDesert(
         * (1.0-smoothstep(10900.0,12100.0,-World.y));
     const float ExposedSandstone = smoothstep(0.055,0.34,Slope)
         * smoothstep(230.0,440.0,World.z);
-    const float Bank = lerp(lerp(SlopeRock,1.0-SandCoverage,HighShelf),ExposedSandstone,ArchiveSlope)*(1.0-Road);
+    const float DuneSand = DemoFinish * smoothstep(780.0,1440.0,World.y);
+    const float DuneFinish = DuneSand * (1.0-Road);
+    const float Bank = lerp(lerp(SlopeRock,1.0-SandCoverage,HighShelf),ExposedSandstone,ArchiveSlope)
+        *(1.0-Road)*(1.0-DuneSand);
     const float Bedding = sin(Bed/28.0+1.4*Weathering);
     const float StoneTone = lerp(0.81,1.19,smoothstep(-0.88,0.92,Weathering+0.41*Bedding));
     const float3 OldStone = lerp(RockValue.xxx,RockColor,0.29)*float3(1.02,1.03,1.06)*StoneTone;
@@ -58,6 +61,17 @@ float3 VSRockyDesert(
     const float3 LooseColor = SandColor * (lerp(0.92,1.10,LooseSand)+0.085*Macro);
     const float3 Tracked = SandColor * lerp(0.80,0.94,Ruts);
     const float GrainTone = dot(RippleColor,float3(0.21,0.72,0.07));
+    const float2 ToneUV = Wind/float2(1100.0,590.0);
+    const float2 ToneWarp = float2(VSDesertDepositNoise(ToneUV+float2(8.7,2.1)),
+        VSDesertDepositNoise(ToneUV+float2(1.5,19.8)))-0.5;
+    const float ToneField = 0.63*VSDesertDepositNoise(ToneUV+ToneWarp*0.68)
+        +0.26*VSDesertDepositNoise(ToneUV*2.35+17.6)+0.11*VSDesertDepositNoise(ToneUV*5.2+32.9);
+    const float Powder = smoothstep(0.36,0.70,ToneField);
+    const float FineSand = smoothstep(0.27,0.60,VSDesertDepositNoise(Wind/float2(250.0,170.0)+5.7));
+    const float3 WarmSand = float3(1.05,0.87,0.70);
+    const float3 PaleCrest = float3(1.09,1.02,0.92);
+    const float3 DuneTint = lerp(WarmSand,PaleCrest,Powder) * lerp(0.94,1.07,FineSand);
+    const float3 LayeredSand = lerp(LooseColor,SandColor*DuneTint,DuneFinish);
 
     // Wind ripples bend, fade out over packed sand and lose contrast below pixel scale.
     const float Phase = Wind.y/8.5 + 2.0*sin(Wind.x/126.0 + Wind.y/700.0) +
@@ -65,11 +79,11 @@ float3 VSRockyDesert(
     const float BandLimit = 1.0-smoothstep(0.62,2.1,fwidth(Phase));
     const float CrestGaps = smoothstep(-0.74,0.44,
         sin(Wind.x/139.0 + Wind.y/200.0) + 0.48*sin(Wind.x/63.0 - Wind.y/77.0));
-    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-Bank) * (1.0-HighShelf) *
+    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-Bank) * (1.0-HighShelf) * (1.0-0.82*DuneFinish) *
         BandLimit * lerp(0.35,1.0,CrestGaps);
     float Wave, WaveSlope;
     sincos(Phase,Wave,WaveSlope);
-    const float3 LooseFinish = LooseColor * (1.0+WindRipple * (0.045*Wave + 0.19*(GrainTone-0.22)));
+    const float3 LooseFinish = LayeredSand * (1.0+WindRipple * (0.045*Wave + 0.19*(GrainTone-0.22)));
     const float3 Color = lerp(lerp(LooseFinish,Tracked,TravelWear),Stone,0.96*Bank);
 
     const float2 DepositXY = Texture2DSample(DepositNormal,DepositSampler,DepositUV).rg*2.0-1.0;
@@ -92,26 +106,9 @@ float3 VSRockyDesert(
     const float3 RockInPlane = RockDetail-Normal*dot(Normal,RockDetail);
     const float3 EdgeGradient = VSDesertSandEdgeNormal(World,Normal,SandCoverage);
     WorldNormal = normalize(Normal+lerp(SandDetail,0.72*RockInPlane,Bank)
-        -EdgeGradient*HighShelf*(1.0-Road)*(1.0-ArchiveSlope));
+        -EdgeGradient*HighShelf*(1.0-Road)*(1.0-ArchiveSlope)*(1.0-DuneSand));
     const float ScanRoughness = lerp(0.78,0.98,Texture2DSample(DepositRoughness,DepositSampler,DepositUV).r);
     Roughness = lerp(lerp(ScanRoughness,0.83,TravelWear),0.80,Bank);
-    // Sample the demo's sand layers beside the wall for a direct in-game comparison.
-    const float2 SamplePosition=(World.xy-float2(5050.0,-2960.0))/float2(870.0,490.0);
-    const float SampleWeight=DemoFinish*(1.0-smoothstep(0.70,1.10,length(SamplePosition)))*(1.0-Road);
-    if(SampleWeight>0.0)
-    {
-        const float2 DemoUV=World.xy/175.0;
-        const float2 ScourUV=World.xy/116.667;
-        const float LayerBlend=smoothstep(-0.49,0.56,Drift)*0.45;
-        const float3 DemoSand=lerp(Texture2DSample(Sand,SandSampler,DemoUV).rgb*1.10,
-            Texture2DSample(Ripple,RippleSampler,ScourUV).rgb,LayerBlend)*1.60;
-        const float3 DemoSandColor=lerp(DemoSand,dot(DemoSand,float3(0.30,0.59,0.11)).xxx,0.40);
-        const float2 DemoBump=lerp(Texture2DSample(SandNormal,SandNormalSampler,DemoUV).rg,
-            Texture2DSample(RippleNormal,RippleNormalSampler,ScourUV).rg,LayerBlend)*2.0-1.0;
-        WorldNormal=normalize(lerp(WorldNormal,Normal+0.68*(Tangent*DemoBump.x+cross(Normal,Tangent)*DemoBump.y),SampleWeight));
-        Roughness=lerp(Roughness,0.86,SampleWeight);
-        return lerp(Color,DemoSandColor,SampleWeight);
-    }
     return Color;
 }
 

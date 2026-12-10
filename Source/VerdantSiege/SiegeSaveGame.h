@@ -82,7 +82,6 @@ public:
     static constexpr int32 MissionVersion=26;
     static constexpr int32 DesertWidthVersion=27;
     static constexpr int32 DesertRoadWidthVersion=28;
-    static constexpr int32 AncientValleyMissionVersion=29;
     static constexpr int32 SnowMissionVersion=30;
     static constexpr int32 CurrentVersion=SnowMissionVersion;
     UPROPERTY() int32 Version=CurrentVersion;

@@ -29,8 +29,8 @@ void ASiegeHUD::FrontEndMenu(float H) {
     const float Top=H*.5f-222.f;
     const bool Campaign=Game->MenuScreen==MissionMenu;
     const int32 PreviewMission=Campaign?Game->FrontEndMission:2;
-    const bool Summer=PreviewMission==2,Winter=PreviewMission==5,Ancient=PreviewMission==4;
-    const bool Desert=PreviewMission==3||PreviewMission==4,Pass=Summer||Winter;
+    const bool Summer=PreviewMission==2,Winter=PreviewMission==ASiegeGameMode::SnowMissionNumber;
+    const bool Desert=PreviewMission==3,Pass=Summer||Winter;
     auto Line=[&](FVector2D A,FVector2D B,FLinearColor Color,float Thickness=1.f) {
         FCanvasLineItem Item(A*Scale,B*Scale);
         Item.SetColor(Color);
@@ -54,20 +54,9 @@ void ASiegeHUD::FrontEndMenu(float H) {
         };
         for(int32 I=0;I<40;++I)Line(Contour(I/40.f),Contour((I+1)/40.f),ContourInk);
     }
-    if(Ancient)for(int32 Layer=0;Layer<4;++Layer) {
-        auto Crown=[&](float T) {
-            const float Angle=T*2.f*PI;
-            const float Along=(MapRight-MapLeft)*(.075f+.022f*Layer);
-            const float Across=17.f+Layer*8.f;
-            const float Warp=1.f+.12f*FMath::Sin(3.f*Angle+.45f)+.07f*FMath::Sin(7.f*Angle);
-            return FVector2D((MapLeft+MapRight)*.5f+FMath::Cos(Angle)*Along*Warp,
-                MapY+FMath::Sin(Angle)*Across*Warp+FMath::Sin(Angle*2.f)*4.f);
-        };
-        for(int32 I=0;I<48;++I)Line(Crown(I/48.f),Crown((I+1)/48.f),ContourInk);
-    }
     const float RouteX=MapLeft+22.f,RouteEnd=MapRight-22.f;
     auto Route=[&](float T,int32 Index=0) {
-        const float Shift=Desert?(Ancient?ASiegeGameMode::AncientRoadCenter(T*6240.f,Index):ASiegeGameMode::DesertRoadCenter(T*6240.f,Index))*.034f:
+        const float Shift=Desert?ASiegeGameMode::DesertRoadCenter(T*6240.f,Index)*.034f:
             Pass?0.f:FMath::Sin(T*10.f)*9.f;
         return FVector2D(FMath::Lerp(RouteX,RouteEnd,T),MapY+Shift);
     };
@@ -82,7 +71,7 @@ void ASiegeHUD::FrontEndMenu(float H) {
         }
     }
     if(Desert)for(int32 I=0;I<ASiegeGameMode::MissionPadCount;++I) {
-        const FVector2f Site=Ancient?ASiegeGameMode::AncientPadSite(I):ASiegeGameMode::DesertPadSite(I);
+        const FVector2f Site=ASiegeGameMode::DesertPadSite(I);
         const float X=FMath::Lerp(RouteX,RouteEnd,Site.X/6240.f);
         Rect(X-4.f,MapY+Site.Y*.034f-4.f,8.f,8.f,Ivory);
     }
@@ -118,8 +107,8 @@ void ASiegeHUD::FrontEndMenu(float H) {
     }
 
     Text(TEXT("Выбор миссии"),Left,Top+103.f,20,Muted);
-    for(int32 Number=1;Number<=ASiegeGameMode::MissionCount;++Number) {
-        const float Y=Top+126.f+(Number-1)*44.f;
+    float Y=Top+126.f;
+    for(int32 Number:ASiegeGameMode::AvailableMissions) {
         const bool Selected=Game->FrontEndMission==Number;
         if(MenuButton(TEXT(""),Left,Y,504.f,40.f,false,true,Selected)) {
             Game->FrontEndMission=Number;
@@ -127,6 +116,7 @@ void ASiegeHUD::FrontEndMenu(float H) {
         }
         Text(FString::Printf(TEXT("Миссия %d"),Number),Left+19,Y+3.f,12,Selected?Gold:Muted);
         Text(ASiegeGameMode::MissionTitle(Number),Left+19,Y+19.f,19,Ivory,false,true);
+        Y+=44.f;
     }
     if(MenuButton(TEXT("Назад"),Left,Top+368.f,166.f,51.f)){Game->ToggleMenu();return;}
     if(MenuButton(TEXT("Начать миссию"),Left+180.f,Top+368.f,324.f,51.f,false,true,true))

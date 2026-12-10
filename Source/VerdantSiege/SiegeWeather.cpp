@@ -30,15 +30,11 @@ constexpr FRainSound LightRainSounds[] = {
 
 constexpr float DaySkyIntensity = .53f;
 constexpr float RainSkyIntensity = 1.09f;
-constexpr float AncientSunIntensity = 3.65f;
-constexpr float AncientSkyIntensity = 2.25f;
-const FLinearColor AncientSunColor(1.f,.90f,.80f);
-const FLinearColor AncientSkyColor(.88f,.91f,1.f);
 constexpr float RockyDesertSunIntensity = 4.006f;
 constexpr float RockyDesertSunTemperature = 2877.14f;
-constexpr float RockyDesertSkyIntensity = 1.55f;
+constexpr float RockyDesertSkyIntensity = 1.42f;
 const FLinearColor RockyDesertSunColor=FMath::Lerp(FLinearColor::White,
-    FLinearColor::MakeFromColorTemperature(RockyDesertSunTemperature),.68f);
+    FLinearColor::MakeFromColorTemperature(RockyDesertSunTemperature),.84f);
 const FLinearColor RockyDesertSkyColor(1.f,.92f,.84f);
 
 struct FPuddleSurface
@@ -148,12 +144,11 @@ void ASiegeGameMode::CreateWeather()
     WeatherSun->SetMobility(EComponentMobility::Movable);
     // Keep the sun selected for forward lighting while the artillery dust light is active.
     WeatherSun->SetForwardShadingPriority(1);
-    // Keep the demo's azimuth and raise the sun above the opposite ridge to light both routes.
-    Sun->SetActorRotation(IsRockyDesert()?FRotator(-33.f,-104.850f,0):IsSnowMission()?FRotator(-29.f,-52.f,0):
-        IsAncientValley()?FRotator(-52.f,-58,0):FRotator(-41,-37,0));
-    WeatherSun->SetIntensity(IsRockyDesert()?RockyDesertSunIntensity:IsSnowMission()?2.45f:IsAncientValley()?AncientSunIntensity:3.5f);
+    // The demo's grazing sun reveals the sand relief. The sky fill keeps the routes readable.
+    Sun->SetActorRotation(IsRockyDesert()?FRotator(-16.659f,-104.850f,0):IsSnowMission()?FRotator(-29.f,-52.f,0):FRotator(-41,-37,0));
+    WeatherSun->SetIntensity(IsRockyDesert()?RockyDesertSunIntensity:IsSnowMission()?2.45f:3.5f);
     const FLinearColor DaySun=IsRockyDesert()?RockyDesertSunColor:IsSnowMission()?FLinearColor(.79f,.87f,.98f):
-        IsAncientValley()?AncientSunColor:FLinearColor(1.f,.96f,.87f);
+        FLinearColor(1.f,.96f,.87f);
     WeatherSun->SetLightColor(DaySun);
     WeatherSun->DynamicShadowDistanceMovableLight = IsDesertMission()?16000:11000;
     WeatherSun->DynamicShadowCascades = 4;
@@ -170,7 +165,7 @@ void ASiegeGameMode::CreateWeather()
         auto* SkyLight=CastChecked<UDirectionalLightComponent>(SkySun->GetLightComponent());
         SkyLight->SetMobility(EComponentMobility::Movable);
         SkyLight->SetIntensity(6.5f);
-        SkyLight->SetLightColor(IsRockyDesert()?RockyDesertSunColor:AncientSunColor);
+        SkyLight->SetLightColor(RockyDesertSunColor);
         SkyLight->SetLightingChannels(false,false,false);
         SkyLight->SetCastShadows(false);
         SkyLight->SetAtmosphereSunLight(true);
@@ -187,16 +182,15 @@ void ASiegeGameMode::CreateWeather()
     // Keep an ambient fill on the terrain while adding direction to reflections.
     WeatherSky->SetCubemapBlend(AmbientSky, DaylightSky, .35f);
     WeatherSky->SetLowerHemisphereColor(IsSnowMission()?FLinearColor(.24f,.31f,.40f):
-        IsAncientValley()?FLinearColor(.29f,.22f,.17f):IsRockyDesert()?FLinearColor(.119f,.112f,.100f):FLinearColor(.060f,.057f,.052f));
-    WeatherSky->SetIntensity(IsRockyDesert()?RockyDesertSkyIntensity:IsSnowMission()?1.65f:IsAncientValley()?AncientSkyIntensity:DaySkyIntensity);
-    WeatherSky->SetLightColor(IsRockyDesert()?RockyDesertSkyColor:IsSnowMission()?FLinearColor(.83f,.91f,1.f):
-        IsAncientValley()?AncientSkyColor:FLinearColor(.77f,.85f,1.f));
+        IsRockyDesert()?FLinearColor(.119f,.112f,.100f):FLinearColor(.060f,.057f,.052f));
+    WeatherSky->SetIntensity(IsRockyDesert()?RockyDesertSkyIntensity:IsSnowMission()?1.65f:DaySkyIntensity);
+    WeatherSky->SetLightColor(IsRockyDesert()?RockyDesertSkyColor:IsSnowMission()?FLinearColor(.83f,.91f,1.f):FLinearColor(.77f,.85f,1.f));
     WeatherSky->RecaptureSky();
 
     WeatherFog = GetWorld()->SpawnActor<AExponentialHeightFog>()->GetComponent();
     WeatherFog->SetFogDensity(IsSnowMission()?.0012f:IsDesertMission()?.0035f:.000001f);
-    WeatherFog->SetFogInscatteringColor(IsSnowMission()?FLinearColor(.62f,.72f,.84f):IsAncientValley()?FLinearColor(.72f,.42f,.29f):IsDesertMission()?FLinearColor(.65f,.50f,.35f):FLinearColor(.39f,.45f,.51f));
-    WeatherFog->SetFogMaxOpacity(IsAncientValley()?.30f:IsSnowMission()?.31f:.36f);
+    WeatherFog->SetFogInscatteringColor(IsSnowMission()?FLinearColor(.62f,.72f,.84f):IsDesertMission()?FLinearColor(.65f,.50f,.35f):FLinearColor(.39f,.45f,.51f));
+    WeatherFog->SetFogMaxOpacity(IsSnowMission()?.31f:.36f);
     WeatherFog->SetVolumetricFog(true);
     WeatherFog->SetVolumetricFogDistance(14000);
     WeatherFog->SetVolumetricFogScatteringDistribution(.1f);
@@ -425,13 +419,11 @@ void ASiegeGameMode::ApplyWeather(double NewRainAmount, double NewSurfaceWetness
     {
         RainAmount = NewRainAmount;
         const float Overcast = FMath::SmoothStep(0.f, 1.f, static_cast<float>(RainAmount));
-        WeatherSun->SetIntensity(FMath::Lerp(IsRockyDesert()?RockyDesertSunIntensity:IsSnowMission()?2.45f:
-            IsAncientValley()?AncientSunIntensity:3.5f,.48f,Overcast));
+        WeatherSun->SetIntensity(FMath::Lerp(IsRockyDesert()?RockyDesertSunIntensity:IsSnowMission()?2.45f:3.5f,.48f,Overcast));
         const FLinearColor DaySun=IsRockyDesert()?RockyDesertSunColor:IsSnowMission()?FLinearColor(.79f,.87f,.98f):
-            IsAncientValley()?AncientSunColor:FLinearColor(1.f,.96f,.87f);
+            FLinearColor(1.f,.96f,.87f);
         WeatherSun->SetLightColor(FMath::Lerp(DaySun,FLinearColor(.82f,.89f,1.f),Overcast));
-        WeatherSky->SetIntensity(FMath::Lerp(IsRockyDesert()?RockyDesertSkyIntensity:IsSnowMission()?1.65f:
-            IsAncientValley()?AncientSkyIntensity:DaySkyIntensity,RainSkyIntensity,Overcast));
+        WeatherSky->SetIntensity(FMath::Lerp(IsRockyDesert()?RockyDesertSkyIntensity:IsSnowMission()?1.65f:DaySkyIntensity,RainSkyIntensity,Overcast));
         const FLinearColor ClearSky=IsRockyDesert()?RockyDesertSkyColor:IsSnowMission()?FLinearColor(.83f,.91f,1.f):FLinearColor(.77f,.85f,1.f);
         WeatherSky->SetLightColor(FMath::Lerp(ClearSky,FLinearColor(.81f,.89f,1.f),Overcast));
         WeatherFog->SetFogDensity(FMath::Lerp(IsSnowMission()?.0012f:IsDesertMission()?.0035f:.000001f,.022f,Overcast));

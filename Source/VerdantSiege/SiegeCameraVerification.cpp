@@ -2,6 +2,8 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
+#include "InputKeyEventArgs.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
@@ -98,24 +100,13 @@ void ASiegeGameMode::VerifyVegetationMotion() {
             Focus=WorldAt(8740,-2500,70);
             Offset=FVector(605,2940,4740);
         }
-        if(IsAncientValley()) {
-            if(View==0) {
-                Focus=CameraFocus;
-                Offset=CameraOrbit.Vector()*CameraZoom;
-            } else {
-                const int32 Route=View-1;
-                const float X=View==1?2860.f:4420.f;
-                Focus=WorldAt(X,RoadCenter(X,Route),120.f);
-                Offset=FVector(View==1?720.f:-720.f,Route==0?3620.f:-3620.f,4920.f);
-            }
-        } else if(IsRockyDesert()) {
+        if(IsRockyDesert()) {
             if(View==0) {
                 Focus=CameraFocus;
                 Offset=CameraOrbit.Vector()*CameraZoom;
             } else if(View==1) {
-                const FVector Eye=WorldAt(2310.f,RoadCenter(2310.f,0)+760.f*DesertWidthScale+DesertOutsideShift*.5f,249.f);
-                Focus=FVector(5680.f,RoadCenter(5680.f,0)+1535.f*DesertWidthScale+DesertOutsideShift*.5f,Eye.Z-70.f);
-                Offset=Eye-Focus;
+                Focus=WorldAt(3350.f,3520.f,80.f);
+                Offset=FVector(1160.f,4140.f,6580.f);
             } else {
                 Focus=WorldAt(4370.f,-2230.f,180.f);
                 Offset=FVector(-1680.f,3920.f,3750.f);
@@ -167,7 +158,7 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const double SavedZoom=CameraZoom;
     const FTransform SavedTransform=Camera->GetComponentTransform();
     const FVector MapCenter(MissionLength()*.5,0,0);
-    const FVector2D PanLimit(Mission==1?900.:2470.,IsAncientValley()?2030.:IsRockyDesert()?1871.25:IsPassMission()?1330.:650.);
+    const FVector2D PanLimit(Mission==1?900.:2470.,IsRockyDesert()?1871.25:IsPassMission()?1330.:650.);
     const double MaxZoom=IsDesertMission()?DesertMaxCameraZoom:9200.;
     const auto ResetView=[&](double Zoom,double Pitch,double Yaw) {
         CameraFocus=MapCenter;
@@ -182,6 +173,31 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     PC->GetViewportSize(Idle.Size.X,Idle.Size.Y);
     Idle.HasCursor=true;
     Idle.Cursor=FVector2D(Idle.Size.X*.5,Idle.Size.Y*.5);
+
+    const auto MoveWithKey=[&](const FKey& Key) {
+        ResetView(7000,55,105);
+        auto Input=Idle;
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+        PC->PlayerInput->ProcessInputStack({},1.f/60,false);
+        ReadCameraKeyboard(*PC,Input);
+        ApplyCameraInput(Input,1.f/60);
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+        PC->PlayerInput->ProcessInputStack({},1.f/60,false);
+        return Camera->GetComponentTransform();
+    };
+    const FKey MovementKeys[]={CameraLetterKey(EKeys::W,0x11),CameraLetterKey(EKeys::A,0x1E),
+        CameraLetterKey(EKeys::S,0x1F),CameraLetterKey(EKeys::D,0x20)};
+    const FKey ArrowKeys[]={EKeys::Up,EKeys::Left,EKeys::Down,EKeys::Right};
+    bool WasdMatchesArrows=true;
+    for(int32 I=0;I<UE_ARRAY_COUNT(MovementKeys);++I) {
+        ResetView(7000,55,105);
+        const FTransform Start=Camera->GetComponentTransform();
+        const FTransform Arrow=MoveWithKey(ArrowKeys[I]);
+        const FTransform Letter=MoveWithKey(MovementKeys[I]);
+        WasdMatchesArrows&=!Letter.GetLocation().Equals(Start.GetLocation(),.01)&&
+            Letter.GetRotation().Equals(Start.GetRotation(),.000001)&&Letter.Equals(Arrow,.000001);
+    }
+    Check(TEXT("WASD moves in the same directions and at the same speed as the arrow keys with fixed rotation"),WasdMatchesArrows);
 
     bool DragWorks=true,StopsImmediately=true;
     double WorstPixelError=0;

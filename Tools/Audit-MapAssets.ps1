@@ -23,21 +23,16 @@ foreach($match in [regex]::Matches($runtime,'Get\(TEXT\("([A-Za-z0-9_]+)"\),')){
     $relative='Content/Materials/'+$match.Groups[1].Value+'.uasset'
     if(-not $expected.ContainsKey($relative)){throw "Active material is not inventoried: $relative"}
 }
-foreach($match in [regex]::Matches($runtime,'TEXT\("((?:PBR|Platforms|Effects|UI|Units|Foliage|Rocks|Terrain|ValleyAncient)/[^"\r\n]+\.(?:png|jpe?g|mesh|bin|height))"\)')){
+foreach($match in [regex]::Matches($runtime,'TEXT\("((?:PBR|Platforms|Effects|UI|Units|Foliage|Rocks|Terrain)/[^"\r\n]+\.(?:png|jpe?g|mesh|bin|height))"\)')){
     $relative='Content/Art/'+$match.Groups[1].Value
     if(-not $expected.ContainsKey($relative)){throw "Explicit runtime art is not inventoried: $relative"}
-}
-$ancientScene=[IO.File]::ReadAllText((Join-Path $projectRoot 'Source/VerdantSiege/SiegeAncientValley.cpp'))
-foreach($match in [regex]::Matches($ancientScene,'/Game/ValleyAncient/Meshes/([A-Za-z0-9_]+)\.\1')){
-    $relative='Content/ValleyAncient/Meshes/'+$match.Groups[1].Value+'.uasset'
-    if(-not $expected.ContainsKey($relative)){throw "Ancient Valley mesh is not inventoried: $relative"}
 }
 $registryRefs=@{}
 $importMetadataRefs=@{}
 # Imported UE packages can encode numeric FName suffixes separately. A byte
 # text scan then sees ff_flow24 where the actual package is ff_flow24_2.
 # Use the importer-recorded Asset Registry graph for hash-matched native assets.
-foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/CinematicFX/Source.json','Content/BeamPack/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json','Content/Cliff_Rock_Pack01/Source.json','Content/RockyDesert/Source.json','Content/Art/ValleyAncient/Source.json')) {
+foreach($recordPath in @('Content/M5VFXRPG2/Source.json','Content/ProjectileExamples/Source.json','Content/NiagaraExplosion01/Source.json','Content/CinematicFX/Source.json','Content/BeamPack/Source.json','Content/TechFrontAudio/Explosions/Source.json','Content/TechFrontAudio/TowerShots/Source.json','Content/Cliff_Rock_Pack01/Source.json','Content/RockyDesert/Source.json')) {
     if(-not $expected.ContainsKey($recordPath)){continue}
     $record=Get-Content -LiteralPath $expected[$recordPath] -Raw | ConvertFrom-Json
     foreach($asset in $record.files) {

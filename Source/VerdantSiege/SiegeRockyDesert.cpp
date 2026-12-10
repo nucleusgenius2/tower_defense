@@ -137,37 +137,6 @@ constexpr const TCHAR* DesertMeshes[]={
     TEXT("SM_Small_Rock_B1"),TEXT("SM_Small_Rock_B2"),TEXT("SM_Small_Rock_B3"),
     TEXT("SM_DeadGrass_A"),TEXT("SM_DeadGrass_A1"),TEXT("SM_DeadGrass_A2")
 };
-constexpr const TCHAR* DesertCliffs[]={
-    TEXT("Cliffs/cliff_01"),TEXT("Cliffs/cliff_02"),
-    TEXT("Cliffs/split_cliff_01"),TEXT("Cliffs/split_cliff_02")
-};
-struct FEscarpment {
-    float X, HalfLength, Toe, FaceDepth, PlateauDepth, Rise, Sweep;
-    int32 Side, Cliff;
-};
-constexpr FEscarpment Escarpments[]={
-    { -710,1490,2380,488,1450,1050,  370,-1,2},
-    { 1380,2030,2130,465,1530,1410, -320,-1,1},
-    { 3850,1840,1840,420,1190, 940,  310,-1,3},
-    { 6010,2050,2180,570,1550,1360, -420,-1,0},
-    { 8610,1810,2460,470,1430,1190,  310,-1,2},
-    {11290,2200,2830,550,1570,1540, -420,-1,1},
-    { -560,1520,2640,540,1210, 760, -350, 1,3},
-    { 1660,1920,2250,410,1420,1140,  360, 1,0},
-    { 4670,2110,1880,405,1550,1290, -450, 1,2},
-    { 6690,1580,2340,440,1080, 845,  390, 1,3},
-    { 8860,2120,2470,575,1560,1350,  420, 1,1},
-    {11640,2260,2940,500,1650,1450, -380, 1,0}
-};
-
-float EscarpmentToe(const FEscarpment& Scarp,float Along) {
-    const float T=Along/Scarp.HalfLength;
-    const float SpurCenter=-.35f+.14f*Scarp.Cliff;
-    const float Spur=1.f-FMath::Clamp(FMath::Abs(T-SpurCenter)/(T<SpurCenter?.51f:.34f),0.f,1.f);
-    const float Joint=1.f-FMath::Clamp(FMath::Abs(T-(.57f-.10f*Scarp.Cliff))/.12f,0.f,1.f);
-    return Scarp.Toe+Scarp.Sweep*T+194.f*FMath::Abs(T)-132.f*Spur+118.f*Joint;
-}
-
 UMaterial* SandCoveredRock(UMaterial* Original) {
     const TCHAR* Name=TEXT("M_RockyDesertStoneSand");
     const FString PackageName=FString(TEXT("/Game/Materials/"))+Name;
@@ -253,6 +222,56 @@ float FormerRoadOffset(float X) {
     return WidthScale*(RouteSpacing*.5f+12.f*FMath::Sin(X/1130.f+.4f));
 }
 
+float SouthernDuneHeight(float X,float RoadClearance) {
+    if(RoadClearance<=250.f||RoadClearance>=5720.f)return 0.f;
+    struct FDune {
+        FVector2f Center;
+        float HalfLength,Width,Rise,Angle,Curve;
+    };
+    static const FDune Dunes[]={
+        {{-2650, 810},620,490, 73,24,162}, {{-1510, 680},660,440, 81,33,178},
+        {{ -440, 920},710,570, 91,29,187}, {{  750, 720},640,460, 71,22,153},
+        {{ 1910, 890},695,535, 95,31,198}, {{ 3080, 665},630,435, 75,21,166},
+        {{ 4110, 980},775,540,102,34,205}, {{ 5310, 760},670,490, 83,26,179},
+        {{ 6490, 955},760,525, 94,29,192}, {{ 7760, 690},690,480, 73,21,161},
+        {{ 8990, 915},740,530, 87,35,194}, {{10240, 740},650,470, 76,25,180},
+        {{11480, 980},730,550, 93,31,194}, {{12810, 800},720,510, 84,22,174},
+
+        {{-2120,2050},780,620, 94,26,210}, {{ -900,2295},880,695,108,33,250},
+        {{  430,1890},790,590, 86,21,198}, {{ 1660,2360},845,630,113,31,242},
+        {{ 3010,1960},900,680,106,28,249}, {{ 4430,2365},870,645,111,34,230},
+        {{ 5730,1900},775,610, 88,22,207}, {{ 7030,2270},860,640,108,29,245},
+        {{ 8375,1880},790,610, 96,24,215}, {{ 9740,2310},890,670,111,32,240},
+        {{11110,1930},785,640, 92,25,205}, {{12470,2300},875,660,102,34,246},
+
+        {{-1880,3525},925,740, 89,31,264}, {{ -320,3700},960,750,100,23,259},
+        {{ 1200,3380},895,710, 94,29,231}, {{ 2750,3790},990,780,109,32,269},
+        {{ 4480,3450},915,705, 89,23,220}, {{ 6010,3855},950,735,103,34,256},
+        {{ 7510,3440},895,705, 86,24,224}, {{ 9050,3700},960,745, 95,30,260},
+        {{10630,3370},900,680, 87,23,233}, {{12200,3820},980,770,106,32,267},
+    };
+    float Height=0.f;
+    for(const FDune& Dune:Dunes) {
+        const FVector2f Delta=FVector2f(X,RoadClearance)-Dune.Center;
+        const float Radius=Dune.HalfLength+Dune.Width+Dune.Curve;
+        if(Delta.SquaredLength()>FMath::Square(Radius))continue;
+        const FVector2f Along=FVector2f(1.f,0.f).GetRotated(Dune.Angle);
+        const float T=FVector2f::DotProduct(Delta,Along)/Dune.HalfLength;
+        const float Wings=1.f-FMath::SmoothStep(.14f,1.f,FMath::Abs(T));
+        if(Wings<=0.f)continue;
+        const float Across=FVector2f::CrossProduct(Along,Delta)-Dune.Curve*FMath::Square(T);
+        const float Width=Dune.Width*(Across>0.f?.49f:1.f)*FMath::Lerp(.58f,1.f,Wings);
+        const float Profile=1.f-FMath::SmoothStep(0.f,Width,FMath::Abs(Across));
+        const float Crest=Dune.Rise*Wings*Profile;
+        // Blend the saddles where two crests overlap while keeping the open sand flat.
+        constexpr float BlendDepth=27.f;
+        const float Overlap=FMath::Max(0.f,1.f-FMath::Abs(Height-Crest)/BlendDepth);
+        const float BlendWeight=FMath::SmoothStep(0.f,BlendDepth,FMath::Min(Height,Crest));
+        Height=FMath::Max(Height,Crest)+.25f*BlendDepth*FMath::Square(Overlap)*BlendWeight;
+    }
+    return Height*FMath::SmoothStep(250.f,550.f,RoadClearance);
+}
+
 float SandOnStone(float X,float Band) {
     float Surface=0.f;
     for(const auto& Shelf:StoneShelves) {
@@ -308,29 +327,6 @@ float DesertUplands(float X,float Band,float Warp) {
     return Height;
 }
 
-float DesertEscarpmentHeight(float X,float Band) {
-    const float Across=Band;
-    if(Across<1490.f)return 0.f;
-    float Height=0.f;
-    for(const FEscarpment& Scarp:Escarpments) {
-        const float Along=X-Scarp.X;
-        if(Band*Scarp.Side<0.f||FMath::Abs(Along)>=Scarp.HalfLength)continue;
-        const float FromToe=Across-EscarpmentToe(Scarp,Along);
-        if(FromToe<-440.f||FromToe>Scarp.FaceDepth+Scarp.PlateauDepth)continue;
-
-        const float Face=FromToe/Scarp.FaceDepth;
-        const float Talus=FMath::SmoothStep(-.56f,.38f,Face);
-        const float LowerFace=FMath::Clamp((Face-.27f)/.20f,0.f,1.f);
-        const float UpperFace=FMath::Clamp((Face-.72f)/.24f,0.f,1.f);
-        const float Back=1.f-FMath::SmoothStep(Scarp.FaceDepth+Scarp.PlateauDepth*.23f,
-            Scarp.FaceDepth+Scarp.PlateauDepth,FromToe);
-        const float End=1.f-FMath::SmoothStep(.53f,1.f,FMath::Abs(Along)/Scarp.HalfLength);
-        const float StrikeTilt=.054f*Along/Scarp.HalfLength*FMath::Sign(Scarp.Sweep);
-        const float FaceHeight=.23f*Talus+.30f*LowerFace+(.47f+StrikeTilt)*UpperFace;
-        Height=FMath::Max(Height,Scarp.Rise*FaceHeight*Back*End);
-    }
-    return Height*FMath::SmoothStep(1490.f,1690.f,Across);
-}
 }
 
 float ASiegeGameMode::DesertRoadCenter(float X,int32 Route) {
@@ -352,8 +348,7 @@ float ASiegeGameMode::DesertRoadElevation(float X,int32) {
 
 int32 ASiegeGameMode::GroundRouteAt(float X,float Y) const {
     if(!IsDesertMission())return 0;
-    const float Center=IsAncientValley()?
-        (AncientRoadCenter(X,0)+AncientRoadCenter(X,1))*.5f:ValleyAxis(X);
+    const float Center=ValleyAxis(X);
     return Y<Center?1:0;
 }
 
@@ -389,14 +384,10 @@ float ASiegeGameMode::DesertGroundHeight(float X,float Y) const {
     const float CrestWidth=298.f+31.f*FMath::Sin(X/450.f)+37.f*Broad;
     const float RidgeEdge=1.f-FMath::SmoothStep(CrestWidth,523.f+87.f*Sandbank,FMath::Abs(Band+55.f*Sandbank));
     const float Ridge=RidgeEdge*(RidgeRise+FMath::Max(-20.f,31.f*Broad+29.f*Sandbank+8.f*FMath::Sin(X/347.f)));
-    const float Uplands=DesertUplands(X,Band-FMath::Sign(Band)*190.f,Sandbank);
+    const bool bSouthernSide=Route==0;
+    const float Uplands=bSouthernSide?0.f:DesertUplands(X,Band+190.f,Sandbank);
     const float BackSlope=FMath::SmoothStep(1860.f,3070.f,FMath::Abs(Band));
-    const float Dunes=Uplands*(.73f+.22f*BackSlope);
-    const float Escarpment=DesertEscarpmentHeight(X,Band);
-    const float SandReliefWeight=1.f-FMath::SmoothStep(240.f,600.f,Escarpment);
-    // Keep the rock benches planar while the surrounding sand forms aprons.
-    const float OuterRelief=FMath::Max(Dunes,Escarpment+SandReliefWeight*.38f*Dunes);
-    const float OpenSand=Outer*(54.f+OuterRelief+38.f*Broad*SandReliefWeight);
+    const float OpenSand=Outer*(54.f+Uplands*(.73f+.22f*BackSlope)+38.f*Broad);
 
     // Broad wind deposits curve around the uplands. Fine ripples are shaded in
     // the material, so the terrain triangles carry only shallow surface texture.
@@ -407,21 +398,37 @@ float ASiegeGameMode::DesertGroundHeight(float X,float Y) const {
         Shoulder*(1.f-RidgeEdge);
     const float Relief=SandRelief(Wind/FVector2D(1120.,670.)+FVector2D(.21*Broad,.14*Sandbank))-.40f;
     const float ReliefGain=FMath::Lerp(2.f,9.f,Shoulder);
-    const float SandDetail=Drift+Relief*ReliefGain+SandOnStone(X,Band);
-    const float Base=Grade+Ridge+OpenSand+SandReliefWeight*SandDetail;
+    const float RoadClearance=bSouthernSide?Y-DesertRoadCenter(X,Route)-DesertRoadHalfWidth:0.f;
+    const float DuneReliefMask=FMath::SmoothStep(260.f,680.f,RoadClearance);
+    float SandDetail=Drift+Relief*ReliefGain;
+    if(bSouthernSide) {
+        // Rocky Desert used adaptive tessellation and this height map for the small sand ridges.
+        const FVector2D Warp(71.f*Broad+39.f*Sandbank,52.f*Sandbank-17.f*Broad);
+        const FVector2D SandUV=(Wind+Warp)/FVector2D(710.,505.);
+        const float DeepRelief=SandRelief(SandUV)-.394f;
+        const float FineRelief=SandRelief(SandUV.GetRotated(37.)*1.73+FVector2D(.27,.61))-.394f;
+        const float SourceRelief=45.f*(.81f*DeepRelief+.19f*FineRelief);
+        SandDetail=FMath::Lerp(SandDetail,SourceRelief,DuneReliefMask);
+    } else {
+        SandDetail+=SandOnStone(X,Band);
+    }
+    const float Dunes=SouthernDuneHeight(X,RoadClearance);
+    const float Base=Grade+Ridge+OpenSand+SandDetail;
     if(Y<DemoMountainFront) {
         const auto& Mountain=DemoMountain();
         const float Blend=Mountain.BlendAt(X,Y);
         if(Blend>0.f)return FMath::Lerp(Base,Mountain.HeightAt(X,Y),Blend);
     }
-    if(FMath::Abs(Band)>1840.f||X<245.f||X>6000.f)return Base;
+    if(FMath::Abs(Band)>1840.f||X<245.f||X>6000.f)return Base+Dunes;
 
     float Surface=Base;
+    float DuneClearance=1.f;
     for(int32 I=0;I<MissionPadCount;++I) {
         const FVector2f Site=DesertPadSite(I);
         const float Along=X-Site.X,AcrossPad=Y-Site.Y;
         if(FMath::Abs(Along)>475.f||FMath::Abs(AcrossPad)>260.f*WidthScale)continue;
         const float Dist=FVector2f(Along,AcrossPad).Size();
+        DuneClearance=FMath::Min(DuneClearance,FMath::SmoothStep(160.f,255.f,Dist));
         const float ShelfHeight=DesertRoadElevation(Site.X,Route)+RidgeRise;
         const bool OuterSite=FMath::Abs(Site.Y-ValleyAxis(Site.X))>600.f*WidthScale;
         if(OuterSite) {
@@ -431,7 +438,7 @@ float ASiegeGameMode::DesertGroundHeight(float X,float Y) const {
         }
         if(Dist<178.f)Surface=FMath::Lerp(Surface,ShelfHeight,1.f-FMath::SmoothStep(131.f,178.f,Dist));
     }
-    return Surface;
+    return Surface+Dunes*DuneClearance;
 }
 
 void ASiegeGameMode::CreateDesertScenery() {
@@ -447,7 +454,8 @@ void ASiegeGameMode::CreateDesertScenery() {
         Batch->SetCanEverAffectNavigation(false);
         Batch->ComponentTags.Add(TEXT("RockyDesertRock"));
         const FString MeshName=Mesh->GetName();
-        if(MeshName.StartsWith(TEXT("SM_Rock"))||MeshName.StartsWith(TEXT("SM_Small_Rock"))) {
+        const bool bSmallRock=MeshName.StartsWith(TEXT("SM_Small_Rock"));
+        if(MeshName.StartsWith(TEXT("SM_Rock"))||bSmallRock) {
             // Reproduce the demo's sandstone palette under the brighter gameplay fill light.
             const FLinearColor StoneTint(.92f,.54f,.34f);
             for(int32 Slot=0;Slot<Mesh->GetStaticMaterials().Num();++Slot) {
@@ -473,12 +481,9 @@ void ASiegeGameMode::CreateDesertScenery() {
     TArray<UHierarchicalInstancedStaticMeshComponent*> Batches;
     TArray<FBox> Bounds;
     TMap<UMaterialInterface*,UMaterialInstanceDynamic*> Finishes;
-    constexpr int32 FirstCliff=UE_ARRAY_COUNT(DesertMeshes);
-    for(int32 Index=0;Index<FirstCliff+UE_ARRAY_COUNT(DesertCliffs);++Index) {
-        const bool bCliff=Index>=FirstCliff;
-        const FString MeshPath=bCliff?DesertCliffs[Index-FirstCliff]:DesertMeshes[Index];
-        const FString Folder=bCliff?TEXT("/Game/Cliff_Rock_Pack01/Meshes/"):TEXT("/Game/RockyDesert/Meshes/");
-        const FString Path=Folder+MeshPath+TEXT(".")+FPaths::GetCleanFilename(MeshPath);
+    for(int32 Index=0;Index<UE_ARRAY_COUNT(DesertMeshes);++Index) {
+        const FString MeshPath=DesertMeshes[Index];
+        const FString Path=TEXT("/Game/RockyDesert/Meshes/")+MeshPath+TEXT(".")+MeshPath;
         auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
         checkf(Mesh,TEXT("Missing Rocky Desert mesh %s"),*Path);
         auto* Batch=NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
@@ -488,8 +493,7 @@ void ASiegeGameMode::CreateDesertScenery() {
         Batch->SetCanEverAffectNavigation(false);
         Batch->ComponentTags.Add(TEXT("RockyDesertRock"));
         Batch->bAutoRebuildTreeOnInstanceChanges=false;
-        if(bCliff||Index<2) {
-            if(bCliff)Batch->ComponentTags.Add(TEXT("DesertMassif"));
+        if(Index<2) {
             for(int32 Slot=0;Slot<Mesh->GetStaticMaterials().Num();++Slot)Batch->SetMaterial(Slot,RockMaterial);
         } else if(Index<FirstGrassMesh) {
             auto* Original=Mesh->GetMaterial(0);
@@ -513,6 +517,7 @@ void ASiegeGameMode::CreateDesertScenery() {
 
     auto Place=[&](int32 Variant,float X,float Y,FRotator Rotation,FVector Scale,float Exposed) {
         if(Y<DemoMountainFront&&Mountain.BlendAt(X,Y)>.25f)return;
+        if(Variant<FirstGrassMesh&&Y>DesertRoadCenter(X,0)+DesertRoadHalfWidth)return;
         const FBox Box=Bounds[Variant].TransformBy(FTransform(Rotation,FVector::ZeroVector,Scale));
         const FBox2D Footprint(FVector2D(X+Box.Min.X,Y+Box.Min.Y),FVector2D(X+Box.Max.X,Y+Box.Max.Y));
         for(float TestX=Footprint.Min.X;TestX<=Footprint.Max.X+1.;TestX+=FMath::Max(1.,Footprint.GetSize().X/12.)) {
@@ -535,29 +540,6 @@ void ASiegeGameMode::CreateDesertScenery() {
         const float Bottom=Bed-(Box.Max.Z-Box.Min.Z)*(1.f-Exposed);
         Batches[Variant]->AddInstance(FTransform(Rotation,FVector(X,Y,Bottom-Box.Min.Z),Scale),true);
     };
-
-    // Embed fractured faces across the risers cut into the same terrain profile.
-    FRandomStream FaceRandom(89831);
-    for(const FEscarpment& Scarp:Escarpments) {
-        for(int32 I=0;I<5;++I) {
-            const float Along=Scarp.HalfLength*(-.70f+.35f*I+FaceRandom.FRandRange(-.08f,.08f));
-            const bool Upper=I==1||I==3;
-            const float X=Scarp.X+Along;
-            const float Toe=EscarpmentToe(Scarp,Along);
-            const float Band=(Toe+Scarp.FaceDepth*(Upper?.82f:.36f))*Scarp.Side;
-            const float Y=ValleyAxis(X)+WidthScale*Band+Scarp.Side*DesertOutsideShift;
-            const int32 Mesh=FirstCliff+(Scarp.Cliff+I)%UE_ARRAY_COUNT(DesertCliffs);
-            const FVector Size=Bounds[Mesh].GetSize();
-            const float Strike=FMath::RadiansToDegrees(FMath::Atan(
-                (EscarpmentToe(Scarp,Along+30.f)-EscarpmentToe(Scarp,Along-30.f))*WidthScale*Scarp.Side/60.f));
-            const float Yaw=Strike+(Scarp.Side>0?180.f:0.f)+FaceRandom.FRandRange(-17.f,17.f);
-            const float Width=FaceRandom.FRandRange(.43f,.68f)*Scarp.HalfLength;
-            const float Depth=FaceRandom.FRandRange(.88f,1.30f)*Scarp.FaceDepth;
-            const float Rise=Scarp.Rise*(Upper?.70f:.52f)*FaceRandom.FRandRange(.80f,1.10f);
-            const FRotator Rotation(FaceRandom.FRandRange(-11.f,11.f),Yaw,Scarp.Side*8.f);
-            if(Scarp.Side>0)Place(Mesh,X,Y,Rotation,FVector(Width/Size.X,Depth/Size.Y,Rise/Size.Z),Upper?.51f:.40f);
-        }
-    }
 
     // Each shelf presents several bands at a common strike. They step back
     // up the bank and share the sand apron that enters their lower surfaces.
@@ -598,25 +580,6 @@ void ASiegeGameMode::CreateDesertScenery() {
         const FRotator Rotation(Random.FRandRange(-14.f,14.f),Random.FRandRange(0.f,360.f),Random.FRandRange(-14.f,14.f));
         Place(Variant,X,Y,Rotation,FVector(Size,Size*.86f,Size*(Grass?1.f:.59f)),
             Grass?.94f:Random.FRandRange(.34f,.53f));
-    }
-    // Chipped debris fans out below the tall faces and leaves stretches of clear sand.
-    for(const FEscarpment& Scarp:Escarpments) {
-        for(int32 Fan=0;Fan<3;++Fan) {
-            const float Center=Scarp.HalfLength*Random.FRandRange(-.78f,.78f);
-            for(int32 Chip=0;Chip<14;++Chip) {
-                const float Runout=Random.FRand();
-                const float Along=Center+Random.FRandRange(-1.f,1.f)*FMath::Lerp(82.f,330.f,Runout);
-                const float X=Scarp.X+Along;
-                const float Band=(EscarpmentToe(Scarp,Along)+138.f-590.f*Runout)*Scarp.Side;
-                const float Y=ValleyAxis(X)+WidthScale*Band+Scarp.Side*DesertOutsideShift;
-                const int32 Mesh=Random.RandRange(2,7);
-                const FVector Size=Bounds[Mesh].GetSize();
-                const float Width=FMath::Lerp(58.f,15.f,Runout)*Random.FRandRange(.52f,1.35f);
-                const float Scale=Width/FMath::Max(Size.X,Size.Y);
-                const FRotator Rotation(-5.f,Random.FRandRange(0.f,360.f),8.f);
-                if(Scarp.Side>0)Place(Mesh,X,Y,Rotation,FVector(Scale,Scale,Scale*.62f),.47f);
-            }
-        }
     }
     // Set dimensions in world units so each outcrop reads from the gameplay camera.
     struct FRidgeStone {

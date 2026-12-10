@@ -78,7 +78,6 @@ constexpr int32 SummerPassMaterialKind = 51;
 constexpr int32 RockyDesertMaterialKind = 52;
 constexpr int32 RockyDesertMountainMaterialKind = 53;
 constexpr int32 RockyDesertDemoFinishMaterialKind = 54;
-constexpr int32 AncientCanyonMaterialKind = 55;
 
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
@@ -797,13 +796,12 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     if(Kind==MeadowShrubMaterialKind) {
         M->DitheredLODTransition=true;
     }
-    if(Kind==RockyDesertMaterialKind||Kind==RockyDesertDemoFinishMaterialKind||Kind==AncientCanyonMaterialKind) {
+    if(Kind==RockyDesertMaterialKind||Kind==RockyDesertDemoFinishMaterialKind) {
         M->SetShadingModel(MSM_DefaultLit);
         M->bTangentSpaceNormal=false;
         auto* Surface=Expr<UMaterialExpressionCustom>(M);
         Surface->OutputType=CMOT_Float3;
-        Surface->IncludeFilePaths.Add(Kind==AncientCanyonMaterialKind?
-            TEXT("/VerdantSiege/AncientCanyon.ush"):TEXT("/VerdantSiege/RockyDesert.ush"));
+        Surface->IncludeFilePaths.Add(TEXT("/VerdantSiege/RockyDesert.ush"));
         Surface->AdditionalOutputs={{TEXT("WorldNormal"),CMOT_Float3},{TEXT("Roughness"),CMOT_Float1}};
         Surface->RebuildOutputs();
         const auto Bind=[&](const TCHAR* Name,UMaterialExpression* Expression,int32 Output=0) {
@@ -832,9 +830,6 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
             "World,Normal,Road,Ruts,");
         if(Kind==RockyDesertDemoFinishMaterialKind)Surface->Code+=TEXT("1.0,");
         Surface->Code+=TEXT("WorldNormal,Roughness);");
-        if(Kind==AncientCanyonMaterialKind)
-            Surface->Code=TEXT("return VSAncientCanyon(Sand,SandSampler,Deposit,DepositSampler,"
-                "DepositNormal,DepositNormalSampler,Cliff,CliffSampler,World,Normal,Road,Ruts,WorldNormal,Roughness);");
         auto* Data=M->GetEditorOnlyData();
         Data->BaseColor.Connect(0,Surface);
         Data->Normal.Connect(1,Surface);
@@ -1708,26 +1703,20 @@ void ASiegeGameMode::CreateMaterials() {
     RainMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherRain"),21),this);
     PuddleMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherPuddleWater"),22),this);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
-    UTexture* SandPebbleGround=nullptr;
-    if(IsAncientValley()) {
-        SandPebbleGround=LoadArt(TEXT("ValleyAncient/Valley_SmoothSand_Color.jpg"),true,true,TF_Default);
-        Resources.Add(SandPebbleGround);
-    } else {
-        for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
-            const TextureFilter Filter=Set.Key==TEXT("Grass")||Set.Key==TEXT("Leafy") ? TF_Trilinear : TF_Default;
-            for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
-                const bool Color=FCString::Strcmp(Channel,TEXT("Color"))==0;
-                auto* T=LoadArt(TEXT("PBR/")+Set.Value+Channel+TEXT(".jpg"),true,Color,Filter);Resources.Add(T);
-                GroundMaterial->SetTextureParameterValue(FName(*(Set.Key+(Color?TEXT(""):Channel))),T);
-            }
+    for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
+        const TextureFilter Filter=Set.Key==TEXT("Grass")||Set.Key==TEXT("Leafy") ? TF_Trilinear : TF_Default;
+        for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
+            const bool Color=FCString::Strcmp(Channel,TEXT("Color"))==0;
+            auto* T=LoadArt(TEXT("PBR/")+Set.Value+Channel+TEXT(".jpg"),true,Color,Filter);Resources.Add(T);
+            GroundMaterial->SetTextureParameterValue(FName(*(Set.Key+(Color?TEXT(""):Channel))),T);
         }
-        auto* GrassStones=LoadArt(TEXT("PBR/GrassStonesColor.png"),true,true,TF_Default);Resources.Add(GrassStones);
-        GroundMaterial->SetTextureParameterValue(TEXT("GrassStones"),GrassStones);
-        auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
-        Resources.Add(DuneField);
-        GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
-        SandPebbleGround=GroundMaterial->K2_GetTextureParameterValue(TEXT("Dry"));
     }
+    auto* GrassStones=LoadArt(TEXT("PBR/GrassStonesColor.png"),true,true,TF_Default);Resources.Add(GrassStones);
+    GroundMaterial->SetTextureParameterValue(TEXT("GrassStones"),GrassStones);
+    auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
+    Resources.Add(DuneField);
+    GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
+    UTexture* SandPebbleGround=GroundMaterial->K2_GetTextureParameterValue(TEXT("Dry"));
     auto MakeTint=[&](FLinearColor Color){auto* M=UMaterialInstanceDynamic::Create(Solid,this);M->SetVectorParameterValue(TEXT("Tint"),Color);Resources.Add(M);return M;};
     if(!IsDesertMission()) {
         RockMaterial=UMaterialInstanceDynamic::Create(Ground,this);
@@ -1735,21 +1724,7 @@ void ASiegeGameMode::CreateMaterials() {
         RockMaterial->SetScalarParameterValue(TEXT("RockOnly"),1);
         Resources.Add(RockMaterial);
     }
-    if(IsAncientValley()) {
-        auto* Canyon=UMaterialInstanceDynamic::Create(Get(TEXT("M_AncientCanyonGround"),AncientCanyonMaterialKind),this);
-        Canyon->SetTextureParameterValue(TEXT("Sand"),SandPebbleGround);
-        const auto BindTexture=[&](const TCHAR* Parameter,const TCHAR* Path) {
-            auto* Texture=LoadObject<UTexture2D>(nullptr,Path);
-            checkf(Texture,TEXT("Missing canyon surface texture %s"),Path);
-            Canyon->SetTextureParameterValue(Parameter,Texture);
-        };
-        BindTexture(TEXT("Deposit"),TEXT("/Game/ValleyAncient/Textures/T_Erosion_Ground_02_A.T_Erosion_Ground_02_A"));
-        BindTexture(TEXT("DepositNormal"),TEXT("/Game/ValleyAncient/Textures/T_Erosion_Ground_02_N.T_Erosion_Ground_02_N"));
-        BindTexture(TEXT("Cliff"),TEXT("/Game/ValleyAncient/Textures/T_QuarryCliff2_A.T_QuarryCliff2_A"));
-        GroundMaterial=Canyon;
-        RockMaterial=Canyon;
-        Resources.Add(Canyon);
-    } else if(IsRockyDesert()) {
+    if(IsRockyDesert()) {
         auto* Desert=UMaterialInstanceDynamic::Create(Get(TEXT("M_RockyDesert_R3"),RockyDesertDemoFinishMaterialKind),this);
         {
             for(const auto& [Parameter,Name]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Sand"),TEXT("T_Sand_A_alb")},

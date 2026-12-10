@@ -1324,7 +1324,7 @@ void ASiegeGameMode::CreateSummerVegetation() {
         }
     }
     UE_LOG(LogTemp,Display,TEXT("Summer Pass verge: regrouped %d of %d flowers and forbs."),VergeMoved,VergeCount);
-    RenderMeadowPlants(Plants,Shades);
+    if(!IsSnowMission())RenderMeadowPlants(Plants,Shades);
 
     constexpr int32 Pine=UE_ARRAY_COUNT(WoodlandForms);
     TArray<FTransform> Trees[Pine+1];
@@ -1434,12 +1434,13 @@ void ASiegeGameMode::CreateSummerVegetation() {
         {{8802,-2590},1, 74,.86f}, {{8590,-2230},0,213,.83f},
         {{9085,-2480},2,163,.86f}, {{9360,-1940},0, 39,.79f}
     };
-    auto PlaceTerraceTree=[&](const FPlacedTree& Site) {
+    auto PlaceTerraceTree=[&](const FPlacedTree& Site,float PadClearance=290.f) {
         const FVector Root=WorldAt(Site.At.X,Site.At.Y,-3);
-        if(!ClearOfPads(Site.At,290.f)||RockBlocksTrunk(Root))return;
-        if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Site.At,Other)<FMath::Square(117.f);}))return;
+        if(!ClearOfPads(Site.At,PadClearance)||RockBlocksTrunk(Root))return false;
+        if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Site.At,Other)<FMath::Square(117.f);}))return false;
         Trees[Site.Species].Emplace(FRotator(0,Site.Yaw,0),Root,FVector(Site.Scale));
         Occupied.Add(Site.At);
+        return true;
     };
     for(const FPlacedTree& Site:TerraceTrees)PlaceTerraceTree(Site);
 
@@ -1473,6 +1474,25 @@ void ASiegeGameMode::CreateSummerVegetation() {
     };
     for(const FPlacedTree& Site:HandPlacedTrees) {
         if(!OverlapsRoadBank(Site.At,95.f)&&!SteepFootprint(Site.At,95.f))PlaceTerraceTree(Site);
+    }
+    if(IsSnowMission()) {
+        const FPlacedTree SnowFootTrees[] = {
+            {{ 568,-1825},Pine, 19,.73f}, {{ 992,-1830},0,125,.65f},
+            {{1690,-1548},1,    37,.79f}, {{1935,-1670},Pine, 63,.67f},
+            {{3780,-1590},Pine,158,.76f}, {{4060,-1610},1,219,.71f},
+            {{4415,-1660},2,    58,.75f}, {{4680,-1595},Pine,273,.69f}
+        };
+        const FVector2f RootAdjustments[]={{0,0},{-93,44},{91,44},{-147,98},{144,98}};
+        int32 Planted=0;
+        for(const FPlacedTree& Site:SnowFootTrees) {
+            for(const FVector2f& Adjustment:RootAdjustments) {
+                FPlacedTree Tree=Site;
+                Tree.At+=Adjustment;
+                if(FMath::Abs(Tree.At.Y-RoadCenter(Tree.At.X))<SummerAsphaltHalfWidth+115.f)continue;
+                if(PlaceTerraceTree(Tree,225.f)){++Planted;break;}
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("Snow Pass: placed %d trees at the foot of the cliff."),Planted);
     }
 
     auto* Woodland=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_WoodlandLeaf_R1.M_WoodlandLeaf_R1"));
