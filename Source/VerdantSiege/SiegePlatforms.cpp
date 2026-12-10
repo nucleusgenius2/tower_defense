@@ -71,3 +71,63 @@ void ASiegeGameMode::CreateFoundation(FVector Position) {
     Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Surfaces,Tangents,false);
     Mesh->SetMaterial(0,ConcreteMaterial);Mesh->SetWorldLocation(Position);Mesh->RegisterComponent();
 }
+
+void ASiegeGameMode::CreateTowerTerrace(FVector Position,float HalfLength,float HalfWidth,float Yaw) {
+    TArray<FVector> Vertices,Normals;
+    TArray<int32> Indices;
+    TArray<FVector2D> UV;
+    TArray<FLinearColor> Surfaces;
+    TArray<FProcMeshTangent> Tangents;
+    const FQuat Rotation=FRotator(0,Yaw,0).Quaternion();
+    auto World=[&](FVector P){return Position+Rotation.RotateVector(P);};
+    auto Face=[&](FVector A,FVector B,FVector C,float Surface) {
+        A=World(A);B=World(B);C=World(C);
+        const FVector Normal=FVector::CrossProduct(B-A,C-A).GetSafeNormal();
+        const FProcMeshTangent Tangent((B-A).GetSafeNormal(),false);
+        const int32 Base=Vertices.Num();
+        for(const FVector P:{A,B,C}) {
+            Vertices.Add(P);Normals.Add(Normal);UV.Add(FVector2D(P.X,P.Y)/220.f);
+            Surfaces.Add(FLinearColor(Surface,0,0,1));Tangents.Add(Tangent);
+        }
+        Indices.Append({Base,Base+2,Base+1});
+    };
+    auto Quad=[&](FVector A,FVector B,FVector C,FVector D,float Surface) {
+        Face(A,B,C,Surface);Face(A,C,D,Surface);
+    };
+    auto Ring=[&](float X,float Y,float Cut,float Z) {
+        return TArray<FVector>{{-X+Cut,-Y,Z},{X-Cut,-Y,Z},{X,-Y+Cut,Z},{X,Y-Cut,Z},
+            {X-Cut,Y,Z},{-X+Cut,Y,Z},{-X,Y-Cut,Z},{-X,-Y+Cut,Z}};
+    };
+    auto Join=[&](const TArray<FVector>& A,const TArray<FVector>& B,float Surface) {
+        for(int32 I=0;I<8;++I) {
+            const int32 J=(I+1)%8;Quad(A[I],A[J],B[J],B[I],Surface);
+        }
+    };
+
+    // A broad, chamfered retaining deck with a deep dark footing and a clean
+    // expansion reveal. Individual approved tower pads sit flush on its top.
+    Join(Ring(HalfLength,HalfWidth,54.f,-126.f),Ring(HalfLength,HalfWidth,54.f,-101.f),.2f);
+    Join(Ring(HalfLength,HalfWidth,54.f,-101.f),Ring(HalfLength-5.f,HalfWidth-5.f,50.f,-95.f),.2f);
+    Join(Ring(HalfLength-5.f,HalfWidth-5.f,50.f,-95.f),Ring(HalfLength-5.f,HalfWidth-5.f,50.f,-91.f),.42f);
+    Join(Ring(HalfLength-5.f,HalfWidth-5.f,50.f,-91.f),Ring(HalfLength-5.f,HalfWidth-5.f,50.f,-12.f),0.f);
+    Join(Ring(HalfLength-5.f,HalfWidth-5.f,50.f,-12.f),Ring(HalfLength-18.f,HalfWidth-18.f,43.f,0.f),0.f);
+    const auto Top=Ring(HalfLength-18.f,HalfWidth-18.f,43.f,0.f);
+    for(int32 I=0;I<8;++I)Face(FVector(0,0,0),Top[I],Top[(I+1)%8],0.f);
+
+    // Short corner guides repeat the approved 18 cm marking treatment.
+    for(int32 SX:{-1,1})for(int32 SY:{-1,1}) {
+        const float OuterX=HalfLength-52.f,OuterY=HalfWidth-52.f;
+        Quad(FVector(SX*(OuterX-106.f),SY*OuterY,1.f),FVector(SX*OuterX,SY*OuterY,1.f),
+            FVector(SX*OuterX,SY*(OuterY-18.f),1.f),FVector(SX*(OuterX-106.f),SY*(OuterY-18.f),1.f),1.f);
+        Quad(FVector(SX*(OuterX-18.f),SY*(OuterY-106.f),1.f),FVector(SX*OuterX,SY*(OuterY-106.f),1.f),
+            FVector(SX*OuterX,SY*OuterY,1.f),FVector(SX*(OuterX-18.f),SY*OuterY,1.f),1.f);
+    }
+
+    auto* Mesh=NewObject<UProceduralMeshComponent>(this);
+    Mesh->ComponentTags.Add(TEXT("ConcreteTowerTerrace"));
+    Mesh->SetMobility(EComponentMobility::Static);
+    Mesh->SetCanEverAffectNavigation(false);Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Mesh->SetCastShadow(true);
+    Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Surfaces,Tangents,false);
+    Mesh->SetMaterial(0,ConcreteMaterial);Mesh->RegisterComponent();
+}

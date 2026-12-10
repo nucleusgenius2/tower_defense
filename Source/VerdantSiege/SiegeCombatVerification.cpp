@@ -992,7 +992,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
 
     Reset();Gold=100000;Wave=30;
     // The limit concerns six reachable towers. On the pass, put one in each terrace group.
-    const TArray<int32> CapTestPads=IsSummerPass()?
+    const TArray<int32> CapTestPads=IsPassMission()?
         TArray<int32>{0,9,3,12,6,15}:TArray<int32>{0,1,2,3,4,5};
     for(int32 Pad:CapTestPads)Build(Pad,0);
     SpawnKronex(AttackX);
@@ -1195,7 +1195,7 @@ void ASiegeGameMode::VerifyCombat(TFunctionRef<void(const TCHAR*,bool)> Check) {
     TArray<FVector2f> Starts;
     TSet<int32> Ids;
     int32 Tanks=0,GapInfantry=0,ScatteredInfantry=0;
-    const float LaneScale=IsSummerPass()?2.f:1.f;
+    const float LaneScale=IsPassMission()?2.f:1.f;
     for(const auto& O:Orcs) {
         Starts.Add(O.Position);Ids.Add(O.Id);Tanks+=IsTank(O.Kind);
         const float Y=FMath::Abs(O.Position.Y-RoadCenter(O.Position.X))/LaneScale;

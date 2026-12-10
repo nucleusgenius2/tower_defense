@@ -168,9 +168,9 @@ void ASiegeGameMode::InitGame(const FString& MapName,const FString& Options,FStr
     StartupSaveSlot=UGameplayStatics::GetIntOption(Options,TEXT("SiegeLoad"),INDEX_NONE);
     if(Mission!=1) {
         NX=FMath::CeilToInt(MissionLength()/Grid);
-        NavHalfWidth=IsRockyDesert()?1675.f*DesertWidthScale+DesertOutsideShift:FirstNavHalfWidth*2.f+200.f;
+        NavHalfWidth=IsAncientValley()?2500.f:IsDesertMission()?1675.f*DesertWidthScale+DesertOutsideShift:FirstNavHalfWidth*2.f+200.f;
         NY=FMath::RoundToInt(2.f*NavHalfWidth/Grid);
-        CameraFocus=IsRockyDesert()?FVector(MissionLength()*.5f,-145.*DesertWidthScale,100.):
+        CameraFocus=IsAncientValley()?FVector(MissionLength()*.5f,0.,100.):IsDesertMission()?FVector(MissionLength()*.5f,-145.*DesertWidthScale,100.):
             FVector(MissionLength()*.5f,-510.,110.);
     }
     const bool Review=FParse::Param(CommandLine,TEXT("SiegeVerify"))||FParse::Param(CommandLine,TEXT("SiegeReview"))||
@@ -226,16 +226,16 @@ void ASiegeGameMode::BeginPlay() {
     CreateMaterials();CreateCombatMeshes();LoadNativeWeapons();LoadCombatExplosions();
     SiegeMissionLoading::SetTravelStage(EStage::Terrain);
     CreateTerrain();CreateScenery();
-    if(!IsRockyDesert())CreateVegetation();
+    if(!IsDesertMission())CreateVegetation();
     if(Mission==1)CreateSandPebbles();
     SiegeMissionLoading::SetTravelStage(EStage::World);
     RebuildNavigation();
     CreateWeather();
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
-    Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=IsRockyDesert()?52.f:47.f;Camera->bConstrainAspectRatio=false;
+    Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=IsDesertMission()?52.f:47.f;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    const FVector Eye=IsRockyDesert()?CameraFocus+FVector(1490,5460,7175):
-        IsSummerPass()?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
+    const FVector Eye=IsAncientValley()?CameraFocus+FVector(650,2200,9100):IsDesertMission()?CameraFocus+FVector(1490,5460,7175):
+        IsPassMission()?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
     const FVector Offset=Eye-CameraFocus;
     CameraOrbit=Offset.Rotation();
     CameraZoom=Offset.Size();
@@ -326,7 +326,7 @@ void ASiegeGameMode::RebuildNavigation() {
 }
 
 float ASiegeGameMode::InfantryColumnSpacing() const {
-    return InfantrySpacing*(IsRockyDesert()?DesertWidthScale:IsSummerPass()?2.f:1.f);
+    return InfantrySpacing*(IsDesertMission()?DesertWidthScale:IsPassMission()?2.f:1.f);
 }
 
 float ASiegeGameMode::InfantryFileOffset(int32 Column) const {
@@ -341,13 +341,13 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap,float InfantrySpawnAd
     for(int32 I=0;I<Count;++I) {
         if(Orcs.Num()>=16000)break;
         FSiegeOrc O;O.Phase=Rng.FRandRange(0,80);O.Health=60+Wave*7;O.Id=TotalSpawned+1;
-        const int32 Route=IsRockyDesert()?TotalSpawned%2:0;
+        const int32 Route=IsDesertMission()?TotalSpawned%2:0;
         if(RegularWave&&LegacyWaveSpawns) {
             O.Kind=LegacyWaveUnitKind(TotalSpawned);
             O.Health=O.Kind==1?TankMaxHealth(Wave):O.Kind==2?140+Wave*22:O.Health;
         }
         if(O.Kind==0&&RegularWave&&!AcrossMap) {
-            const int32 Column=IsRockyDesert()?InfantryColumns/4+(InfantrySlot%InfantryColumns)/2:InfantrySlot%InfantryColumns;
+            const int32 Column=IsDesertMission()?InfantryColumns/4+(InfantrySlot%InfantryColumns)/2:InfantrySlot%InfantryColumns;
             const float X=EntryX+InfantrySpawnAdvance-(InfantrySlot/InfantryColumns)*InfantrySpacing;
             O.Position={X,RoadCenter(X,Route)+InfantryFileOffset(Column)};
             ++InfantrySlot;
@@ -364,10 +364,10 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap,float InfantrySpawnAd
             bool FoundSpawn=false;
             for(int32 Try=0;Try<200;++Try) {
                 const float X=AcrossMap?Rng.FRandRange(55,MissionLength()-300.f):MapEntranceX+Rng.FRandRange(45,110);
-                const float Width=IsRockyDesert()?DesertWidthScale:IsSummerPass()?2.f:1.f;
-                const float Spread=IsRockyDesert()?DesertRoadHalfWidth-25.f:400.f*Width;
+                const float Width=IsDesertMission()?DesertWidthScale:IsPassMission()?2.f:1.f;
+                const float Spread=IsDesertMission()?DesertRoadHalfWidth-25.f:400.f*Width;
                 const float Offset=AcrossMap?Rng.FRandRange(-Spread,Spread):Rng.FRandRange(-105,105)*Width;
-                const float Y=AcrossMap&&!IsRockyDesert()?Offset:RoadCenter(X,Route)+Offset;
+                const float Y=AcrossMap&&!IsDesertMission()?Offset:RoadCenter(X,Route)+Offset;
                 O.Position=FVector2f(X,Y);
                 const int32 C=Cell(O.Position);
                 FoundSpawn=!Blocked[C]&&Distance[C]!=MAX_int32&&Walkable(X,Y,21);
@@ -523,11 +523,11 @@ TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float Formatio
     if(!GetCameraFrustum(Frustum))return {};
 
     // Bound the road lanes, full models and any rows behind the entry point.
-    const FVector Extent(250.+FormationDepth*.5,IsRockyDesert()?1640.*DesertWidthScale+DesertOutsideShift:IsSummerPass()?720.:500.,IsRockyDesert()?850.:400.);
-    const float TerrainCenter=IsRockyDesert()?MissionLength()*.5f:TerrainCenterX;
+    const FVector Extent(250.+FormationDepth*.5,IsDesertMission()?1640.*DesertWidthScale+DesertOutsideShift:IsPassMission()?720.:500.,IsDesertMission()?850.:400.);
+    const float TerrainCenter=IsDesertMission()?MissionLength()*.5f:TerrainCenterX;
     const float MinX=TerrainCenter-TerrainRadius+FormationDepth+250.f;
     if(StartX<MinX)return {};
-    const FVector Center(StartX-FormationDepth*.5,0.,IsRockyDesert()?720.:300.);
+    const FVector Center(StartX-FormationDepth*.5,0.,IsDesertMission()?720.:300.);
     float NearestEntry=-MAX_flt;
     for(const FPlane& Plane:Frustum.Planes) {
         const double NearestPoint=Plane.PlaneDot(Center)-FVector::DotProduct(Plane.GetNormal().GetAbs(),Extent);
@@ -568,7 +568,7 @@ void ASiegeGameMode::SpawnWaveRank(EWaveFormation Formation,int32 Count,float Ra
     const int32 RankSize=WaveRank(Formation).Size;
     const int32 GroundCount=FMath::Min(Count,static_cast<int32>(UE_ARRAY_COUNT(ConvoySlots)));
     const int32 Group=(TutorialWaveSize(Wave,PreviousWavePlan,PreviousWaveBalance)-WaveRemaining)/RankSize;
-    const int32 Route=IsRockyDesert()?(Group+Wave)%2:0;
+    const int32 Route=IsDesertMission()?(Group+Wave)%2:0;
     int32 RankTanks=Wave<=3?0:ConvoyTankSlots;
     if(Formation==EWaveFormation::GroundConvoy&&!PreviousWavePlan) {
         const FWaveDefinition Plan=TutorialWaveDefinition(Wave,PreviousWaveBalance);
@@ -590,7 +590,7 @@ void ASiegeGameMode::SpawnWaveRank(EWaveFormation Formation,int32 Count,float Ra
         O.Health=bTank?TankMaxHealth(Wave):60+Wave*7;
         const float X=RankX+Slot.X+(bTank?0.f:Rng.FRandRange(-9,9));
         const float OffsetY=I<ConvoyTankSlots&&!bTank?Slot.Y*.62f:Slot.Y;
-        const float LaneScale=IsSummerPass()?2.f:1.f;
+        const float LaneScale=IsPassMission()?2.f:1.f;
         const float Y=RoadCenter(X,Route)+Side*OffsetY*LaneScale+(bTank?0.f:Rng.FRandRange(-8,8));
         O.Position={X,Y};
         Orcs.Add(O);++Alive;
@@ -824,7 +824,7 @@ void ASiegeGameMode::Damage(int32 I,float Amount,int32 Kind,int32 SourceTowerId)
     if(!Orcs.IsValidIndex(I)||Amount<=0.f)return;
     auto& O=Orcs[I];
     if(!O.Alive||!CanTarget(Kind,O.Kind))return;
-    if(IsRockyDesert()&&SourceTowerId>0) {
+    if(IsDesertMission()&&SourceTowerId>0) {
         const auto* Source=Pads.FindByPredicate([SourceTowerId](const FSiegePad& Pad){return Pad.TowerId==SourceTowerId;});
         if(Source&&!TowerCanReachRoute(*Source,O))return;
     }
@@ -906,7 +906,7 @@ void ASiegeGameMode::Simulate(float Dt) {
         for(int32 I=0;I<Orcs.Num();++I)if(Orcs[I].Alive&&IsTank(Orcs[I].Kind)) {
             auto& O=Orcs[I];
             const int32 Route=GroundRouteAt(O.Position.X,O.Position.Y);
-            const float Across=IsRockyDesert()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
+            const float Across=IsDesertMission()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
             if(O.TankLane<0)O.TankLane=FMath::Clamp(FMath::RoundToInt(Across/TankLaneSpacing())+1,0,2);
             TankQueues[Route][O.TankLane].Add(I);
         }
@@ -970,8 +970,8 @@ void ASiegeGameMode::Simulate(float Dt) {
             const float V=FMath::FInterpConstantTo(FMath::Max(0.f,O.Velocity.X),Desired,Dt,Desired<O.Velocity.X?180.f:42.f);
             float X=O.Position.X+V*Dt;
             if(Leader>=0)X=FMath::Max(O.Position.X,FMath::Min(X,Orcs[Leader].Position.X-TankGap));
-            const float Y=(IsRockyDesert()?RoadCenter(X,Route):0.f)+(O.TankLane-1)*TankLaneSpacing();
-            O.Velocity={Dt>0.f?(X-O.Position.X)/Dt:V,IsRockyDesert()&&Dt>0.f?(Y-O.Position.Y)/Dt:0.f};
+            const float Y=(IsDesertMission()?RoadCenter(X,Route):0.f)+(O.TankLane-1)*TankLaneSpacing();
+            O.Velocity={Dt>0.f?(X-O.Position.X)/Dt:V,IsDesertMission()&&Dt>0.f?(Y-O.Position.Y)/Dt:0.f};
             NextPositions[I]=FVector2f(X,Y);return;
         }
         if(O.Kind==2) {
@@ -995,7 +995,7 @@ void ASiegeGameMode::Simulate(float Dt) {
         }
         int32 C=Cell(O.Position),X=C%NX,Y=C/NX;
         FVector2f Nav=Directions[C],Dir=Nav;
-        const float Across=IsRockyDesert()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
+        const float Across=IsDesertMission()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
         Dir.Y+=(FMath::Sin(O.Phase*1.77f)*250-Across)*.0008f;Dir.Normalize();
         FVector2f Separation(0,0);int32 Seen=0;
         for(int32 DY=-1;DY<=1;++DY)for(int32 DX=-1;DX<=1;++DX) {
@@ -1064,9 +1064,9 @@ void ASiegeGameMode::Simulate(float Dt) {
             if(UsesTestRules())Lives=MaxLives;
             if(Stress){
                 const int32 Route=GroundRouteAt(O.Position.X,O.Position.Y);
-                const float Across=IsRockyDesert()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
-                const float Limit=IsRockyDesert()?DesertRoadHalfWidth-25.f:330.f;
-                O.Position={65.f,(IsRockyDesert()?RoadCenter(65.f,Route):0.f)+FMath::Clamp(Across,-Limit,Limit)};
+                const float Across=IsDesertMission()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
+                const float Limit=IsDesertMission()?DesertRoadHalfWidth-25.f:330.f;
+                O.Position={65.f,(IsDesertMission()?RoadCenter(65.f,Route):0.f)+FMath::Clamp(Across,-Limit,Limit)};
                 O.LastTrailX.Reset();O.LastVehicleRenderTransform.Reset();
             }
             else {O.Alive=false;--Alive;++Leaks;}
@@ -1369,7 +1369,7 @@ FVector ASiegeGameMode::CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,doubl
 
 void ASiegeGameMode::ClampCameraFocus() {
     const double Center=MissionLength()*.5;
-    // Both expanded maps use the same end margins and leave 4.7 m between
+    // Expanded maps use the same end margins and leave 4.7 m between
     // the transverse focus limit and the edge of the gameplay grid.
     const double PanX=Mission==1?900.:2470.;
     const double PanY=Mission==1?650.:NavHalfWidth-470.;
@@ -1415,7 +1415,7 @@ void ASiegeGameMode::ApplyCameraInput(const FSiegeCameraInput& Input,float Dt) {
     }
 
     ClampCameraFocus();
-    CameraZoom=FMath::Clamp(CameraZoom-Input.Wheel*420,3600.,IsRockyDesert()?DesertMaxCameraZoom:9200.);
+    CameraZoom=FMath::Clamp(CameraZoom-Input.Wheel*420,3600.,IsDesertMission()?DesertMaxCameraZoom:9200.);
     if(Input.Orbit!=0) CameraOrbit.Yaw=FRotator::NormalizeAxis(CameraOrbit.Yaw+Input.Orbit*Step*32);
     if(Input.Tilt!=0) CameraOrbit.Pitch=FMath::Clamp(CameraOrbit.Pitch+Input.Tilt*Step*22,30.,76.);
     // No delayed target: releasing a key or mouse button stops on this frame.
@@ -1464,7 +1464,7 @@ void ASiegeGameMode::Tick(float Dt) {
         // Remove the transparent surfaces used to compile the trail materials.
         DrawVehicleTrails();
         DrawStrikeEffects();
-        PuddleMesh->SetVisibility(false);
+        if(PuddleMesh)PuddleMesh->SetVisibility(false);
         ReadyToPlay=true;
         if(StartupSaveSlot!=INDEX_NONE) {
             const int32 Slot=StartupSaveSlot;

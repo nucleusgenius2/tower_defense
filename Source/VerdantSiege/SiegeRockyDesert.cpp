@@ -6,6 +6,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/MemoryReader.h"
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -26,6 +27,82 @@ constexpr float RouteSpacing=1620.f;
 constexpr float RidgeRise=119.f;
 constexpr float OutcropSetback=265.f;
 constexpr int32 SandReliefSize=256;
+constexpr float DemoMountainFront=-2600.f;
+
+struct FDemoMountain {
+    struct FMeshGroup {
+        FString AssetPath;
+        TArray<FTransform> Instances;
+    };
+
+    FIntPoint GridSize=FIntPoint::ZeroValue;
+    FVector2f Origin=FVector2f::ZeroVector;
+    FVector2f Step=FVector2f::ZeroVector;
+    TArray<float> Heights;
+    TArray<FMeshGroup> MeshGroups;
+
+    FDemoMountain() {
+        const FString Path=FPaths::ProjectContentDir()/TEXT("RockyDesert/DemoUpperMountain.bin");
+        TArray<uint8> Bytes;
+        if(!FFileHelper::LoadFileToArray(Bytes,*Path))
+            UE_LOG(LogTemp,Fatal,TEXT("Missing Rocky Desert demo mountain: %s"),*Path);
+
+        FMemoryReader Reader(Bytes);
+        constexpr int64 FloatBytes=sizeof(float);
+        uint32 Signature=0;
+        Reader<<Signature<<GridSize.X<<GridSize.Y<<Origin.X<<Origin.Y<<Step.X<<Step.Y;
+        if(Signature!=0x314d4452||GridSize.X<2||GridSize.Y<2||GridSize.X>2048||GridSize.Y>2048||
+           Step.X<=0.f||Step.Y<=0.f||Reader.TotalSize()-Reader.Tell()<GridSize.X*GridSize.Y*FloatBytes)
+            UE_LOG(LogTemp,Fatal,TEXT("Invalid Rocky Desert demo mountain height grid"));
+
+        Heights.SetNumUninitialized(GridSize.X*GridSize.Y);
+        Reader.Serialize(Heights.GetData(),Heights.Num()*FloatBytes);
+        int32 GroupCount=0;
+        Reader<<GroupCount;
+        if(GroupCount<1||GroupCount>64)
+            UE_LOG(LogTemp,Fatal,TEXT("Invalid Rocky Desert demo mountain mesh groups"));
+        for(int32 GroupIndex=0;GroupIndex<GroupCount;++GroupIndex) {
+            auto& Group=MeshGroups.AddDefaulted_GetRef();
+            int32 Count=0;
+            Reader<<Group.AssetPath<<Count;
+            if(!Group.AssetPath.StartsWith(TEXT("/Game/RockyDesert/Meshes/"))||Count<1||
+               Count>(Reader.TotalSize()-Reader.Tell())/(10*FloatBytes))
+                UE_LOG(LogTemp,Fatal,TEXT("Invalid Rocky Desert demo mountain instance list"));
+            Group.Instances.Reserve(Count);
+            for(int32 Index=0;Index<Count;++Index) {
+                FVector3f Position,Scale;
+                FQuat4f Rotation;
+                Reader<<Position.X<<Position.Y<<Position.Z<<Rotation.X<<Rotation.Y<<Rotation.Z<<Rotation.W
+                      <<Scale.X<<Scale.Y<<Scale.Z;
+                Group.Instances.Emplace(FQuat(Rotation).GetNormalized(),FVector(Position),FVector(Scale));
+            }
+        }
+        if(Reader.IsError()||!Reader.AtEnd())
+            UE_LOG(LogTemp,Fatal,TEXT("Incomplete Rocky Desert demo mountain data"));
+    }
+
+    float BlendAt(float X,float Y) const {
+        const FVector2f End=Origin+Step*FVector2f(GridSize.X-1,GridSize.Y-1);
+        const float Side=FMath::Min(X-Origin.X,End.X-X);
+        return FMath::SmoothStep(0.f,850.f,Side)*FMath::SmoothStep(0.f,1150.f,Y-Origin.Y)*
+            FMath::SmoothStep(0.f,550.f,End.Y-Y);
+    }
+
+    float HeightAt(float X,float Y) const {
+        const float GX=(X-Origin.X)/Step.X,GY=(Y-Origin.Y)/Step.Y;
+        const int32 IX=FMath::Clamp(FMath::FloorToInt(GX),0,GridSize.X-2);
+        const int32 IY=FMath::Clamp(FMath::FloorToInt(GY),0,GridSize.Y-2);
+        const int32 Index=IY*GridSize.X+IX;
+        return FMath::Lerp(FMath::Lerp(Heights[Index],Heights[Index+1],GX-IX),
+            FMath::Lerp(Heights[Index+GridSize.X],Heights[Index+GridSize.X+1],GX-IX),GY-IY);
+    }
+};
+
+const FDemoMountain& DemoMountain() {
+    static const FDemoMountain Mountain;
+    return Mountain;
+}
+
 struct FPadSite {float X,Offset;bool Outer;};
 constexpr FPadSite PadLayout[2][9]={
     {{780,255,false},{1090,621,true},{1700,245,false},{2460,596,true},{2700,260,false},
@@ -232,7 +309,7 @@ float DesertUplands(float X,float Band,float Warp) {
 }
 
 float DesertEscarpmentHeight(float X,float Band) {
-    const float Across=FMath::Abs(Band);
+    const float Across=Band;
     if(Across<1490.f)return 0.f;
     float Height=0.f;
     for(const FEscarpment& Scarp:Escarpments) {
@@ -274,11 +351,14 @@ float ASiegeGameMode::DesertRoadElevation(float X,int32) {
 }
 
 int32 ASiegeGameMode::GroundRouteAt(float X,float Y) const {
-    return IsRockyDesert()&&Y<ValleyAxis(X)?1:0;
+    if(!IsDesertMission())return 0;
+    const float Center=IsAncientValley()?
+        (AncientRoadCenter(X,0)+AncientRoadCenter(X,1))*.5f:ValleyAxis(X);
+    return Y<Center?1:0;
 }
 
 bool ASiegeGameMode::TowerCanReachRoute(const FSiegePad& Pad,const FSiegeOrc& Enemy) const {
-    return !IsRockyDesert()||Enemy.Kind==2||
+    return !IsDesertMission()||Enemy.Kind==2||
         GroundRouteAt(Pad.Position.X,Pad.Position.Y)==GroundRouteAt(Enemy.Position.X,Enemy.Position.Y);
 }
 
@@ -329,6 +409,11 @@ float ASiegeGameMode::DesertGroundHeight(float X,float Y) const {
     const float ReliefGain=FMath::Lerp(2.f,9.f,Shoulder);
     const float SandDetail=Drift+Relief*ReliefGain+SandOnStone(X,Band);
     const float Base=Grade+Ridge+OpenSand+SandReliefWeight*SandDetail;
+    if(Y<DemoMountainFront) {
+        const auto& Mountain=DemoMountain();
+        const float Blend=Mountain.BlendAt(X,Y);
+        if(Blend>0.f)return FMath::Lerp(Base,Mountain.HeightAt(X,Y),Blend);
+    }
     if(FMath::Abs(Band)>1840.f||X<245.f||X>6000.f)return Base;
 
     float Surface=Base;
@@ -350,6 +435,41 @@ float ASiegeGameMode::DesertGroundHeight(float X,float Y) const {
 }
 
 void ASiegeGameMode::CreateDesertScenery() {
+    const auto& Mountain=DemoMountain();
+    TMap<UMaterialInterface*,UMaterialInstanceDynamic*> DemoStoneFinishes;
+    for(const auto& Group:Mountain.MeshGroups) {
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Group.AssetPath);
+        checkf(Mesh,TEXT("Missing Rocky Desert demo mesh %s"),*Group.AssetPath);
+        auto* Batch=NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+        Batch->SetStaticMesh(Mesh);
+        Batch->SetMobility(EComponentMobility::Static);
+        Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Batch->SetCanEverAffectNavigation(false);
+        Batch->ComponentTags.Add(TEXT("RockyDesertRock"));
+        const FString MeshName=Mesh->GetName();
+        if(MeshName.StartsWith(TEXT("SM_Rock"))||MeshName.StartsWith(TEXT("SM_Small_Rock"))) {
+            // Reproduce the demo's sandstone palette under the brighter gameplay fill light.
+            const FLinearColor StoneTint(.92f,.54f,.34f);
+            for(int32 Slot=0;Slot<Mesh->GetStaticMaterials().Num();++Slot) {
+                auto* Original=Mesh->GetMaterial(Slot);
+                auto*& Finish=DemoStoneFinishes.FindOrAdd(Original);
+                if(!Finish) {
+                    Finish=UMaterialInstanceDynamic::Create(Original,this);
+                    Finish->SetVectorParameterValue(TEXT("Color"),StoneTint);
+                    Finish->SetVectorParameterValue(TEXT("Color2"),StoneTint);
+                    FLinearColor SandColor;
+                    if(Original->GetVectorParameterValue(FMaterialParameterInfo(TEXT("SandColor")),SandColor))
+                        Finish->SetVectorParameterValue(TEXT("SandColor"),SandColor*FLinearColor(.97f,.84f,.69f));
+                }
+                Batch->SetMaterial(Slot,Finish);
+            }
+        }
+        Batch->bAutoRebuildTreeOnInstanceChanges=false;
+        Batch->RegisterComponent();
+        Batch->AddInstances(Group.Instances,false,true,false);
+        Batch->BuildTreeIfOutdated(false,true);
+    }
+
     TArray<UHierarchicalInstancedStaticMeshComponent*> Batches;
     TArray<FBox> Bounds;
     TMap<UMaterialInterface*,UMaterialInstanceDynamic*> Finishes;
@@ -392,6 +512,7 @@ void ASiegeGameMode::CreateDesertScenery() {
     }
 
     auto Place=[&](int32 Variant,float X,float Y,FRotator Rotation,FVector Scale,float Exposed) {
+        if(Y<DemoMountainFront&&Mountain.BlendAt(X,Y)>.25f)return;
         const FBox Box=Bounds[Variant].TransformBy(FTransform(Rotation,FVector::ZeroVector,Scale));
         const FBox2D Footprint(FVector2D(X+Box.Min.X,Y+Box.Min.Y),FVector2D(X+Box.Max.X,Y+Box.Max.Y));
         for(float TestX=Footprint.Min.X;TestX<=Footprint.Max.X+1.;TestX+=FMath::Max(1.,Footprint.GetSize().X/12.)) {
@@ -433,8 +554,8 @@ void ASiegeGameMode::CreateDesertScenery() {
             const float Width=FaceRandom.FRandRange(.43f,.68f)*Scarp.HalfLength;
             const float Depth=FaceRandom.FRandRange(.88f,1.30f)*Scarp.FaceDepth;
             const float Rise=Scarp.Rise*(Upper?.70f:.52f)*FaceRandom.FRandRange(.80f,1.10f);
-            Place(Mesh,X,Y,FRotator(FaceRandom.FRandRange(-11.f,11.f),Yaw,Scarp.Side*8.f),
-                FVector(Width/Size.X,Depth/Size.Y,Rise/Size.Z),Upper?.51f:.40f);
+            const FRotator Rotation(FaceRandom.FRandRange(-11.f,11.f),Yaw,Scarp.Side*8.f);
+            if(Scarp.Side>0)Place(Mesh,X,Y,Rotation,FVector(Width/Size.X,Depth/Size.Y,Rise/Size.Z),Upper?.51f:.40f);
         }
     }
 
@@ -492,8 +613,8 @@ void ASiegeGameMode::CreateDesertScenery() {
                 const FVector Size=Bounds[Mesh].GetSize();
                 const float Width=FMath::Lerp(58.f,15.f,Runout)*Random.FRandRange(.52f,1.35f);
                 const float Scale=Width/FMath::Max(Size.X,Size.Y);
-                Place(Mesh,X,Y,FRotator(-5.f,Random.FRandRange(0.f,360.f),8.f),
-                    FVector(Scale,Scale,Scale*.62f),.47f);
+                const FRotator Rotation(-5.f,Random.FRandRange(0.f,360.f),8.f);
+                if(Scarp.Side>0)Place(Mesh,X,Y,Rotation,FVector(Scale,Scale,Scale*.62f),.47f);
             }
         }
     }

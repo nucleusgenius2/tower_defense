@@ -280,14 +280,20 @@ public:
     float RoadCenter(float X,int32 Route=0) const;
     bool Walkable(float X,float Y,float Margin=0) const;
     bool IsSummerPass() const { return Mission == 2; }
+    bool IsSnowMission() const { return Mission == 5; }
+    bool IsPassMission() const { return IsSummerPass() || IsSnowMission(); }
+    bool IsDesertMission() const { return Mission == 3 || Mission == 4; }
     bool IsRockyDesert() const { return Mission == 3; }
+    bool IsAncientValley() const { return Mission == 4; }
     float MissionLength() const { return FirstMissionLength * (Mission==1 ? 1.f : ExpandedMissionScale); }
-    static constexpr int32 MissionCount=3;
+    static constexpr int32 MissionCount=5;
     static constexpr float DesertWidthScale=1.25f;
     static constexpr double DesertMaxCameraZoom=13500.;
     static float DesertRoadCenter(float X,int32 Route);
+    static float AncientRoadCenter(float X,int32 Route);
     static double WidenDesertY(float X,double Y);
     static FVector2f DesertPadSite(int32 Index);
+    static FVector2f AncientPadSite(int32 Index);
     static const TCHAR* MissionTitle(int32 Number);
     static constexpr int32 GuardianTower=0,FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
     static constexpr int32 PulseTower=8;
@@ -624,20 +630,24 @@ private:
     void OpenMission(int32 Number,int32 SaveSlotIndex=INDEX_NONE);
     float RouteEdge(float X,int32 Side) const;
     float SummerGroundHeight(float X,float Y) const;
+    float SnowGroundHeight(float X,float Y) const;
     FVector2f SummerPadSite(int32 Index) const;
     void CreateSummerScenery();
+    void CreateSnowTowerTerraces();
     void CreateSummerVegetation();
     static constexpr float DesertRoadWidening=1.30f;
     static constexpr float FormerDesertRoadHalfWidth=330.f*DesertWidthScale;
     static constexpr float DesertRoadHalfWidth=FormerDesertRoadHalfWidth*DesertRoadWidening;
     static constexpr float DesertOutsideShift=2.f*(DesertRoadHalfWidth-FormerDesertRoadHalfWidth);
-    float TankLaneSpacing() const { return 185.f*(IsRockyDesert()?DesertWidthScale*DesertRoadWidening:1.f); }
+    float TankLaneSpacing() const { return IsAncientValley()?270.f:185.f*(IsDesertMission()?DesertWidthScale*DesertRoadWidening:1.f); }
     static float DesertRoadElevation(float X,int32 Route);
     int32 GroundRouteAt(float X,float Y) const;
     bool TowerCanReachRoute(const FSiegePad& Pad,const FSiegeOrc& Enemy) const;
-    float FlightAltitude() const { return IsRockyDesert()?1450.f:CopterAltitude; }
+    float FlightAltitude() const { return IsDesertMission()?1450.f:CopterAltitude; }
     float DesertGroundHeight(float X,float Y) const;
     void CreateDesertScenery();
+    float AncientValleyGroundHeight(float X,float Y) const;
+    void CreateAncientValleyScenery();
     void ReviewDesertCombat();
     TArray<FBox2D> SummerRockFootprints;
     void RenderMeadowPlants(TArray<FTransform>* Plants,TArray<float>* PlantShade);
@@ -701,6 +711,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> TerrainTiles;
     void CreateTerrain();
     void CreateFoundation(FVector Position);
+    void CreateTowerTerrace(FVector Position,float HalfLength,float HalfWidth,float Yaw=0.f);
     void CreateScenery();
     void CreateMaterials();
     void LoadCombatExplosions();

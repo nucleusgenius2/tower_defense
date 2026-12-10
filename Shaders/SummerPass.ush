@@ -8,6 +8,66 @@ struct VSTrackSample {
     float3 Finish;
 };
 
+float VSSnowVolumeNoise(float3 P)
+{
+    VSSurface Field;
+    float Slice = floor(P.z);
+    float Blend = smoothstep(0, 1, frac(P.z));
+    const float2 SliceOffset = float2(31, 67);
+    return lerp(Field.noise(P.xy + Slice * SliceOffset),
+        Field.noise(P.xy + (Slice + 1) * SliceOffset), Blend);
+}
+
+float VSSnowGrain(float3 W, float Footprint)
+{
+    const float Coarse = (VSSnowVolumeNoise(W / 26 + 161) - .5)
+        * (1 - smoothstep(13, 30, Footprint));
+    const float Fine = (VSSnowVolumeNoise(W / 13 + 251) - .5)
+        * (1 - smoothstep(6, 16, Footprint));
+    return Coarse * .72 + Fine * .28;
+}
+
+float VSWinterRoadSnow(float2 P, float HalfWidth, float Footprint, float Grain)
+{
+    VSSurface Field;
+    // Transported snow catches in broken strips along the direction of travel.
+    // Independent changes to width and length leave large areas of bare asphalt.
+    const float3 Centers = float3(-.51, -.06, .48) * HalfWidth;
+    const float3 Lengths = float3(420, 660, 300);
+    const float Filter = max(3.0, Footprint * .65);
+    float Streaks = 0;
+    float LooseDeposit = 0;
+    [unroll] for (int I = 0; I < 3; ++I)
+    {
+        float Seed = 19 + I * 37;
+        float Along = P.x + Seed * 29;
+        float Wander = 156 * (Field.noise(float2(Along / 740, Seed)) - .5)
+            + 46 * (Field.noise(float2(Along / 180, Seed + 8)) - .5);
+        float Offset = P.y - Centers[I] - Wander;
+        float Drift = .64 * Field.noise(float2(Along / Lengths[I], Offset / 95) + Seed)
+            + .36 * Field.noise(float2(Along / 132, Offset / 37) + Seed + 3);
+        float Width = lerp(44, 108, Field.noise(float2(Along / 290, Seed + 11)));
+        float Strip = Width * (Drift - .44) - abs(Offset) + 40 * Grain;
+        float BrokenStrip = smoothstep(-Filter, Filter + 11, Strip)
+            * smoothstep(.44, .68, Drift);
+        Streaks = max(Streaks, BrokenStrip);
+        float Surrounding = (1 - smoothstep(25, 167, abs(Offset))) * smoothstep(.47, .73, Drift);
+        LooseDeposit = max(LooseDeposit, Surrounding);
+    }
+
+    float Side = P.y > 0 ? 1 : -1;
+    float ShoulderReach = 26 + 135 * Field.noise(float2(P.x / 390, Side * 17 + 3))
+        + 57 * (Field.noise(P / float2(95, 44) + 83) - .5) + 36 * Grain;
+    float ShoulderDistance = abs(P.y) - HalfWidth + ShoulderReach;
+    float Bank = smoothstep(-Filter, Filter + 42, ShoulderDistance);
+    float PowderField = .62 * Field.noise(P / float2(97, 30) + 151)
+        + .38 * Field.noise(P / float2(39, 21) + 213);
+    float ShoulderPowder = smoothstep(HalfWidth - 214, HalfWidth - 75, abs(P.y));
+    float Powder = smoothstep(.65, .85, PowderField + .18 * Grain)
+        * (.024 + .37 * max(LooseDeposit, ShoulderPowder));
+    return max(Bank, max(Streaks, Powder));
+}
+
 VSTrackSample VSScannedTrack(Texture2D ColorMap, SamplerState ColorSampler,
     Texture2D NormalMap, SamplerState NormalSampler, Texture2D FinishMap, SamplerState FinishSampler, float2 P)
 {
@@ -47,7 +107,10 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     Texture2D DirtNormal, SamplerState DirtNormalSampler, Texture2D Paving, SamplerState PavingSampler,
     Texture2D PavingNormal, SamplerState PavingNormalSampler, Texture2D PavingARM, SamplerState PavingARMSampler,
     Texture2D Worn, SamplerState WornSampler, Texture2D WornNormal, SamplerState WornNormalSampler,
-    Texture2D WornARM, SamplerState WornARMSampler, float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth,
+    Texture2D WornARM, SamplerState WornARMSampler,
+    Texture2D SnowColor, SamplerState SnowColorSampler, Texture2D SnowNormal, SamplerState SnowNormalSampler,
+    Texture2D SnowARM, SamplerState SnowARMSampler,
+    float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth, float SnowCoverage,
     out float3 Normal, out float Roughness, out float AO)
 {
     VSSurface Field;
@@ -77,6 +140,32 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     Rock = lerp(dot(Rock, float3(.31, .56, .13)).xxx * float3(.97, .98, 1.02), Rock, .64);
     float3 Ground = lerp(lerp(Turf, Rock * .82, Exposed), Soil * .73, Dust);
 
+    float Footprint = max(length(ddx(W)), length(ddy(W)));
+    float Grain = VSSnowGrain(W, Footprint);
+    float2 SnowUV = P / 290 + float2(Field.noise(P / 760 + 37), Field.noise(P.yx / 690 + 91)) * .30;
+    float3 SnowGrain = Texture2DSample(SnowColor, SnowColorSampler, SnowUV).rgb;
+    float3 SnowFine = Texture2DSample(SnowColor, SnowColorSampler, P / 168 + 13).rgb;
+    SnowGrain = lerp(SnowGrain, SnowFine, .28) * float3(.99, 1.01, 1.04) * (.92 + .42 * Grain);
+    float3 SnowFinish = Texture2DSample(SnowARM, SnowARMSampler, SnowUV).rgb;
+    float2 SnowRelief = Texture2DSample(SnowNormal, SnowNormalSampler, SnowUV).xy * 2 - 1;
+    float3 DepositP = float3(P.x + .25 * P.y, P.y - .20 * P.x, W.z);
+    float Shelter = .56 * VSSnowVolumeNoise(DepositP / float3(530, 316, 255) + 72)
+        + .31 * VSSnowVolumeNoise(DepositP / float3(165, 109, 93) + 28)
+        + .13 * VSSnowVolumeNoise(W / 53 + 119);
+    float SnowSupport = N.z + .32 * (Shelter - .5) + .17 * Grain - .12 * Exposed;
+    float SnowTransition = max(.045, fwidth(SnowSupport) * .85);
+    float GroundDeposit = smoothstep(.78 - SnowTransition, .91 + SnowTransition, SnowSupport);
+    float Verge = 1 - smoothstep(25, 173 + 76 * Shelter, EdgeDistance);
+    float GroundSnow = SnowCoverage * max(GroundDeposit, Verge * smoothstep(.35, .76, N.z));
+    float3 GroundSnowGrain = Field.tricolor(SnowColor, SnowColorSampler, W + float3(182, 59, 271), N, 320)
+        * float3(.97, 1.01, 1.05) * (.91 + .44 * Grain);
+    float3 WinterSoil = dot(Soil, float3(.31, .56, .13)).xxx * float3(.98, .99, 1.04);
+    float3 WinterStone = lerp(Rock, dot(Rock, float3(.31, .56, .13)).xxx, .78);
+    float3 WinterGround = lerp(WinterSoil, WinterStone, max(.38, Exposed));
+    WinterGround *= lerp(.88, 1.16, Shelter);
+    Ground = lerp(Ground, WinterGround, SnowCoverage);
+    Ground = lerp(Ground, GroundSnowGrain, GroundSnow);
+
     float2 WornUV = float2(P.y, -P.x) / 220 + float2(.23, .42);
     float ShoulderWear = smoothstep(HalfWidth - 196, HalfWidth - 34, Across);
     float PatchField = .58 * Field.noise(P / float2(415, 181) + 32)
@@ -85,7 +174,7 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     float Repair = smoothstep(.61, .77, Field.noise(P / float2(604, 238) + 11) + .10 * Field.noise(P / 33));
     VSTrackSample Surface = VSScannedTrack(Paving, PavingSampler, PavingNormal, PavingNormalSampler,
         PavingARM, PavingARMSampler, P);
-    Surface.Color *= 1.65;
+    Surface.Color *= lerp(1.65, 1.16, SnowCoverage);
     float BroadBreakup = Field.noise(P / float2(358, 255) + 71);
     WearBlend *= smoothstep(.49, .81, BroadBreakup + ShoulderWear * .12);
     WornUV += .33 * float2(Field.noise(P / 271 + 512), Field.noise(P.yx / 187 + 419));
@@ -94,7 +183,13 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     float3 PavingColor = lerp(Surface.Color, WornColor * 1.05, WearBlend * .76);
     PavingColor *= lerp(.88, 1.13, PatchField) * (1 - Repair * .25);
     float Drift = smoothstep(HalfWidth - 95, HalfWidth + 18, Across + 34 * (Field.noise(P / 62) - .5));
-    PavingColor = lerp(PavingColor, Soil * .70, Drift * lerp(.28, .76, Broad));
+    PavingColor = lerp(PavingColor, Soil * .70, Drift * lerp(.28, .76, Broad) * (1 - SnowCoverage));
+
+    float RoadSnow = SnowCoverage * VSWinterRoadSnow(P, HalfWidth, Footprint, Grain);
+    float3 WinterAsphalt = (PavingColor * 1.17 + float3(.017, .024, .031)) * (1 + .28 * Grain);
+    PavingColor = lerp(PavingColor, WinterAsphalt, SnowCoverage);
+    float3 PackedSnow = lerp(WinterAsphalt * 1.1, SnowGrain, .78);
+    PavingColor = lerp(PavingColor, lerp(PackedSnow, SnowGrain, smoothstep(.48, .96, RoadSnow)), RoadSnow);
 
     // Paint coverage follows the real scanned aggregate. Soft, broken paint
     // and exposed grit remain readable at RTS distance without drawn cracks.
@@ -110,9 +205,10 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     float LaneDashes = (1 - smoothstep(82, 91 + fwidth(P.x), Dash)) *
         (1 - smoothstep(2.5, 5 + fwidth(P.y) * .5, abs(Across - HalfWidth * .50)));
     White = max(White, LaneDashes * (.32 + .44 * SegmentWear) * Coat);
-    float Orange = CenterLine * (.38 + .47 * SegmentWear) * Coat * (1 - .50 * Repair);
-    PavingColor = lerp(PavingColor, float3(.55, .52, .43), White);
-    PavingColor = lerp(PavingColor, float3(.43, .29, .125), Orange);
+    float Orange = CenterLine * (.38 + .47 * SegmentWear) * Coat * (1 - .50 * Repair)
+        * (1 - .92 * SnowCoverage);
+    PavingColor = lerp(PavingColor, float3(.55, .52, .43), White * (1 - .85 * RoadSnow));
+    PavingColor = lerp(PavingColor, float3(.43, .29, .125), Orange * (1 - RoadSnow));
 
     float3 GrassBump = Texture2DSample(GroundNormal, GroundNormalSampler, P / 466).xyz * 2 - 1;
     float3 GravelBump = Texture2DSample(DirtNormal, DirtNormalSampler, P / 330).xyz * 2 - 1;
@@ -120,9 +216,15 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     float2 GroundBump = lerp(GrassBump.xy * .31, GravelBump.xy * .44, Dust);
     float2 AsphaltBump = lerp(Surface.Bump, float2(-WornBump.y,WornBump.x), WearBlend * .76) * .54;
     float3 Finish = lerp(Surface.Finish, Texture2DSample(WornARM, WornARMSampler, WornUV).rgb, WearBlend * .76);
-    Normal = normalize(N + float3(lerp(GroundBump, AsphaltBump, Asphalt), 0));
-    Roughness = lerp(.91, lerp(.64, .98, Finish.g) - .06 * Repair, Asphalt);
-    AO = lerp(1, lerp(.74, 1, Finish.r), Asphalt);
+    float SnowBlend = lerp(GroundSnow, RoadSnow, Asphalt);
+    float3 GroundSnowNormal = Field.triNormal(SnowNormal, SnowNormalSampler, W + float3(182, 59, 271), N, 320);
+    float3 GroundNormalWS = lerp(N + float3(GroundBump, 0), GroundSnowNormal, GroundSnow * .43);
+    float3 RoadNormalWS = N + float3(AsphaltBump * (1 - .54 * RoadSnow) + SnowRelief * RoadSnow * .29, 0);
+    Normal = normalize(lerp(GroundNormalWS, RoadNormalWS, Asphalt));
+    float DryRoughness = lerp(.91, lerp(.64, .98, Finish.g) - .06 * Repair, Asphalt);
+    float SnowRoughness = lerp(.98, .87, Asphalt * (1 - RoadSnow));
+    Roughness = lerp(DryRoughness, SnowRoughness, SnowBlend);
+    AO = lerp(lerp(1, lerp(.74, 1, Finish.r), Asphalt), SnowFinish.r, SnowBlend * .34);
     return lerp(Ground, PavingColor, Asphalt);
 }
 #endif

@@ -930,7 +930,7 @@ void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
     for(const auto& O:Orcs)if(O.Alive&&IsTank(O.Kind)&&O.TankLane==Tank.TankLane&&
         GroundRouteAt(O.Position.X,O.Position.Y)==Route)
         Tank.Position.X=FMath::Min(Tank.Position.X,O.Position.X-TankGap);
-    Tank.Position.Y=(IsRockyDesert()?RoadCenter(Tank.Position.X,Route):0.f)+(Tank.TankLane-1)*TankLaneSpacing();
+    Tank.Position.Y=(IsDesertMission()?RoadCenter(Tank.Position.X,Route):0.f)+(Tank.TankLane-1)*TankLaneSpacing();
     Tank.Velocity=FVector2f::ZeroVector;
     Tank.LastTrailX.Reset();
     Tank.LastVehicleRenderTransform.Reset();
@@ -941,8 +941,8 @@ void ASiegeGameMode::StartBonusTankWave() {
     for(int32 I=0;I<12;++I) {
         FSiegeOrc O;O.Kind=1;O.Id=++TotalSpawned;O.Health=BonusTankHealth;O.Phase=I*.71f;
         const float X=MapEntranceX+65.f;
-        O.Position={X,IsRockyDesert()?RoadCenter(X,I%2):0.f};
-        PutTankInLane(O,(IsRockyDesert()?I/2:I)%3);Orcs.Add(O);++Alive;
+        O.Position={X,IsDesertMission()?RoadCenter(X,I%2):0.f};
+        PutTankInLane(O,(IsDesertMission()?I/2:I)%3);Orcs.Add(O);++Alive;
         const int32 Instance=Crowd->AddInstance(FTransform::Identity);Crowd->SetCustomDataValue(Instance,0,O.Phase,false);
     }
     BonusTankWave=true;SetPaused(false);Notice=TEXT("Дополнительная волна: 12 танков Hunter в трёх колоннах.");NoticeTime=7;

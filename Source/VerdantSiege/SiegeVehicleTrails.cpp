@@ -71,7 +71,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const FVector2f Previous = Unit.Position;
     const float Advance = NextPosition.X - Previous.X;
     const bool Airborne = Unit.Kind == 2;
-    const bool FollowsRoad = !Airborne && (IsRoadConvoy()||IsRockyDesert());
+    const bool FollowsRoad = !Airborne && (IsRoadConvoy()||IsDesertMission());
     if (Advance < 0.f || (!FollowsRoad && NextPosition.Y != Previous.Y)) {
         Unit.LastTrailX.Reset();
         return;
@@ -81,9 +81,9 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
     const float Rear = Airborne ? -CopterOutlet.X * CopterScale : TankTrailRear;
     const float Left = Previous.X - Rear;
     const float Right = NextPosition.X - Rear;
-    const float Elevation=Airborne?FlightAltitude():(IsRockyDesert()?Height(Left,Previous.Y):0.f);
+    const float Elevation=Airborne?FlightAltitude():((IsDesertMission()||IsPassMission())?Height(Left,Previous.Y):0.f);
     const FVector Origin(Left, Previous.Y, Elevation);
-    const double Cutoff=FarDistance*(IsRockyDesert()?DesertViewScale:1.);
+    const double Cutoff=FarDistance*(IsDesertMission()?DesertViewScale:1.);
     if (FVector::DistSquared(Origin, Camera->GetComponentLocation()) >= FMath::Square(Cutoff)) {
         Unit.LastTrailX.Reset();
         return;
@@ -148,7 +148,7 @@ void ASiegeGameMode::RecordVehicleTrail(FSiegeOrc& Unit, const FVector2f& NextPo
 }
 
 void ASiegeGameMode::DrawVehicleTrails() {
-    const double ViewScale=IsRockyDesert()?DesertViewScale:1.;
+    const double ViewScale=IsDesertMission()?DesertViewScale:1.;
     while (!TankTracks.IsEmpty() && VehicleTrailTime - TankTracks.First().BirthTime >= TrackLifetime)
         TankTracks.PopFront();
     while (!TankDust.IsEmpty() && VehicleTrailTime - TankDust.First().BirthTime >= DustLifetime)

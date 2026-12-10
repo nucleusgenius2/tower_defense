@@ -664,8 +664,9 @@ void ASiegeHUD::DrawHUD() {
 
     ResourceBar();
     const bool bRain=Game->IsRainyWeather();
-    if(Button(TEXT("ДЕНЬ"),WeatherX,WeatherY,WeatherW,WeatherH,!bRain))Game->SetRainyWeather(false);
-    if(Button(TEXT("ДОЖДЬ"),WeatherX+WeatherW+WeatherGap,WeatherY,WeatherW,WeatherH,bRain))Game->SetRainyWeather(true);
+    const bool Winter=Game->IsSnowMission();
+    if(Button(Winter?TEXT("СНЕГ"):TEXT("ДЕНЬ"),WeatherX,WeatherY,WeatherW,WeatherH,!bRain))Game->SetRainyWeather(false);
+    if(Button(Winter?TEXT("ПОЗЁМКА"):TEXT("ДОЖДЬ"),WeatherX+WeatherW+WeatherGap,WeatherY,WeatherW,WeatherH,bRain))Game->SetRainyWeather(true);
 
     Frame(WavesX,WavesY,WavesW,WavePanelH,ShowBossAttack?Danger:Gold);
     const float StatsY=WavesY+(ShowBossAttack?35.f:9.f);

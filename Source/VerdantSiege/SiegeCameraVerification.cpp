@@ -15,12 +15,12 @@
 // Wind is frozen only here so image differences measure camera aliasing.
 void ASiegeGameMode::VerifyVegetationMotion() {
     constexpr int32 Warmup=32,CaptureFrames=24;
-    const bool Summer=IsSummerPass();
-    const int32 Views=Summer?4:IsRockyDesert()?3:2;
+    const bool Summer=IsPassMission();
+    const int32 Views=Summer?4:IsDesertMission()?3:2;
     constexpr EAntiAliasingMethod Profiles[]={AAM_FXAA,AAM_TemporalAA,AAM_TSR};
     constexpr int32 ProfileCount=UE_ARRAY_COUNT(Profiles);
     const int32 DayPasses=Views*ProfileCount;
-    const int32 ExtraViews=Summer?13:IsRockyDesert()?0:2;
+    const int32 ExtraViews=Summer?13:IsDesertMission()?0:2;
     const int32 PassCount=DayPasses+ExtraViews;
     static int32 Pass=0,Frame=0;
     static FVector Origin,Right,SweepFocus;
@@ -35,8 +35,8 @@ void ASiegeGameMode::VerifyVegetationMotion() {
     const bool ExtraPass=Pass>=DayPasses;
     const int32 View=ExtraPass?Views+Pass-DayPasses:Pass/ProfileCount;
     const bool Rain=ExtraPass&&View==7;
-    const bool MaxGrassZoom=!IsRockyDesert()&&Pass==PassCount-2;
-    const bool FoliageSweep=!IsRockyDesert()&&Pass==PassCount-1;
+    const bool MaxGrassZoom=!IsDesertMission()&&Pass==PassCount-2;
+    const bool FoliageSweep=!IsDesertMission()&&Pass==PassCount-1;
     const int32 ViewFrameCount=FoliageSweep?48:CaptureFrames;
     const EAntiAliasingMethod Method=ExtraPass?AAM_TSR:Profiles[Pass%ProfileCount];
     if(Frame==0) {
@@ -98,7 +98,17 @@ void ASiegeGameMode::VerifyVegetationMotion() {
             Focus=WorldAt(8740,-2500,70);
             Offset=FVector(605,2940,4740);
         }
-        if(IsRockyDesert()) {
+        if(IsAncientValley()) {
+            if(View==0) {
+                Focus=CameraFocus;
+                Offset=CameraOrbit.Vector()*CameraZoom;
+            } else {
+                const int32 Route=View-1;
+                const float X=View==1?2860.f:4420.f;
+                Focus=WorldAt(X,RoadCenter(X,Route),120.f);
+                Offset=FVector(View==1?720.f:-720.f,Route==0?3620.f:-3620.f,4920.f);
+            }
+        } else if(IsRockyDesert()) {
             if(View==0) {
                 Focus=CameraFocus;
                 Offset=CameraOrbit.Vector()*CameraZoom;
@@ -157,8 +167,8 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const double SavedZoom=CameraZoom;
     const FTransform SavedTransform=Camera->GetComponentTransform();
     const FVector MapCenter(MissionLength()*.5,0,0);
-    const FVector2D PanLimit(Mission==1?900.:2470.,IsRockyDesert()?1871.25:IsSummerPass()?1330.:650.);
-    const double MaxZoom=IsRockyDesert()?DesertMaxCameraZoom:9200.;
+    const FVector2D PanLimit(Mission==1?900.:2470.,IsAncientValley()?2030.:IsRockyDesert()?1871.25:IsPassMission()?1330.:650.);
+    const double MaxZoom=IsDesertMission()?DesertMaxCameraZoom:9200.;
     const auto ResetView=[&](double Zoom,double Pitch,double Yaw) {
         CameraFocus=MapCenter;
         CameraOrbit=FRotator(Pitch,Yaw,0);
@@ -249,7 +259,7 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     Check(TEXT("keyboard pan reaches and stops at all four mission limits at every zoom"),KeysStopAtBounds);
     Check(TEXT("mouse drag cannot pull the focus beyond any mission limit"),DragStopsAtBounds);
 
-    if(IsRockyDesert()) {
+    if(IsDesertMission()) {
         ResetView(3600.,55.,90.);
         const FVector Offset=CameraOrbit.Vector()*CameraZoom;
         const auto CanInspect=[&](const FVector& Point) {
@@ -264,7 +274,7 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
         bool PlayableAreaVisible=true;
         for(const auto& Pad:Pads)PlayableAreaVisible&=CanInspect(Pad.Position);
         for(float X:{MapEntranceX,MissionLength()})for(int32 Route:{0,1})
-            PlayableAreaVisible&=CanInspect(WorldAt(X,DesertRoadCenter(X,Route)));
+            PlayableAreaVisible&=CanInspect(WorldAt(X,RoadCenter(X,Route)));
         Check(TEXT("all desert foundations and both ends of each road remain visible at minimum zoom"),PlayableAreaVisible);
     }
 

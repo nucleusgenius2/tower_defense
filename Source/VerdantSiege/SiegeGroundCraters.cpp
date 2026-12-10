@@ -62,7 +62,7 @@ void ASiegeGameMode::SpawnGroundCrater(FVector Position,float Radius) {
     Crater->SetCastShadow(false);
     Crater->SetReceivesDecals(false);
     auto* Material=UMaterialInstanceDynamic::Create(GroundCraterMaterial,Crater);
-    const float Sand=IsRockyDesert()?1.f:IsSummerPass()?0.f:SandCoverageAt(Position.X,Position.Y,GroundCoverAt(Position.X,Position.Y));
+    const float Sand=IsDesertMission()?1.f:IsPassMission()?0.f:SandCoverageAt(Position.X,Position.Y,GroundCoverAt(Position.X,Position.Y));
     Material->SetVectorParameterValue(TEXT("Soil"),FMath::Lerp(
         FLinearColor(.127f,.079f,.046f),FLinearColor(.32f,.22f,.13f),Sand));
     Crater->SetMaterial(0,Material);

@@ -2,7 +2,7 @@
 #define VERDANT_WOODLAND_LEAF
 #include "/VerdantSiege/VegetationFiltering.ush"
 
-float3 WoodlandSurface(float2 UV, float3 W, float3 Crown, float Seed, float Species,
+float3 WoodlandSurface(float2 UV, float3 W, float3 Crown, float Seed, float Species, float3 NormalWS, float SnowCoverage,
     out float3 Transmission, out float Roughness, out float Occlusion)
 {
     float leaf = step(.5, Crown.b);
@@ -30,14 +30,23 @@ float3 WoodlandSurface(float2 UV, float3 W, float3 Crown, float Seed, float Spec
     float tone = saturate(sprayLight*.77+crownHeight*.31);
     float3 green = lerp(oldLeaf,newLeaf,tone) * (.90 + t*.12 - across*.064 + veins +
         pigment*.042*fine);
+    float3 N = normalize(NormalWS);
+    float SnowNoise = frac(sin(dot(floor(W.xy/39),float2(127.1,311.7))) * 43758.5453);
+    float LeafSnow = SnowCoverage * leaf * smoothstep(.06,.68,N.z)
+        * smoothstep(.22,.74,Crown.r) * lerp(.76,1,SnowNoise);
+    green = lerp(green,float3(.73,.82,.91),LeafSnow*.91);
 
     float barkPhase = W.x*.28 + W.y*.19 + sin(W.z*.086)*.68;
     float barkDetail = 1-smoothstep(.25,1.1,max(abs(ddx(barkPhase)),abs(ddy(barkPhase))));
     float ridges = (.55*sin(barkPhase) + .30*sin(barkPhase*2.31+.8))*barkDetail;
     float3 bark = lerp(float3(.045,.034,.025),float3(.115,.088,.061),Crown.g) * (1+ridges*.27);
+    float BarkSnow = SnowCoverage * (1-leaf) * smoothstep(.42,.91,N.z)
+        * smoothstep(.38,.86,Crown.r) * lerp(.78,1,SnowNoise);
+    bark = lerp(bark,float3(.69,.78,.87),BarkSnow*.86);
 
     Transmission = green * float3(.49,.61,.37) * leaf * lerp(.66,1,crownHeight);
-    Roughness = lerp(.91, .68 + across*.11 + veins*.12, leaf);
+    Roughness = lerp(lerp(.91,.97, BarkSnow), .68 + across*.11 + veins*.12, leaf);
+    Roughness = lerp(Roughness,.91,LeafSnow*.83);
     Occlusion = lerp(.91, lerp(.68,1,saturate(sprayLight*.67+crownHeight*.42)), leaf);
     return lerp(bark, green, leaf);
 }

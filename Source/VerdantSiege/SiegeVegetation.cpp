@@ -1044,7 +1044,7 @@ void ASiegeGameMode::RenderMeadowPlants(TArray<FTransform>* Plants,TArray<float>
         // Summer Pass mixes very different plant sizes in each accent batch.
         // HISM can drop a LOD at the cluster level while an instance still needs
         // it for its dither transition. Select the LOD on the GPU per instance.
-        const bool UseInstanceLOD = IsSummerPass() && !Lawn;
+        const bool UseInstanceLOD = IsPassMission() && !Lawn;
         auto* Batch = UseInstanceLOD ? NewObject<UInstancedStaticMeshComponent>(this)
             : NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
         auto* Hierarchical = Cast<UHierarchicalInstancedStaticMeshComponent>(Batch);
@@ -1498,6 +1498,7 @@ void ASiegeGameMode::CreateSummerVegetation() {
             Mesh=WoodlandTreeAsset(Species,Woodland);
         }
         check(Mesh);
+        Material->SetScalarParameterValue(TEXT("SnowCoverage"),IsSnowMission()?1.f:0.f);
         Material->SetScalarParameterValue(TEXT("WindScale"),2.3f);
         Resources.Add(Mesh);
         // Use the same per-instance LOD selection for the mixed-scale groves.
@@ -1523,7 +1524,7 @@ void ASiegeGameMode::CreateSummerVegetation() {
 }
 
 void ASiegeGameMode::CreateVegetation() {
-    if(IsSummerPass()) {
+    if(IsPassMission()) {
         CreateSummerVegetation();
         return;
     }

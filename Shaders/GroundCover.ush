@@ -61,7 +61,7 @@ float3 GroundCoverWind(float3 World, float Height, float Time)
 }
 
 float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World,
-                       float3 CrownData, float PackedShade, float Shrub, float Tree=0)
+                       float3 CrownData, float PackedShade, float Shrub, float Tree, float3 NormalWS, float SnowCoverage)
 {
     float woodland = step(1, PackedShade);
     float shade = (PackedShade - woodland) * 3;
@@ -118,6 +118,13 @@ float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World
     plant.rgb=lerp(plant.rgb,float3(.22,.20,.081)*lerp(.7,1,CrownData.g),seed);
     plant.rgb=lerp(plant.rgb,float3(.64,.39,.045)*lerp(.7,1,CrownData.g),goldenFlower);
     plant.rgb=lerp(plant.rgb,float3(.43,.19,.48)*lerp(.75,1,CrownData.g),pinkFlower);
+    float3 N=normalize(NormalWS);
+    float Drift=.5+.5*sin(World.x*.021+sin(World.y*.017)*2.1)*sin(World.y*.026-World.x*.013);
+    float CanopySnow=smoothstep(.24,.84,N.z)*lerp(.43,1,smoothstep(.30,.88,CrownData.r));
+    CanopySnow*=SnowCoverage*lerp(.72,1,smoothstep(.17,.79,Drift));
+    if(Tree<-4.5)CanopySnow*=.76;
+    if(Tree>2.5&&Tree<3.5)CanopySnow*=1.08;
+    plant.rgb=lerp(plant.rgb,float3(.74,.83,.92),saturate(CanopySnow)*.92);
     return plant;
 }
 

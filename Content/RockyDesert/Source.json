@@ -2,7 +2,7 @@
   "source": "QuadArt, Rocky Desert 4.27.zip (user-provided)",
   "authorListing": "https://www.fab.com/listings/d951e041-a4a3-4bd4-a6bb-0993001a49fa",
   "archiveSha256": "dd81f9faa3317776eda396f0d856b7b2bee135fbc0ae8bf298aa6b893feaf572",
-  "notes": "Original sandstone and dead grass meshes with their material dependency closure. Textures larger than 2048 per side were resized in Unreal Engine. SandRelief.r8 is the red channel of T_Sand_A_Height sampled on a 256×256 grid for terrain geometry.",
+  "notes": "Original sandstone and dead grass meshes with their material dependency closure. Textures larger than 2048 per side were resized in Unreal Engine. SandRelief.r8 is the red channel of T_Sand_A_Height sampled on a 256Г—256 grid for terrain geometry.",
   "files": [
     {
       "file": "Content/RockyDesert/Materials/M_Side_RockMaster.uasset",
@@ -291,11 +291,164 @@
       "sha256": "171087d9666ca7ec88214ef52088267e23cce107a5b8f9464ce4e19893afb43c",
       "registry_dependencies": [],
       "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Small_Rock_4.uasset",
+      "sha256": "486286b49fdf92c45d03769cf24b8969f5c270cc2e4effa736a8174421377d85",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_Small_Rock"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Tree_A.uasset",
+      "sha256": "865704f5e55e0224df43a3d01e8d945145699346b4685b6b27d418083674d9dd",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_DeadTree_A"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Meshes/SM_Tree_B.uasset",
+      "sha256": "4f8ba1648caa83385a765a2e1b74cf206b554821ff4b8b26f0e77f49136debfe",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/MI_DeadTree_A"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Materials/MI_DeadTree_A.uasset",
+      "sha256": "7ffbcc213647f720f2edb29a283a8696b0578aa13885c1f226f4d34e7c310d76",
+      "registry_dependencies": [
+        "/Game/RockyDesert/Materials/M_Foliage_Master",
+        "/Game/RockyDesert/Textures/T_DeadGrass_A1",
+        "/Game/RockyDesert/Textures/T_TreeBark_Albedo",
+        "/Game/RockyDesert/Textures/T_TreeBark_Normal",
+        "/Game/RockyDesert/Textures/T_TreeBark_Roughness"
+      ]
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_TreeBark_Albedo.uasset",
+      "sha256": "a2022ba6e8457b9074d99fe37c7567f9e36d05104a233e8ee4d444fd22b3fcb0",
+      "registry_dependencies": [],
+      "textureSourceSize": "1024x1024"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_TreeBark_Normal.uasset",
+      "sha256": "b11d0ab33c8b529ed6e72bce47bb4b6c25ffe565d0c218a8bbc7721e796c910b",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
+    },
+    {
+      "file": "Content/RockyDesert/Textures/T_TreeBark_Roughness.uasset",
+      "sha256": "efe23454a08b9462937230310f3f01d4034c3ed7db446fa74098bd25d2f5a884",
+      "registry_dependencies": [],
+      "textureSourceSize": "2048x2048"
     }
   ],
   "sandRelief": {
     "file": "Content/RockyDesert/SandRelief.r8",
     "sourceAsset": "T_Sand_A_Height",
     "sha256": "d416d77fad603843c07c4f9e9024cda1d0e89459a0440a1fb11d3dec6d707dda"
+  },
+  "demoUpperMountain": {
+    "file": "Content/RockyDesert/DemoUpperMountain.bin",
+    "sha256": "ae1e470f77b01706efa7b42972efa696407aebf152c16ac2f7791408e5a8040d",
+    "sourceMap": "/Game/RockyDesert/Maps/Demo",
+    "sourceBoundsCm": [
+      108000,
+      -231000,
+      153000,
+      -203000
+    ],
+    "sourceStepCm": 50,
+    "heightSamples": [
+      901,
+      561
+    ],
+    "destinationOfSourceMinXYCm": [
+      -3600,
+      -12400.0
+    ],
+    "sourceHeightDatumCm": -14000,
+    "destinationHeightDatumCm": 170,
+    "uniformScale": 0.35,
+    "meshInstances": {
+      "SM_DeadGrass_A": 507,
+      "SM_DeadGrass_A1": 5,
+      "SM_DeadGrass_A2": 4,
+      "SM_RockSide_A1": 156,
+      "SM_Rock_Side-A2": 99,
+      "SM_Small_Rock_1": 1498,
+      "SM_Small_Rock_2": 8,
+      "SM_Small_Rock_3": 8,
+      "SM_Small_Rock_4": 7,
+      "SM_Small_Rock_B2": 344,
+      "SM_Small_Rock_B3": 4482,
+      "SM_Tree_A": 1,
+      "SM_Tree_B": 1
+    },
+    "additionalWallSections": [
+      {
+        "label": "West spur",
+        "sourcePivot": [
+          134600,
+          -236900,
+          -12500
+        ],
+        "destinationPivot": [
+          3160,
+          -4210,
+          490
+        ],
+        "scale": 0.26,
+        "rotationYaw": 76,
+        "sourceActorLabels": [
+          "SM_RockSide_A94",
+          "SM_Rock_Side-A82",
+          "SM_RockSide_A95",
+          "SM_Rock_Side-A83",
+          "SM_RockSide_A96",
+          "SM_Rock_Side-A84",
+          "SM_RockSide_A97",
+          "SM_RockSide_A98",
+          "SM_Rock_Side-A88"
+        ],
+        "sourceFaceDirection": "+X"
+      },
+      {
+        "label": "Eastern shelf",
+        "sourcePivot": [
+          141200,
+          -237600,
+          -13500
+        ],
+        "destinationPivot": [
+          5530,
+          -4200,
+          774
+        ],
+        "scale": 0.3,
+        "rotationYaw": 81,
+        "sourceActorLabels": [
+          "SM_RockSide_A336",
+          "SM_Rock_Side-A240",
+          "SM_RockSide_A337",
+          "SM_RockSide_A338",
+          "SM_Rock_Side-A241",
+          "SM_RockSide_A339",
+          "SM_Rock_Side-A242",
+          "SM_RockSide_A340",
+          "SM_RockSide_A341",
+          "SM_RockSide_A342",
+          "SM_RockSide_A349",
+          "SM_Rock_Side-A248",
+          "SM_RockSide_A411",
+          "SM_Rock_Side-A266",
+          "SM_RockSide_A412",
+          "SM_RockSide_A413",
+          "SM_Rock_Side-A267",
+          "SM_RockSide_A414"
+        ],
+        "sourceFaceDirection": "+X"
+      }
+    ]
   }
 }

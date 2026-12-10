@@ -285,7 +285,7 @@ FVector ASiegeGameMode::TowerShotDirection(int32 Kind,const FVector& Origin,cons
 }
 
 void ASiegeGameMode::UpdateTankHeadlights() {
-    const float Intensity = IsRainyWeather() ? 2.f * FMath::SmoothStep(.5f, 1.f, static_cast<float>(RainAmount)) : 0.f;
+    const float Intensity = IsRainyWeather()&&!IsSnowMission() ? 2.f * FMath::SmoothStep(.5f, 1.f, static_cast<float>(RainAmount)) : 0.f;
     if (Intensity == 0.f) {
         for (auto& Light : HeadlightLights) Light->SetVisibility(false);
         return;

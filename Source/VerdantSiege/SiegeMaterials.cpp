@@ -77,6 +77,8 @@ constexpr int32 GroundCraterMaterialKind = 50;
 constexpr int32 SummerPassMaterialKind = 51;
 constexpr int32 RockyDesertMaterialKind = 52;
 constexpr int32 RockyDesertMountainMaterialKind = 53;
+constexpr int32 RockyDesertDemoFinishMaterialKind = 54;
+constexpr int32 AncientCanyonMaterialKind = 55;
 
 struct FLowGrassCanopyMaps { UTexture2D* Leaves; UTexture2D* Relief; };
 
@@ -351,14 +353,16 @@ void BuildRainMaterial(UMaterial* Material)
     auto* Time = Expr<UMaterialExpressionTime>(Material);
     auto* Amount = Expr<UMaterialExpressionScalarParameter>(Material);
     Amount->ParameterName = TEXT("RainAmount");
+    auto* Snowfall = Expr<UMaterialExpressionScalarParameter>(Material);
+    Snowfall->ParameterName = TEXT("Snowfall");
     auto* Data = Material->GetEditorOnlyData();
     Data->WorldPositionOffset.Connect(0, WeatherExpression(Material, CMOT_Float3,
-        TEXT("return VSRainOffset(Position, Camera, UV, Drop, Time);"),
+        TEXT("return VSRainOffset(Position, Camera, UV, Drop, Time, Snowfall);"),
         {{TEXT("Position"), Expr<UMaterialExpressionWorldPosition>(Material)},
          {TEXT("Camera"), Expr<UMaterialExpressionCameraPositionWS>(Material)},
-         {TEXT("UV"), UV}, {TEXT("Drop"), Drop}, {TEXT("Time"), Time}}));
-    auto* Appearance = WeatherExpression(Material, CMOT_Float4, TEXT("return VSRainAppearance(UV, Drop, Time, Amount);"),
-        {{TEXT("UV"), UV}, {TEXT("Drop"), Drop}, {TEXT("Time"), Time}, {TEXT("Amount"), Amount}});
+         {TEXT("UV"), UV}, {TEXT("Drop"), Drop}, {TEXT("Time"), Time}, {TEXT("Snowfall"), Snowfall}}));
+    auto* Appearance = WeatherExpression(Material, CMOT_Float4, TEXT("return VSRainAppearance(UV, Drop, Time, Amount, Snowfall);"),
+        {{TEXT("UV"), UV}, {TEXT("Drop"), Drop}, {TEXT("Time"), Time}, {TEXT("Amount"), Amount}, {TEXT("Snowfall"), Snowfall}});
     auto* Color = Expr<UMaterialExpressionComponentMask>(Material);
     Color->Input.Connect(0, Appearance);
     Color->R = Color->G = Color->B = true;
@@ -674,6 +678,8 @@ void BuildWoodlandMaterial(UMaterial* Material) {
     Instance->ConstDefaultValue = 1.4f;
     auto* Seed = Expr<UMaterialExpressionVertexInterpolator>(Material);
     Seed->Input.Connect(0, Instance);
+    auto* VertexNormal = Expr<UMaterialExpressionVertexInterpolator>(Material);
+    VertexNormal->Input.Connect(0, Expr<UMaterialExpressionVertexNormalWS>(Material));
     auto* Species = Expr<UMaterialExpressionScalarParameter>(Material);
     Species->ParameterName = TEXT("Tree");
     Species->DefaultValue = 4.f;
@@ -692,11 +698,15 @@ void BuildWoodlandMaterial(UMaterial* Material) {
     Add(Surface, TEXT("Crown"), Crown);
     Add(Surface, TEXT("Seed"), Seed);
     Add(Surface, TEXT("Species"), Species);
+    Add(Surface, TEXT("N"), VertexNormal);
+    auto* SnowCoverage = Expr<UMaterialExpressionScalarParameter>(Material);
+    SnowCoverage->ParameterName = TEXT("SnowCoverage");
+    Add(Surface, TEXT("SnowCoverage"), SnowCoverage);
     Surface->AdditionalOutputs = {
         {TEXT("Transmission"), CMOT_Float3}, {TEXT("Roughness"), CMOT_Float1}, {TEXT("Occlusion"), CMOT_Float1}
     };
     Surface->RebuildOutputs();
-    Surface->Code = TEXT("return WoodlandSurface(UV,W,Crown,Seed,Species,Transmission,Roughness,Occlusion);");
+    Surface->Code = TEXT("return WoodlandSurface(UV,W,Crown,Seed,Species,N,SnowCoverage,Transmission,Roughness,Occlusion);");
 
     auto* Wind = Expr<UMaterialExpressionCustom>(Material);
     Wind->OutputType = CMOT_Float3;
@@ -710,8 +720,6 @@ void BuildWoodlandMaterial(UMaterial* Material) {
     Add(Wind, TEXT("Scale"), WindScale);
     Wind->Code = TEXT("return GroundCoverWind(W,H,T)*Scale;");
 
-    auto* VertexNormal = Expr<UMaterialExpressionVertexInterpolator>(Material);
-    VertexNormal->Input.Connect(0, Expr<UMaterialExpressionVertexNormalWS>(Material));
     auto* Normal = Expr<UMaterialExpressionCustom>(Material);
     Normal->OutputType = CMOT_Float3;
     Add(Normal, TEXT("N"), VertexNormal);
@@ -766,7 +774,16 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     FString PackageName=TEXT("/Game/Materials/")+Name;
     auto* Existing=LoadObject<UMaterial>(nullptr,*(PackageName+TEXT(".")+Name));
     const bool bInfantry=Kind==1||Kind==CorpseMaterialKind;
-    if(Existing&&(Kind!=MeadowShrubMaterialKind||Existing->DitheredLODTransition))return Existing;
+    const bool bSnowAware=Kind==MeadowShrubMaterialKind||Kind==MeadowGrassMaterialKind||
+        Kind==WoodlandLeafMaterialKind||Kind==SummerPassMaterialKind||Kind==21;
+    bool bHasSnowParameter=false;
+    if(Existing)for(UMaterialExpression* Expression:Existing->GetExpressions()) {
+        if(const auto* Scalar=Cast<UMaterialExpressionScalarParameter>(Expression)) {
+            const FName Expected=Kind==21?FName(TEXT("Snowfall")):FName(TEXT("SnowCoverage"));
+            bHasSnowParameter|=Scalar->ParameterName==Expected;
+        }
+    }
+    if(Existing&&(!bSnowAware||bHasSnowParameter)&&(Kind!=MeadowShrubMaterialKind||Existing->DitheredLODTransition))return Existing;
     UPackage* Package=Existing?Existing->GetOutermost():CreatePackage(*PackageName);
     auto* M=Existing?Existing:NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
     auto SaveMaterial=[&](){
@@ -779,14 +796,14 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     };
     if(Kind==MeadowShrubMaterialKind) {
         M->DitheredLODTransition=true;
-        if(Existing)return SaveMaterial();
     }
-    if(Kind==RockyDesertMaterialKind) {
+    if(Kind==RockyDesertMaterialKind||Kind==RockyDesertDemoFinishMaterialKind||Kind==AncientCanyonMaterialKind) {
         M->SetShadingModel(MSM_DefaultLit);
         M->bTangentSpaceNormal=false;
         auto* Surface=Expr<UMaterialExpressionCustom>(M);
         Surface->OutputType=CMOT_Float3;
-        Surface->IncludeFilePaths.Add(TEXT("/VerdantSiege/RockyDesert.ush"));
+        Surface->IncludeFilePaths.Add(Kind==AncientCanyonMaterialKind?
+            TEXT("/VerdantSiege/AncientCanyon.ush"):TEXT("/VerdantSiege/RockyDesert.ush"));
         Surface->AdditionalOutputs={{TEXT("WorldNormal"),CMOT_Float3},{TEXT("Roughness"),CMOT_Float1}};
         Surface->RebuildOutputs();
         const auto Bind=[&](const TCHAR* Name,UMaterialExpression* Expression,int32 Output=0) {
@@ -812,7 +829,12 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Surface->Code=TEXT("return VSRockyDesert(Sand,SandSampler,Ripple,RippleSampler,Cliff,CliffSampler,"
             "SandNormal,SandNormalSampler,RippleNormal,RippleNormalSampler,CliffNormal,CliffNormalSampler,"
             "Deposit,DepositSampler,DepositNormal,DepositRoughness,"
-            "World,Normal,Road,Ruts,WorldNormal,Roughness);");
+            "World,Normal,Road,Ruts,");
+        if(Kind==RockyDesertDemoFinishMaterialKind)Surface->Code+=TEXT("1.0,");
+        Surface->Code+=TEXT("WorldNormal,Roughness);");
+        if(Kind==AncientCanyonMaterialKind)
+            Surface->Code=TEXT("return VSAncientCanyon(Sand,SandSampler,Deposit,DepositSampler,"
+                "DepositNormal,DepositNormalSampler,Cliff,CliffSampler,World,Normal,Road,Ruts,WorldNormal,Roughness);");
         auto* Data=M->GetEditorOnlyData();
         Data->BaseColor.Connect(0,Surface);
         Data->Normal.Connect(1,Surface);
@@ -864,10 +886,17 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Surface->AdditionalOutputs={{TEXT("WorldNormal"),CMOT_Float3},{TEXT("RoadRoughness"),CMOT_Float1},{TEXT("RoadAO"),CMOT_Float1}};
         Surface->RebuildOutputs();
         for(const TCHAR* Channel:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dirt"),TEXT("Rock"),TEXT("GrassNormal"),TEXT("DirtNormal"),
-            TEXT("Paving"),TEXT("PavingNormal"),TEXT("PavingARM"),TEXT("Worn"),TEXT("WornNormal"),TEXT("WornARM")}) {
+            TEXT("Paving"),TEXT("PavingNormal"),TEXT("PavingARM"),TEXT("Worn"),TEXT("WornNormal"),TEXT("WornARM"),
+            TEXT("SnowColor"),TEXT("SnowNormal"),TEXT("SnowARM")}) {
             auto* Texture=Expr<UMaterialExpressionTextureObjectParameter>(M);
             Texture->ParameterName=Channel;
             Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+            if(FCString::Strcmp(Channel,TEXT("SnowColor"))==0)
+                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/snow_BC.snow_BC"));
+            else if(FCString::Strcmp(Channel,TEXT("SnowNormal"))==0)
+                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/snow_N.snow_N"));
+            else if(FCString::Strcmp(Channel,TEXT("SnowARM"))==0)
+                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/snow_ORM.snow_ORM"));
             auto& Input=Surface->Inputs.AddDefaulted_GetRef();
             Input.InputName=Channel;
             Input.Input.Connect(0,Texture);
@@ -889,9 +918,15 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         auto& CorridorInput=Surface->Inputs.AddDefaulted_GetRef();
         CorridorInput.InputName=TEXT("Corridor");
         CorridorInput.Input.Connect(1,Expr<UMaterialExpressionVertexColor>(M));
+        auto* SnowCoverage=Expr<UMaterialExpressionScalarParameter>(M);
+        SnowCoverage->ParameterName=TEXT("SnowCoverage");
+        auto& SnowInput=Surface->Inputs.AddDefaulted_GetRef();
+        SnowInput.InputName=TEXT("SnowCoverage");
+        SnowInput.Input.Connect(0,SnowCoverage);
         Surface->Code=TEXT("return VSSummerPass(Grass,GrassSampler,Leafy,LeafySampler,Dirt,DirtSampler,Rock,RockSampler,GrassNormal,GrassNormalSampler,DirtNormal,DirtNormalSampler,"
             "Paving,PavingSampler,PavingNormal,PavingNormalSampler,PavingARM,PavingARMSampler,Worn,WornSampler,WornNormal,WornNormalSampler,WornARM,WornARMSampler,"
-            "World,Normal,Corridor,HalfWidth,WorldNormal,RoadRoughness,RoadAO);");
+            "SnowColor,SnowColorSampler,SnowNormal,SnowNormalSampler,SnowARM,SnowARMSampler,"
+            "World,Normal,Corridor,HalfWidth,SnowCoverage,WorldNormal,RoadRoughness,RoadAO);");
         auto* Data=M->GetEditorOnlyData();
         Data->BaseColor.Connect(0,Surface);
         Data->Normal.Connect(1,Surface);
@@ -1409,7 +1444,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         M->GetEditorOnlyData()->WorldPositionOffset.Expression=Wind;M->MaxWorldPositionOffsetDisplacement=16.f;
     } else if(bMeadowCover) {
         auto* Vertex=Expr<UMaterialExpressionVertexColor>(M);
-        Tex(TEXT("Leaves"));Add(TEXT("W"),W);Add(TEXT("Crown"),Vertex);
+        Tex(TEXT("Leaves"));Add(TEXT("W"),W);Add(TEXT("Crown"),Vertex);Add(TEXT("N"),N);
         auto* Data=Expr<UMaterialExpressionPerInstanceCustomData>(M);
         Data->DataIndex=0;
         auto* Variation=Expr<UMaterialExpressionVertexInterpolator>(M);
@@ -1420,8 +1455,10 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Add(TEXT("Shrub"),Shrub);
         auto* Tree=Expr<UMaterialExpressionScalarParameter>(M);
         Tree->ParameterName=TEXT("Tree");Add(TEXT("Tree"),Tree);
+        auto* SnowCoverage=Expr<UMaterialExpressionScalarParameter>(M);
+        SnowCoverage->ParameterName=TEXT("SnowCoverage");Add(TEXT("SnowCoverage"),SnowCoverage);
         C->IncludeFilePaths.Add(TEXT("/VerdantSiege/GroundCover.ush"));
-        C->Code=TEXT("return ShadeMeadowBiome(Leaves, LeavesSampler, W, Crown, Variation, Shrub, Tree);");
+        C->Code=TEXT("return ShadeMeadowBiome(Leaves, LeavesSampler, W, Crown, Variation, Shrub, Tree, N, SnowCoverage);");
 
         auto* Wind=Expr<UMaterialExpressionCustom>(M);
         Wind->OutputType=CMOT_Float3;
@@ -1671,49 +1708,74 @@ void ASiegeGameMode::CreateMaterials() {
     RainMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherRain"),21),this);
     PuddleMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_WeatherPuddleWater"),22),this);
     GroundMaterial=UMaterialInstanceDynamic::Create(Ground,this);Resources.Add(GroundMaterial);
-    for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
-        const TextureFilter Filter=Set.Key==TEXT("Grass")||Set.Key==TEXT("Leafy") ? TF_Trilinear : TF_Default;
-        for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
-            const bool Color=FCString::Strcmp(Channel,TEXT("Color"))==0;
-            auto* T=LoadArt(TEXT("PBR/")+Set.Value+Channel+TEXT(".jpg"),true,Color,Filter);Resources.Add(T);
-            GroundMaterial->SetTextureParameterValue(FName(*(Set.Key+(Color?TEXT(""):Channel))),T);
+    UTexture* SandPebbleGround=nullptr;
+    if(IsAncientValley()) {
+        SandPebbleGround=LoadArt(TEXT("ValleyAncient/Valley_SmoothSand_Color.jpg"),true,true,TF_Default);
+        Resources.Add(SandPebbleGround);
+    } else {
+        for(auto Set:{TPair<FString,FString>(TEXT("Grass"),TEXT("Grass")),TPair<FString,FString>(TEXT("Rock"),TEXT("Stone")),TPair<FString,FString>(TEXT("Dirt"),TEXT("Dirt")),TPair<FString,FString>(TEXT("Leafy"),TEXT("Leafy")),TPair<FString,FString>(TEXT("Dry"),TEXT("DryGrass")),TPair<FString,FString>(TEXT("ForestRock"),TEXT("ForestRock"))}) {
+            const TextureFilter Filter=Set.Key==TEXT("Grass")||Set.Key==TEXT("Leafy") ? TF_Trilinear : TF_Default;
+            for(const TCHAR* Channel:{TEXT("Color"),TEXT("Normal"),TEXT("ARM")}) {
+                const bool Color=FCString::Strcmp(Channel,TEXT("Color"))==0;
+                auto* T=LoadArt(TEXT("PBR/")+Set.Value+Channel+TEXT(".jpg"),true,Color,Filter);Resources.Add(T);
+                GroundMaterial->SetTextureParameterValue(FName(*(Set.Key+(Color?TEXT(""):Channel))),T);
+            }
         }
+        auto* GrassStones=LoadArt(TEXT("PBR/GrassStonesColor.png"),true,true,TF_Default);Resources.Add(GrassStones);
+        GroundMaterial->SetTextureParameterValue(TEXT("GrassStones"),GrassStones);
+        auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
+        Resources.Add(DuneField);
+        GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
+        SandPebbleGround=GroundMaterial->K2_GetTextureParameterValue(TEXT("Dry"));
     }
-    auto* GrassStones=LoadArt(TEXT("PBR/GrassStonesColor.png"),true,true,TF_Default);Resources.Add(GrassStones);
-    GroundMaterial->SetTextureParameterValue(TEXT("GrassStones"),GrassStones);
     auto MakeTint=[&](FLinearColor Color){auto* M=UMaterialInstanceDynamic::Create(Solid,this);M->SetVectorParameterValue(TEXT("Tint"),Color);Resources.Add(M);return M;};
-    auto* DuneField=LoadArt(TEXT("PBR/SandWaveField.png"),true,false,TF_Default);
-    Resources.Add(DuneField);
-    GroundMaterial->SetTextureParameterValue(TEXT("DuneField"),DuneField);
-    auto* SandPebbleGround=GroundMaterial->K2_GetTextureParameterValue(TEXT("Dry"));
-    if(!IsRockyDesert()) {
+    if(!IsDesertMission()) {
         RockMaterial=UMaterialInstanceDynamic::Create(Ground,this);
         RockMaterial->CopyInterpParameters(GroundMaterial);
         RockMaterial->SetScalarParameterValue(TEXT("RockOnly"),1);
         Resources.Add(RockMaterial);
     }
-    if(IsRockyDesert()) {
-        auto* Desert=UMaterialInstanceDynamic::Create(Get(TEXT("M_RockyDesert_R2"),RockyDesertMaterialKind),this);
-        for(const auto& [Parameter,Name]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Sand"),TEXT("T_Sand_A_alb")},
-                {TEXT("Ripple"),TEXT("T_Sand_B_alb")},{TEXT("SandNormal"),TEXT("T_Sand_A_nm")},
-                {TEXT("RippleNormal"),TEXT("T_Sand_B_nm")}}) {
-            const FString Path=FString::Printf(TEXT("/Game/RockyDesert/Textures/%s.%s"),Name,Name);
-            auto* Texture=LoadObject<UTexture2D>(nullptr,*Path);
-            checkf(Texture,TEXT("Missing Rocky Desert texture %s"),*Path);
-            Desert->SetTextureParameterValue(Parameter,Texture);
+    if(IsAncientValley()) {
+        auto* Canyon=UMaterialInstanceDynamic::Create(Get(TEXT("M_AncientCanyonGround"),AncientCanyonMaterialKind),this);
+        Canyon->SetTextureParameterValue(TEXT("Sand"),SandPebbleGround);
+        const auto BindTexture=[&](const TCHAR* Parameter,const TCHAR* Path) {
+            auto* Texture=LoadObject<UTexture2D>(nullptr,Path);
+            checkf(Texture,TEXT("Missing canyon surface texture %s"),Path);
+            Canyon->SetTextureParameterValue(Parameter,Texture);
+        };
+        BindTexture(TEXT("Deposit"),TEXT("/Game/ValleyAncient/Textures/T_Erosion_Ground_02_A.T_Erosion_Ground_02_A"));
+        BindTexture(TEXT("DepositNormal"),TEXT("/Game/ValleyAncient/Textures/T_Erosion_Ground_02_N.T_Erosion_Ground_02_N"));
+        BindTexture(TEXT("Cliff"),TEXT("/Game/ValleyAncient/Textures/T_QuarryCliff2_A.T_QuarryCliff2_A"));
+        GroundMaterial=Canyon;
+        RockMaterial=Canyon;
+        Resources.Add(Canyon);
+    } else if(IsRockyDesert()) {
+        auto* Desert=UMaterialInstanceDynamic::Create(Get(TEXT("M_RockyDesert_R3"),RockyDesertDemoFinishMaterialKind),this);
+        {
+            for(const auto& [Parameter,Name]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Sand"),TEXT("T_Sand_A_alb")},
+                    {TEXT("Ripple"),TEXT("T_Sand_B_alb")},{TEXT("SandNormal"),TEXT("T_Sand_A_nm")},
+                    {TEXT("RippleNormal"),TEXT("T_Sand_B_nm")},{TEXT("Cliff"),TEXT("T_Cliff_Surface_alb")},
+                    {TEXT("CliffNormal"),TEXT("T_Cliff_Surface_nm")}}) {
+                const FString Path=FString::Printf(TEXT("/Game/RockyDesert/Textures/%s.%s"),Name,Name);
+                auto* Texture=LoadObject<UTexture2D>(nullptr,*Path);
+                checkf(Texture,TEXT("Missing Rocky Desert texture %s"),*Path);
+                Desert->SetTextureParameterValue(Parameter,Texture);
+            }
         }
         auto* Mountain=UMaterialInstanceDynamic::Create(Get(TEXT("M_RockyDesertMountain"),RockyDesertMountainMaterialKind),this);
-        for(const auto& [Parameter,Source]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Stone"),TEXT("Rock")},
-                {TEXT("StoneNormal"),TEXT("RockNormal")},{TEXT("StoneARM"),TEXT("RockARM")}})
-            Mountain->SetTextureParameterValue(Parameter,GroundMaterial->K2_GetTextureParameterValue(Source));
-        Desert->SetTextureParameterValue(TEXT("Cliff"),Mountain->K2_GetTextureParameterValue(TEXT("Stone")));
-        Desert->SetTextureParameterValue(TEXT("CliffNormal"),Mountain->K2_GetTextureParameterValue(TEXT("StoneNormal")));
-        for(const auto& [Parameter,File]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Deposit"),TEXT("PBR/RockyDesertDepositColor.jpg")},
-                {TEXT("DepositNormal"),TEXT("PBR/RockyDesertDepositNormal.jpg")},
-                {TEXT("DepositRoughness"),TEXT("PBR/RockyDesertDepositRoughness.jpg")}}) {
-            auto* Texture=LoadArt(File,true,FCString::Strcmp(Parameter,TEXT("Deposit"))==0);
-            Resources.Add(Texture);
-            Desert->SetTextureParameterValue(Parameter,Texture);
+        {
+            for(const auto& [Parameter,Source]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Stone"),TEXT("Rock")},
+                    {TEXT("StoneNormal"),TEXT("RockNormal")},{TEXT("StoneARM"),TEXT("RockARM")}})
+                Mountain->SetTextureParameterValue(Parameter,GroundMaterial->K2_GetTextureParameterValue(Source));
+        }
+        {
+            for(const auto& [Parameter,File]:{TPair<const TCHAR*,const TCHAR*>{TEXT("Deposit"),TEXT("PBR/RockyDesertDepositColor.jpg")},
+                    {TEXT("DepositNormal"),TEXT("PBR/RockyDesertDepositNormal.jpg")},
+                    {TEXT("DepositRoughness"),TEXT("PBR/RockyDesertDepositRoughness.jpg")}}) {
+                auto* Texture=LoadArt(File,true,FCString::Strcmp(Parameter,TEXT("Deposit"))==0);
+                Resources.Add(Texture);
+                Desert->SetTextureParameterValue(Parameter,Texture);
+            }
         }
         Mountain->SetTextureParameterValue(TEXT("Sand"),Desert->K2_GetTextureParameterValue(TEXT("Deposit")));
         Mountain->SetTextureParameterValue(TEXT("SandRoughness"),Desert->K2_GetTextureParameterValue(TEXT("DepositRoughness")));
@@ -1721,9 +1783,10 @@ void ASiegeGameMode::CreateMaterials() {
         Resources.Add(Mountain);
         GroundMaterial=Desert;
         Resources.Add(Desert);
-    } else if(IsSummerPass()) {
+    } else if(IsPassMission()) {
         auto* Summer=UMaterialInstanceDynamic::Create(Get(TEXT("M_SummerPass_R2"),SummerPassMaterialKind),this);
         Summer->SetScalarParameterValue(TEXT("HalfWidth"),SummerAsphaltHalfWidth);
+        Summer->SetScalarParameterValue(TEXT("SnowCoverage"),IsSnowMission()?1.f:0.f);
         for(const TCHAR* Channel:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dirt"),TEXT("GrassNormal"),TEXT("DirtNormal")})
             Summer->SetTextureParameterValue(Channel,GroundMaterial->K2_GetTextureParameterValue(Channel));
         Summer->SetTextureParameterValue(TEXT("Rock"),GroundMaterial->K2_GetTextureParameterValue(TEXT("ForestRock")));
@@ -1734,6 +1797,15 @@ void ASiegeGameMode::CreateMaterials() {
                 auto* Map=LoadArt(TEXT("PBR/")+Scan+Channel+TEXT(".jpg"),true,Color,TF_Trilinear);
                 Resources.Add(Map);
                 Summer->SetTextureParameterValue(FName(*(Color?Parameter:Parameter+Channel)),Map);
+            }
+        }
+        if(IsSnowMission()) {
+            for(const auto& [Parameter,Asset]:{TPair<const TCHAR*,const TCHAR*>{TEXT("SnowColor"),TEXT("snow_BC")},
+                    {TEXT("SnowNormal"),TEXT("snow_N")},{TEXT("SnowARM"),TEXT("snow_ORM")}}) {
+                const FString Path=FString::Printf(TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/%s.%s"),Asset,Asset);
+                auto* Snow=LoadObject<UTexture2D>(nullptr,*Path);
+                checkf(Snow,TEXT("Missing snow surface texture %s"),*Path);
+                Summer->SetTextureParameterValue(Parameter,Snow);
             }
         }
         GroundMaterial=Summer;
@@ -1969,6 +2041,9 @@ void ASiegeGameMode::CreateMaterials() {
     Resources.Add(Get(TEXT("M_WoodlandLeaf_R1"), WoodlandLeafMaterialKind));
     CoverGrassMaterial=UMaterialInstanceDynamic::Create(Get(TEXT("M_MeadowGrass_Dither"),MeadowGrassMaterialKind),this);
     CoverShrubMaterial=UMaterialInstanceDynamic::Create(Cover,this);
+    const float SnowCoverage=IsSnowMission()?1.f:0.f;
+    CoverGrassMaterial->SetScalarParameterValue(TEXT("SnowCoverage"),SnowCoverage);
+    CoverShrubMaterial->SetScalarParameterValue(TEXT("SnowCoverage"),SnowCoverage);
     auto* LeafPattern=LoadArt(TEXT("PBR/LayersColor.png"),true);Resources.Add(LeafPattern);
     CoverGrassMaterial->SetTextureParameterValue(TEXT("Leaves"),LeafPattern);
     CoverShrubMaterial->SetTextureParameterValue(TEXT("Leaves"),LeafPattern);

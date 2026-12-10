@@ -33,7 +33,9 @@ bool UsesPreviousWaveBalance(const USiegeSaveGame& Save) {
 
 bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
     if(!Save||Save->Version<1||Save->Version>USiegeSaveGame::CurrentVersion||Save->Pads.Num()!=PadCount||Save->Orcs.Num()>16000||
-        (Save->Version>=USiegeSaveGame::MissionVersion&&(Save->Mission<1||Save->Mission>ASiegeGameMode::MissionCount))||
+        (Save->Version>=USiegeSaveGame::MissionVersion&&(Save->Mission<1||Save->Mission>
+            (Save->Version>=USiegeSaveGame::SnowMissionVersion?ASiegeGameMode::MissionCount:
+                Save->Version>=USiegeSaveGame::AncientValleyMissionVersion?4:3)))||
         Save->Effects.Num()>32000||Save->Gold<0||Save->Lives<0||
         Save->Wave<0||Save->Wave>(Save->Version<7||Save->LegacyWaveSpawns?10:ASiegeGameMode::TutorialWaveCount)||
         Save->WaveRemaining<0||Save->WaveRemaining>(Save->Version<7||Save->LegacyWaveSpawns?
@@ -48,7 +50,7 @@ bool ValidSave(const USiegeSaveGame* Save,int32 PadCount) {
         !FMath::IsFinite(Save->Intermission)||Save->Intermission<0||
         Save->CameraFocus.ContainsNaN()||Save->CameraOrbit.ContainsNaN()||
         !FMath::IsFinite(Save->CameraZoom)||Save->CameraZoom<3600||
-        Save->CameraZoom>(Save->Mission==3?ASiegeGameMode::DesertMaxCameraZoom:9200.))return false;
+        Save->CameraZoom>((Save->Mission==3||Save->Mission==4)?ASiegeGameMode::DesertMaxCameraZoom:9200.))return false;
     if(Save->Version>=USiegeSaveGame::AbilityVersion&&!Save->AbilityProgress.IsValid(Save->GameTime,Save->Kills))return false;
     const bool HasPulseTower=Save->Version>=USiegeSaveGame::PulseTowerVersion;
     const int32 TowerCount=HasPulseTower?ASiegeGameMode::TowerTypes:
@@ -196,6 +198,8 @@ void ASiegeGameMode::ToggleMenu() {
 }
 
 const TCHAR* ASiegeGameMode::MissionTitle(int32 Number) {
+    if(Number==5)return TEXT("Снежный перевал");
+    if(Number==4)return TEXT("Долина древних");
     if(Number==3)return TEXT("Каменные ущелья");
     return Number==2?TEXT("Летний перевал"):TEXT("Первая оборона");
 }
@@ -329,7 +333,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         OpenMission(Save->Mission,Slot);
         return true;
     }
-    if(IsRockyDesert()&&Save->Version<USiegeSaveGame::DesertRoadWidthVersion) {
+    if(IsRockyDesert()&&!IsAncientValley()&&Save->Version<USiegeSaveGame::DesertRoadWidthVersion) {
         const double PreviousScale=Save->Version<USiegeSaveGame::DesertWidthVersion?DesertWidthScale:1.;
         const auto Reposition=[PreviousScale](auto& Position) {
             Position.Y=WidenDesertY(Position.X,Position.Y*PreviousScale);
@@ -415,7 +419,7 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         FSiegeOrc O;O.Position=FVector2f(S.Position);O.Velocity=FVector2f(S.Velocity);
         O.BurnUntil=Save->Version>=13?S.BurnUntil:0.f;
         O.Health=S.Health;O.Phase=S.Phase;O.Slow=S.Slow;O.Alive=S.Alive;O.Kind=bLegacyTank?1:S.Kind;
-        if(IsRockyDesert()&&O.Alive&&O.Kind!=2) {
+        if(IsDesertMission()&&O.Alive&&O.Kind!=2) {
             const float Center=RoadCenter(O.Position.X,GroundRouteAt(O.Position.X,O.Position.Y));
             const float Offset=O.Position.Y-Center;
             if(FMath::Abs(Offset)>DesertRoadHalfWidth)

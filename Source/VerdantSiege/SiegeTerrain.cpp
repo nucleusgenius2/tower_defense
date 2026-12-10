@@ -85,12 +85,13 @@ static float FirstRoadCenter(float X) {
 }
 
 float ASiegeGameMode::RoadCenter(float X,int32 Route) const {
+    if(IsAncientValley())return AncientRoadCenter(X,Route);
     if(IsRockyDesert())return DesertRoadCenter(X,Route);
-    return IsSummerPass()?0.f:FirstRoadCenter(X);
+    return IsPassMission()?0.f:FirstRoadCenter(X);
 }
 
 float ASiegeGameMode::RouteEdge(float X,int32 Side) const {
-    return IsSummerPass()?SummerAsphaltHalfWidth-26.f:Edge(X,Side)-26.f;
+    return IsPassMission()?SummerAsphaltHalfWidth-26.f:Edge(X,Side)-26.f;
 }
 
 float ASiegeGameMode::OriginalSandCoverageAt(float X, float Y, const FLinearColor& Cover) {
@@ -131,8 +132,9 @@ void ASiegeGameMode::PrepareTerrainControl() {
 }
 
 float ASiegeGameMode::Height(float X,float Y) const {
+    if(IsAncientValley())return AncientValleyGroundHeight(X,Y);
     if(IsRockyDesert())return DesertGroundHeight(X,Y);
-    if(IsSummerPass()) {
+    if(IsPassMission()) {
         float Z=SummerGroundHeight(X,Y);
         const float Across=FMath::Abs(Y-RoadCenter(X))-SummerRoadWidening;
         constexpr float InnerPadEdge=600.f;
@@ -191,14 +193,14 @@ float ASiegeGameMode::Height(float X,float Y) const {
 FVector ASiegeGameMode::WorldAt(float X,float Y,float Offset) const {return FVector(X,Y,Height(X,Y)+Offset);}
 
 bool ASiegeGameMode::Walkable(float X,float Y,float Margin) const {
-    if(IsRockyDesert()) {
+    if(IsDesertMission()) {
         return X>=MapEntranceX+15.f+Margin&&X<=MissionLength()-20.f-Margin&&
-            FMath::Abs(Y-DesertRoadCenter(X,GroundRouteAt(X,Y)))<=DesertRoadHalfWidth-Margin;
+            FMath::Abs(Y-RoadCenter(X,GroundRouteAt(X,Y)))<=DesertRoadHalfWidth-Margin;
     }
-    const float Across=IsSummerPass()?Y-RoadCenter(X):Y;
+    const float Across=IsPassMission()?Y-RoadCenter(X):Y;
     if(X<MapEntranceX+15+Margin||X>MissionLength()-20-Margin||
         FMath::Abs(Across)>RouteEdge(X,Across>0?1:-1)-Margin)return false;
-    if(IsSummerPass()&&FMath::Abs(Across)>710.f&&FMath::Abs(Across)<1450.f) {
+    if(IsPassMission()&&FMath::Abs(Across)>710.f&&FMath::Abs(Across)<1450.f) {
         for(const FSiegePad& Pad:Pads)
             if(FVector2f::DistSquared(FVector2f(X,Y),FVector2f(Pad.Position.X,Pad.Position.Y))<FMath::Square(110.f+Margin))return false;
     }
@@ -216,15 +218,21 @@ void ASiegeGameMode::CreateTerrain() {
     check(FFileHelper::LoadFileToArray(MeadowHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/MeadowHeight.bin"))));
     check(FFileHelper::LoadFileToArray(RoadHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/DirtHeight.bin"))));
     check(FFileHelper::LoadFileToArray(StoneHeights,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/StoneHeight.bin"))));
-    if(IsRockyDesert()) {
+    if(IsAncientValley()) {
+        for(int32 I=0;I<MissionPadCount;++I) {
+            const FVector2f Site=AncientPadSite(I);
+            FSiegePad Pad;Pad.Position=WorldAt(Site.X,Site.Y,14.f);Pads.Add(Pad);
+        }
+    } else if(IsRockyDesert()) {
         for(int32 I=0;I<MissionPadCount;++I) {
             const FVector2f Site=DesertPadSite(I);
             FSiegePad Pad;Pad.Position=WorldAt(Site.X,Site.Y,14.f);Pads.Add(Pad);
         }
-    } else if(IsSummerPass()) {
+    } else if(IsPassMission()) {
         for(int32 I=0;I<MissionPadCount;++I) {
             const FVector2f Site=SummerPadSite(I);
-            FSiegePad Pad;Pad.Position=FVector(Site.X,Site.Y,SummerGroundHeight(Site.X,Site.Y)+14.f);Pads.Add(Pad);
+            const float FoundationLift=IsSnowMission()?20.f:14.f;
+            FSiegePad Pad;Pad.Position=FVector(Site.X,Site.Y,SummerGroundHeight(Site.X,Site.Y)+FoundationLift);Pads.Add(Pad);
         }
     } else {
         TArray<uint8> Scan;check(FFileHelper::LoadFileToArray(Scan,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/ScannedCliff.height"))));
@@ -237,12 +245,13 @@ void ASiegeGameMode::CreateTerrain() {
         PrepareGroundCover();
         PrepareTerrainControl();
     }
-    const float VertexStep=Mission!=1?10.f:TerrainVertexStep;
+    // The fourth mission's cliff detail is carried by static meshes.
+    const float VertexStep=IsAncientValley()?24.f:Mission!=1?10.f:TerrainVertexStep;
     // Keep the new shoulders at both ends of the pass on the finer background mesh.
     TerrainColumns=TerrainAxis(MissionLength()*.5f,Mission==1?DetailedHalfWidth:5750.f,TerrainRadius,
-        VertexStep,IsSummerPass()?3800.f:BackgroundTransition);
-    TerrainRows=TerrainAxis(0.f,IsRockyDesert()?5150.f*DesertWidthScale+DesertOutsideShift:IsSummerPass()?4600.f:DetailedHalfHeight,
-        TerrainRadius,VertexStep,IsSummerPass()?2800.f:BackgroundTransition);
+        VertexStep,IsPassMission()?3800.f:BackgroundTransition);
+    TerrainRows=TerrainAxis(0.f,IsDesertMission()?5150.f*DesertWidthScale+DesertOutsideShift:IsPassMission()?4600.f:DetailedHalfHeight,
+        TerrainRadius,VertexStep,IsPassMission()?2800.f:BackgroundTransition);
     const auto& Columns=TerrainColumns;
     const auto& Rows=TerrainRows;
     const int32 ColumnCount=Columns.Num();
@@ -279,6 +288,15 @@ void ASiegeGameMode::CreateTerrain() {
             Vertices.Add(Surface[Global]);
             Normals.Add(SurfaceNormals[Global]);
             UV.Add(FVector2D(WX/180,WY/180));
+            if(IsAncientValley()) {
+                const int32 Route=GroundRouteAt(WX,WY);
+                const float RoadDistance=FMath::Abs(WY-RoadCenter(WX,Route));
+                const float LooseSand=Noise(WX/172.f+25.f,WY/137.f+17.f);
+                const float Road=1.f-Smooth(285.f,590.f,RoadDistance+25.f*(LooseSand-.5f));
+                const float Ruts=.5f+.5f*Noise(WX/58.f+13.f,WY/51.f+7.f);
+                Colors.Emplace(Road,LooseSand,Ruts,1.f);
+                continue;
+            }
             if(IsRockyDesert()) {
                 const float Offset=FMath::Abs(WY-DesertRoadCenter(WX,GroundRouteAt(WX,WY)));
                 const float InRoad=FMath::Min(Offset,DesertRoadHalfWidth);
@@ -289,7 +307,7 @@ void ASiegeGameMode::CreateTerrain() {
                 Colors.Emplace(Road,LooseSand,0.f,1.f);
                 continue;
             }
-            if(IsSummerPass()) {
+            if(IsPassMission()) {
                 const float Across=WY-RoadCenter(WX);
                 const float Corridor=Smooth(-45.f,230.f,RouteEdge(WX,Across>0.f?1:-1)-FMath::Abs(Across));
                 Colors.Emplace(Corridor,0,0,1);
@@ -322,6 +340,9 @@ void ASiegeGameMode::CreateTerrain() {
         Mesh->RegisterComponent();
         TerrainTiles.Add(Mesh);
     }
+    // M5 gets a shared concrete service deck under each tower cluster; the
+    // approved individual concrete pads sit on top of those decks.
+    if(IsSnowMission())CreateSnowTowerTerraces();
     // Approved design: concrete slabs without bolts. Rock props must never
     // replace the build pads (Design/ConcretePlatform-Proposal/Approved.txt).
     for(const FSiegePad& Pad:Pads) CreateFoundation(Pad.Position);
@@ -331,11 +352,15 @@ void ASiegeGameMode::CreateTerrain() {
 }
 
 void ASiegeGameMode::CreateScenery() {
+    if(IsAncientValley()) {
+        CreateAncientValleyScenery();
+        return;
+    }
     if(IsRockyDesert()) {
         CreateDesertScenery();
         return;
     }
-    if(IsSummerPass()) {
+    if(IsPassMission()) {
         CreateSummerScenery();
         return;
     }

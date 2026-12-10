@@ -5,7 +5,8 @@ float3 VSRockyDesert(
     Texture2D Cliff, SamplerState CliffSampler, Texture2D SandNormal, SamplerState SandNormalSampler,
     Texture2D RippleNormal, SamplerState RippleNormalSampler, Texture2D CliffNormal, SamplerState CliffNormalSampler,
     Texture2D Deposit, SamplerState DepositSampler, Texture2D DepositNormal, Texture2D DepositRoughness,
-    float3 World, float3 Normal, float Road, float Ruts, out float3 WorldNormal, out float Roughness)
+    float3 World, float3 Normal, float Road, float Ruts, float DemoFinish,
+    out float3 WorldNormal, out float Roughness)
 {
     Normal = normalize(Normal);
     const float2 Wind = float2(0.82*World.x+0.57*World.y, -0.57*World.x+0.82*World.y);
@@ -30,10 +31,16 @@ float3 VSRockyDesert(
     const float3 RockColor = RockX*Blend.x + RockY*Blend.y + RockZ*Blend.z;
     const float RockValue = dot(RockColor,float3(0.21,0.72,0.07));
     const float SandCoverage = VSDesertSandCoverage(Wind,World,Normal,RockValue);
-    const float Bank = lerp(SlopeRock,1.0-SandCoverage,HighShelf)*(1.0-Road);
+    const float ArchiveSlope = DemoFinish * smoothstep(2880.0,3520.0,-World.y)
+        * (1.0-smoothstep(10900.0,12100.0,-World.y));
+    const float ExposedSandstone = smoothstep(0.055,0.34,Slope)
+        * smoothstep(230.0,440.0,World.z);
+    const float Bank = lerp(lerp(SlopeRock,1.0-SandCoverage,HighShelf),ExposedSandstone,ArchiveSlope)*(1.0-Road);
     const float Bedding = sin(Bed/28.0+1.4*Weathering);
     const float StoneTone = lerp(0.81,1.19,smoothstep(-0.88,0.92,Weathering+0.41*Bedding));
-    const float3 Stone = lerp(RockValue.xxx,RockColor,0.29)*float3(1.02,1.03,1.06)*StoneTone;
+    const float3 OldStone = lerp(RockValue.xxx,RockColor,0.29)*float3(1.02,1.03,1.06)*StoneTone;
+    const float3 ArchiveStone = lerp(RockColor,RockValue.xxx,0.40)*1.44*float3(1.00,0.77,0.55);
+    const float3 Stone = lerp(OldStone,ArchiveStone,ArchiveSlope);
 
     // The scan provides the grain across the valley. The rotated lookup breaks up tiling.
     const float2 DepositUV = World.xy/200.0;
@@ -84,8 +91,38 @@ float3 VSRockyDesert(
     const float3 SandDetail = Tangent*SandXY.x+cross(Normal,Tangent)*SandXY.y;
     const float3 RockInPlane = RockDetail-Normal*dot(Normal,RockDetail);
     const float3 EdgeGradient = VSDesertSandEdgeNormal(World,Normal,SandCoverage);
-    WorldNormal = normalize(Normal+lerp(SandDetail,0.72*RockInPlane,Bank)-EdgeGradient*HighShelf*(1.0-Road));
+    WorldNormal = normalize(Normal+lerp(SandDetail,0.72*RockInPlane,Bank)
+        -EdgeGradient*HighShelf*(1.0-Road)*(1.0-ArchiveSlope));
     const float ScanRoughness = lerp(0.78,0.98,Texture2DSample(DepositRoughness,DepositSampler,DepositUV).r);
     Roughness = lerp(lerp(ScanRoughness,0.83,TravelWear),0.80,Bank);
+    // Sample the demo's sand layers beside the wall for a direct in-game comparison.
+    const float2 SamplePosition=(World.xy-float2(5050.0,-2960.0))/float2(870.0,490.0);
+    const float SampleWeight=DemoFinish*(1.0-smoothstep(0.70,1.10,length(SamplePosition)))*(1.0-Road);
+    if(SampleWeight>0.0)
+    {
+        const float2 DemoUV=World.xy/175.0;
+        const float2 ScourUV=World.xy/116.667;
+        const float LayerBlend=smoothstep(-0.49,0.56,Drift)*0.45;
+        const float3 DemoSand=lerp(Texture2DSample(Sand,SandSampler,DemoUV).rgb*1.10,
+            Texture2DSample(Ripple,RippleSampler,ScourUV).rgb,LayerBlend)*1.60;
+        const float3 DemoSandColor=lerp(DemoSand,dot(DemoSand,float3(0.30,0.59,0.11)).xxx,0.40);
+        const float2 DemoBump=lerp(Texture2DSample(SandNormal,SandNormalSampler,DemoUV).rg,
+            Texture2DSample(RippleNormal,RippleNormalSampler,ScourUV).rg,LayerBlend)*2.0-1.0;
+        WorldNormal=normalize(lerp(WorldNormal,Normal+0.68*(Tangent*DemoBump.x+cross(Normal,Tangent)*DemoBump.y),SampleWeight));
+        Roughness=lerp(Roughness,0.86,SampleWeight);
+        return lerp(Color,DemoSandColor,SampleWeight);
+    }
     return Color;
+}
+
+float3 VSRockyDesert(
+    Texture2D Sand, SamplerState SandSampler, Texture2D Ripple, SamplerState RippleSampler,
+    Texture2D Cliff, SamplerState CliffSampler, Texture2D SandNormal, SamplerState SandNormalSampler,
+    Texture2D RippleNormal, SamplerState RippleNormalSampler, Texture2D CliffNormal, SamplerState CliffNormalSampler,
+    Texture2D Deposit, SamplerState DepositSampler, Texture2D DepositNormal, Texture2D DepositRoughness,
+    float3 World, float3 Normal, float Road, float Ruts, out float3 WorldNormal, out float Roughness)
+{
+    return VSRockyDesert(Sand,SandSampler,Ripple,RippleSampler,Cliff,CliffSampler,SandNormal,SandNormalSampler,
+        RippleNormal,RippleNormalSampler,CliffNormal,CliffNormalSampler,Deposit,DepositSampler,DepositNormal,
+        DepositRoughness,World,Normal,Road,Ruts,0.0,WorldNormal,Roughness);
 }

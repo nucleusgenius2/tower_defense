@@ -1,0 +1,198 @@
+{
+  "source_project": "F:/ValleyoftheAncient/ValleyoftheAncient.uproject (Epic Games UE 5.5 sample)",
+  "license_url": "https://www.fab.com/listings/0c19880e-21bd-42ba-8287-1caccc3951b1",
+  "license_scope": "UE-only content",
+  "reference_section": {
+    "map": "/Game/AncientContent/Maps/AncientWorld",
+    "biome": "Light World sandstone canyon",
+    "reusable_asset": "/Game/AncientContent/Maps/MASS/Packed/MASS_Cliff_L_16_Optimized_Packed"
+  },
+  "notes": "The reusable cliff assembly is carried into Mission 4 with its original component transforms and 94 rock instances. Fallback meshes were simplified before merging into three LODs. Terrain benches and the position of each complete cliff assembly are authored around the existing gameplay routes.",
+  "files": [
+    {
+      "file": "Content/Art/ValleyAncient/Valley_SmoothSand_Color.jpg",
+      "sha256": "24bd14f198a34ec8ea7c5375bf3a16578bba12a97190038140d90c76e355a16c",
+      "bytes": 220386,
+      "source_asset": "/Game/AncientContent/Megascans/Surfaces/Sand/T_SmoothSand_D",
+      "source_resolution_px": 4096,
+      "output_resolution_px": 1024,
+      "encoding": "JPEG quality 92"
+    },
+    {
+      "file": "Content/ValleyAncient/Meshes/SM_DaylightWall16.uasset",
+      "source_asset": "/Game/AncientContent/Maps/MASS/Packed/MASS_Cliff_L_16_Optimized_Packed",
+      "source_instances": 94,
+      "source_meshes": [
+        "/Game/AncientContent/Geometry/MASS/Geometry/SM_Mass_Cliff_L_16_Optimized",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock/SM_NatureRock11",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock/SM_NatureRock12",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_011",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_012",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_03",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_044",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_045",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_050",
+        "/Game/AncientContent/Megascans/3DAssets/NatureRock2/SM_NatureRock_07",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_020",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_026",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_035",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_04",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_040",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_053",
+        "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_054"
+      ],
+      "triangles_per_lod": [
+        35785,
+        17893,
+        8947
+      ],
+      "layout": "All original component transforms are baked into the mesh. Gameplay instances use uniform scale.",
+      "bytes": 2802887,
+      "sha256": "44d559f7abafc4f3363b15165cac386bbeeda2c4ce1eefa273468b5bc10b4eb7"
+    },
+    {
+      "file": "Content/ValleyAncient/Meshes/SM_Erosion_Ground_02.uasset",
+      "source_asset": "/Game/AncientContent/Geometry/ErosionGround/SM_Erosion_Ground_02",
+      "fallback_triangles": 1758,
+      "triangles_per_lod": [
+        1758,
+        879,
+        439
+      ],
+      "bytes": 149734,
+      "sha256": "fbbf45dfbb7b021939329daa078c477ae74eac245d98460ca404c699f58099f9"
+    },
+    {
+      "file": "Content/ValleyAncient/Meshes/SM_Erosion_Ground_02_Slope_02.uasset",
+      "source_asset": "/Game/AncientContent/Geometry/ErosionGround/SM_Erosion_Ground_02_Slope_02",
+      "fallback_triangles": 251,
+      "triangles_per_lod": [
+        251,
+        125,
+        63
+      ],
+      "bytes": 31085,
+      "sha256": "49fb2c42184737a8192a30c92208e4de11b653cac620f9af572588ec587133bb"
+    },
+    {
+      "file": "Content/ValleyAncient/Meshes/SM_RockSandstone_045.uasset",
+      "source_asset": "/Game/AncientContent/Megascans/3DAssets/RockSandstone/SM_RockSandstone_045",
+      "fallback_triangles": 13282,
+      "triangles_per_lod": [
+        620,
+        310,
+        154
+      ],
+      "bytes": 62540,
+      "sha256": "a36fdac8f79f0f642f68b1c295a3fea25efb9a7eb440ba463178536e39acb60d"
+    },
+    {
+      "file": "Content/ValleyAncient/Textures/T_Erosion_Ground_02_A.uasset",
+      "source_asset": "/Game/AncientContent/Geometry/ErosionGround/T_Erosion_Ground_02_A",
+      "source_resolution_px": [
+        4096,
+        4096
+      ],
+      "output_resolution_px": [
+        1024,
+        1024
+      ],
+      "bytes": 1577520,
+      "sha256": "90652d6586cc3de1e6c8b4c6294e91adc172f24420ffee8299cab88eef9ff672"
+    },
+    {
+      "file": "Content/ValleyAncient/Textures/T_Erosion_Ground_02_N.uasset",
+      "source_asset": "/Game/AncientContent/Geometry/ErosionGround/T_Erosion_Ground_02_N",
+      "source_resolution_px": [
+        4096,
+        4096
+      ],
+      "output_resolution_px": [
+        512,
+        512
+      ],
+      "bytes": 601127,
+      "sha256": "417b739f9f947761b8d079475d7402748ed09f2c306f3c4b0fc2a80cb01122bf"
+    },
+    {
+      "file": "Content/ValleyAncient/Textures/T_QuarryCliff2_A.uasset",
+      "source_asset": "/Game/AncientContent/Materials/Buttes/Textures/T_QuarryCliff2_A",
+      "source_resolution_px": [
+        8192,
+        8192
+      ],
+      "output_resolution_px": [
+        1024,
+        1024
+      ],
+      "bytes": 2103519,
+      "sha256": "366d4e36a566490b7c13109bb1d05f1e23c24713b7b436678f75061d55e38ee9"
+    },
+    {
+      "file": "Content/ValleyAncient/Textures/T_QuarryCliff2_N.uasset",
+      "source_asset": "/Game/AncientContent/Materials/Buttes/Textures/T_QuarryCliff2_N",
+      "source_resolution_px": [
+        8192,
+        8192
+      ],
+      "output_resolution_px": [
+        512,
+        512
+      ],
+      "bytes": 739755,
+      "sha256": "a7e4ab74b657cc10db42adf194e5b7bc735e5e951f982d43a1cb58ac1c70a92d"
+    },
+    {
+      "file": "Content/ValleyAncient/Textures/T_RockMisc_A.uasset",
+      "source_asset": "/Game/AncientContent/Megascans/Surfaces/Rock/T_RockMisc_A",
+      "source_resolution_px": [
+        4096,
+        4096
+      ],
+      "output_resolution_px": [
+        512,
+        512
+      ],
+      "bytes": 528602,
+      "sha256": "66d76fe2bf1292267c119afa745f8546886fb5e179ddbd432b238f2bb27213b3"
+    },
+    {
+      "file": "Content/ValleyAncient/Textures/T_RockSandstone27_A.uasset",
+      "source_asset": "/Game/AncientContent/Megascans/3DAssets/RockSandstone/T_RockSandstone27_A",
+      "source_resolution_px": [
+        4096,
+        4096
+      ],
+      "output_resolution_px": [
+        256,
+        256
+      ],
+      "bytes": 95510,
+      "sha256": "0910a1d813da6a0d1c79f95c567c75a2b1e4de27876123a07f7339e6f9fedeba"
+    },
+    {
+      "file": "Content/ValleyAncient/Materials/M_DaylightWall.uasset",
+      "role": "Local Unreal material based on the original canyon scan textures",
+      "bytes": 15605,
+      "sha256": "36eac87eb4b2547661624648f9d57a035d03c0ee0e667cb3610d49b9bf6fa730"
+    },
+    {
+      "file": "Content/ValleyAncient/Materials/M_DaylightDebris.uasset",
+      "role": "Local Unreal material based on the original canyon scan textures",
+      "bytes": 5437,
+      "sha256": "3f403f3a6a49e52184a3ea3c86536007cf4263e72ff31a01c1ce068cc25d70a0"
+    },
+    {
+      "file": "Content/ValleyAncient/Materials/M_DaylightErosion.uasset",
+      "role": "Local Unreal material based on the original canyon scan textures",
+      "bytes": 6453,
+      "sha256": "4c26d9c273e455ce993468c728b37f1eb28cee3ac7dcca0f760d24edc5569fd7"
+    },
+    {
+      "file": "Content/Materials/M_AncientCanyonGround.uasset",
+      "role": "Ground blend for mission 4 terrain",
+      "bytes": 13363,
+      "sha256": "41c8032d94524d35bdb20528280904ca6844b4048df85d1fa4cf2087f2ed8dce"
+    }
+  ]
+}

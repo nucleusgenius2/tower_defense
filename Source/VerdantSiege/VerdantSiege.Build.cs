@@ -8,6 +8,8 @@ public class VerdantSiege : ModuleRules {
         PrivateDependencyModuleNames.AddRange(new [] {"Chaos","MoviePlayer","Niagara","PreLoadScreen","Slate"});
         if (Target.bBuildEditor) PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","MaterialEditor","MeshReductionInterface","MeshUtilitiesCommon"});
         RuntimeDependencies.Add("$(ProjectDir)/Content/Art/...", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Content/RockyDesert/DemoUpperMountain.bin", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Content/RockyDesert/SandRelief.r8", StagedFileType.UFS);
         RuntimeDependencies.Add("$(ProjectDir)/Shaders/...", StagedFileType.UFS);
     }
 }
