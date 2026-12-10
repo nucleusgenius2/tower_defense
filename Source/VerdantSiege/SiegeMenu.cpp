@@ -329,6 +329,39 @@ bool ASiegeGameMode::LoadSlot(int32 Slot) {
         OpenMission(Save->Mission,Slot);
         return true;
     }
+    if(IsRockyDesert()&&Save->Version<USiegeSaveGame::DesertRoadWidthVersion) {
+        const double PreviousScale=Save->Version<USiegeSaveGame::DesertWidthVersion?DesertWidthScale:1.;
+        const auto Reposition=[PreviousScale](auto& Position) {
+            Position.Y=WidenDesertY(Position.X,Position.Y*PreviousScale);
+        };
+        const auto MoveAcross=[&](FTransform& Transform) {
+            FVector Position=Transform.GetTranslation();
+            Reposition(Position);
+            Transform.SetTranslation(Position);
+        };
+        const auto RepositionMotion=[&](auto& Position,auto& Velocity) {
+            auto Endpoint=Position+Velocity;
+            Reposition(Endpoint);
+            Reposition(Position);
+            Velocity=Endpoint-Position;
+        };
+        Reposition(Save->CameraFocus);
+        for(auto& Orc:Save->Orcs) {
+            RepositionMotion(Orc.Position,Orc.Velocity);
+        }
+        for(auto& Effect:Save->Effects) {
+            Reposition(Effect.A);
+            Reposition(Effect.B);
+        }
+        for(auto& Area:Save->AbilityProgress.Areas)Reposition(Area.Center);
+        for(auto& Corpse:Save->Corpses)MoveAcross(Corpse);
+        for(auto& Wreck:Save->TankWrecks)MoveAcross(Wreck.Transform);
+        for(auto& Debris:Save->KronexDebris) {
+            FVector Position=Debris.Pose.GetTranslation();
+            RepositionMotion(Position,Debris.Velocity);
+            Debris.Pose.SetTranslation(Position);
+        }
+    }
     // Validate the complete snapshot before changing the current match.
     Reset();
     Gold=Save->Gold;Wave=Save->Wave;Kills=Save->Kills;

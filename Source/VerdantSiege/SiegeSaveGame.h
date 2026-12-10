@@ -80,7 +80,9 @@ public:
     static constexpr int32 PulseTowerVersion=24;
     static constexpr int32 PulseSingleShotVersion=25;
     static constexpr int32 MissionVersion=26;
-    static constexpr int32 CurrentVersion=MissionVersion;
+    static constexpr int32 DesertWidthVersion=27;
+    static constexpr int32 DesertRoadWidthVersion=28;
+    static constexpr int32 CurrentVersion=DesertRoadWidthVersion;
     UPROPERTY() int32 Version=CurrentVersion;
     UPROPERTY() int32 Mission=1;
     UPROPERTY() int32 NextTowerId=1;

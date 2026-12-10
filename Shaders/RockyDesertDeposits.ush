@@ -1,0 +1,62 @@
+#ifndef VS_ROCKY_DESERT_DEPOSITS
+#define VS_ROCKY_DESERT_DEPOSITS
+
+float VSDesertDepositHash(float2 Cell)
+{
+    float3 P = frac(Cell.xyx * float3(0.1031,0.11369,0.13787));
+    P += dot(P,P.yzx+19.19);
+    return frac((P.x+P.y)*P.z);
+}
+
+float VSDesertDepositNoise(float2 UV)
+{
+    const float2 Cell = floor(UV);
+    float2 T = frac(UV);
+    T *= T*(3.0-2.0*T);
+    const float Low = lerp(VSDesertDepositHash(Cell),VSDesertDepositHash(Cell+float2(1.0,0.0)),T.x);
+    const float High = lerp(VSDesertDepositHash(Cell+float2(0.0,1.0)),VSDesertDepositHash(Cell+1.0),T.x);
+    return lerp(Low,High,T.y);
+}
+
+float VSDesertSandCoverage(float2 Wind,float3 World,float3 Normal,float RockTone)
+{
+    const float2 WarpUV = Wind/285.0;
+    const float2 Warp = float2(VSDesertDepositNoise(WarpUV+float2(6.7,21.4)),
+                              VSDesertDepositNoise(WarpUV+float2(29.3,8.2)))-0.5;
+    const float2 PatchUV = (Wind+141.0*Warp)/float2(256.0,182.0);
+    const float Pockets = VSDesertDepositNoise(PatchUV+float2(12.3,7.6));
+    const float BrokenMargin = VSDesertDepositNoise(PatchUV*2.31+float2(17.2,25.9));
+    const float SmallDeposits = VSDesertDepositNoise(PatchUV*5.57+float2(3.9,14.4));
+    const float Fill = 0.64*Pockets+0.25*BrokenMargin+0.11*SmallDeposits;
+
+    // Sample along and down the rock face so the margin crosses chipped lips.
+    const float2 FaceUV = Wind+World.z*float2(0.46,-0.83);
+    const float Chips = VSDesertDepositNoise(FaceUV/63.0+float2(2.4,8.7));
+    const float Grit = VSDesertDepositNoise(FaceUV/19.0+float2(14.1,4.4));
+    const float Breaks = 0.77*Chips+0.23*Grit;
+    const float Crease = max(abs(ddx(Normal.z))/max(length(ddx(World)),1.0),
+        abs(ddy(Normal.z))/max(length(ddy(World)),1.0));
+    const float Rim = smoothstep(0.002,0.026,Crease);
+    const float ScrapedLip = Rim*(1.0-smoothstep(0.40,0.71,Breaks));
+    const float Support = smoothstep(0.54,0.93,Normal.z+0.83*(Breaks-0.5)-0.25*ScrapedLip);
+    const float TextureBreak = (0.50-saturate(RockTone*2.7))*0.15;
+    const float Margin = Fill+0.44*(Breaks-0.5)+TextureBreak-0.16*(1.0-Support)-0.32*ScrapedLip;
+    const float ShelfSand = smoothstep(0.48,0.605,Margin)*Support;
+    const float Spill = Rim*smoothstep(0.61,0.82,Breaks)*smoothstep(0.49,0.66,Fill+TextureBreak)*0.68;
+    return max(ShelfSand,Spill);
+}
+
+float3 VSDesertSandEdgeNormal(float3 World,float3 Normal,float Coverage)
+{
+    const float3 X = ddx(World);
+    const float3 Y = ddy(World);
+    const float3 Tangent = cross(Y,Normal);
+    const float3 Bitangent = cross(Normal,X);
+    const float Footprint = dot(X,Tangent);
+    const float Thickness = 1.1*Coverage*Coverage;
+    const float3 Gradient = sign(Footprint)*(ddx(Thickness)*Tangent+ddy(Thickness)*Bitangent) /
+        max(abs(Footprint),0.01);
+    return Gradient/max(1.0,3.8*length(Gradient));
+}
+
+#endif

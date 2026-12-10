@@ -1,0 +1,30 @@
+{
+  "source": "Sand, sgfodj1a (user-provided sand_sgfodj1a_2k.zip)",
+  "archiveSha256": "d7704ae99877dba84ee2477733403e0e63611dbfd7b7fea51b804c003b3a2276",
+  "scanAreaMetres": [
+    2,
+    2
+  ],
+  "textureSize": [
+    2048,
+    2048
+  ],
+  "notes": "Original base color, normal and roughness maps. The scan is the main surface of the Rocky Desert terrain, with different blends for exposed sand and packed tracks.",
+  "files": [
+    {
+      "file": "Content/Art/PBR/RockyDesertDepositColor.jpg",
+      "archiveEntry": "Sand_sgfodj1a_2K_BaseColor.jpg",
+      "sha256": "e751558a6d6c5f60a4d9913b6dce53234ba9ad38b6399046f534de8587153944"
+    },
+    {
+      "file": "Content/Art/PBR/RockyDesertDepositNormal.jpg",
+      "archiveEntry": "Sand_sgfodj1a_2K_Normal.jpg",
+      "sha256": "142f324bb0b7bc968746ba90d01c98f4302e21dccd55631e77e85f94944fd8fe"
+    },
+    {
+      "file": "Content/Art/PBR/RockyDesertDepositRoughness.jpg",
+      "archiveEntry": "Sand_sgfodj1a_2K_Roughness.jpg",
+      "sha256": "15c344fb3552dae85cdbb24eb1d5fb041422e9f3c70816517f1e29cf892b6b2e"
+    }
+  ]
+}

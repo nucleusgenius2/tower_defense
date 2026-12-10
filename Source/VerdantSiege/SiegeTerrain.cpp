@@ -58,13 +58,14 @@ float FarTerraceSandEdgeOffset(float X, float Y) {
     return Extent * (26.f + 260.f * Smooth(.28f, .72f, .74f*Broad+.26f*Fingers) + 54.f*Fray);
 }
 
-TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius,float VertexStep) {
+TArray<float> TerrainAxis(float Center,float DetailedRadius,float OuterRadius,float VertexStep,
+    float Transition=BackgroundTransition) {
     TArray<float> Distances{0.f};
     // Narrow eroded joints need several vertices across their width. All
     // neighboring tiles share this axis, including the same boundary normals.
     for(float D=VertexStep;D<=DetailedRadius;D+=VertexStep) Distances.Add(D);
-    for(float D=DetailedRadius+100.f;D<=DetailedRadius+BackgroundTransition;D+=100.f) Distances.Add(D);
-    for(float D=DetailedRadius+BackgroundTransition+500.f;D<OuterRadius;D+=500.f) Distances.Add(D);
+    for(float D=DetailedRadius+100.f;D<=DetailedRadius+Transition;D+=100.f) Distances.Add(D);
+    for(float D=DetailedRadius+Transition+500.f;D<OuterRadius;D+=500.f) Distances.Add(D);
     Distances.Add(OuterRadius);
 
     TArray<float> Axis;
@@ -237,8 +238,11 @@ void ASiegeGameMode::CreateTerrain() {
         PrepareTerrainControl();
     }
     const float VertexStep=Mission!=1?10.f:TerrainVertexStep;
-    TerrainColumns=TerrainAxis(MissionLength()*.5f,Mission==1?DetailedHalfWidth:5750.f,TerrainRadius,VertexStep);
-    TerrainRows=TerrainAxis(0.f,IsRockyDesert()?5150.f:IsSummerPass()?4600.f:DetailedHalfHeight,TerrainRadius,VertexStep);
+    // Keep the new shoulders at both ends of the pass on the finer background mesh.
+    TerrainColumns=TerrainAxis(MissionLength()*.5f,Mission==1?DetailedHalfWidth:5750.f,TerrainRadius,
+        VertexStep,IsSummerPass()?3800.f:BackgroundTransition);
+    TerrainRows=TerrainAxis(0.f,IsRockyDesert()?5150.f*DesertWidthScale+DesertOutsideShift:IsSummerPass()?4600.f:DetailedHalfHeight,
+        TerrainRadius,VertexStep,IsSummerPass()?2800.f:BackgroundTransition);
     const auto& Columns=TerrainColumns;
     const auto& Rows=TerrainRows;
     const int32 ColumnCount=Columns.Num();
@@ -276,9 +280,11 @@ void ASiegeGameMode::CreateTerrain() {
             Normals.Add(SurfaceNormals[Global]);
             UV.Add(FVector2D(WX/180,WY/180));
             if(IsRockyDesert()) {
-                const float Across=WY-DesertRoadCenter(WX,GroundRouteAt(WX,WY));
+                const float Offset=FMath::Abs(WY-DesertRoadCenter(WX,GroundRouteAt(WX,WY)));
+                const float InRoad=FMath::Min(Offset,DesertRoadHalfWidth);
+                const float Across=(InRoad/DesertRoadWidening+Offset-InRoad)/DesertWidthScale;
                 const float LooseSand=Noise(WX/148.f+13.f,WY/115.f+2.f);
-                const float Edge=FMath::Abs(Across)+(LooseSand-.5f)*110.f;
+                const float Edge=Across+(LooseSand-.5f)*110.f;
                 const float Road=1.f-Smooth(150.f,514.f,Edge);
                 Colors.Emplace(Road,LooseSand,0.f,1.f);
                 continue;

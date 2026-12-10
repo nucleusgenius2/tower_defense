@@ -283,8 +283,10 @@ public:
     bool IsRockyDesert() const { return Mission == 3; }
     float MissionLength() const { return FirstMissionLength * (Mission==1 ? 1.f : ExpandedMissionScale); }
     static constexpr int32 MissionCount=3;
+    static constexpr float DesertWidthScale=1.25f;
     static constexpr double DesertMaxCameraZoom=13500.;
     static float DesertRoadCenter(float X,int32 Route);
+    static double WidenDesertY(float X,double Y);
     static FVector2f DesertPadSite(int32 Index);
     static const TCHAR* MissionTitle(int32 Number);
     static constexpr int32 GuardianTower=0,FortressTower=2,SiegeLaserTower=4,TeslaTower=5,TracerTower=6,FlamethrowerTower=7;
@@ -625,7 +627,11 @@ private:
     FVector2f SummerPadSite(int32 Index) const;
     void CreateSummerScenery();
     void CreateSummerVegetation();
-    static constexpr float DesertRoadHalfWidth=330.f;
+    static constexpr float DesertRoadWidening=1.30f;
+    static constexpr float FormerDesertRoadHalfWidth=330.f*DesertWidthScale;
+    static constexpr float DesertRoadHalfWidth=FormerDesertRoadHalfWidth*DesertRoadWidening;
+    static constexpr float DesertOutsideShift=2.f*(DesertRoadHalfWidth-FormerDesertRoadHalfWidth);
+    float TankLaneSpacing() const { return 185.f*(IsRockyDesert()?DesertWidthScale*DesertRoadWidening:1.f); }
     static float DesertRoadElevation(float X,int32 Route);
     int32 GroundRouteAt(float X,float Y) const;
     bool TowerCanReachRoute(const FSiegePad& Pad,const FSiegeOrc& Enemy) const;

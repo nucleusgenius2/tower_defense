@@ -168,9 +168,9 @@ void ASiegeGameMode::InitGame(const FString& MapName,const FString& Options,FStr
     StartupSaveSlot=UGameplayStatics::GetIntOption(Options,TEXT("SiegeLoad"),INDEX_NONE);
     if(Mission!=1) {
         NX=FMath::CeilToInt(MissionLength()/Grid);
-        NavHalfWidth=IsRockyDesert()?1675.f:FirstNavHalfWidth*2.f+200.f;
+        NavHalfWidth=IsRockyDesert()?1675.f*DesertWidthScale+DesertOutsideShift:FirstNavHalfWidth*2.f+200.f;
         NY=FMath::RoundToInt(2.f*NavHalfWidth/Grid);
-        CameraFocus=IsRockyDesert()?FVector(MissionLength()*.5f,-145.,100.):
+        CameraFocus=IsRockyDesert()?FVector(MissionLength()*.5f,-145.*DesertWidthScale,100.):
             FVector(MissionLength()*.5f,-510.,110.);
     }
     const bool Review=FParse::Param(CommandLine,TEXT("SiegeVerify"))||FParse::Param(CommandLine,TEXT("SiegeReview"))||
@@ -234,7 +234,7 @@ void ASiegeGameMode::BeginPlay() {
     auto* View=GetWorld()->SpawnActor<AActor>();Camera=NewObject<UCameraComponent>(View);View->SetRootComponent(Camera);Camera->RegisterComponent();
     Camera->ProjectionMode=ECameraProjectionMode::Perspective;Camera->FieldOfView=IsRockyDesert()?52.f:47.f;Camera->bConstrainAspectRatio=false;
     Camera->bOverrideAspectRatioAxisConstraint=true;Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
-    const FVector Eye=IsRockyDesert()?CameraFocus+FVector(1490,5050,6660):
+    const FVector Eye=IsRockyDesert()?CameraFocus+FVector(1490,5460,7175):
         IsSummerPass()?CameraFocus+FVector(875,4650,7550):FVector(3150,4000,5700);
     const FVector Offset=Eye-CameraFocus;
     CameraOrbit=Offset.Rotation();
@@ -326,7 +326,7 @@ void ASiegeGameMode::RebuildNavigation() {
 }
 
 float ASiegeGameMode::InfantryColumnSpacing() const {
-    return InfantrySpacing*(IsSummerPass()?2.f:1.f);
+    return InfantrySpacing*(IsRockyDesert()?DesertWidthScale:IsSummerPass()?2.f:1.f);
 }
 
 float ASiegeGameMode::InfantryFileOffset(int32 Column) const {
@@ -364,7 +364,7 @@ void ASiegeGameMode::SpawnHorde(int32 Count,bool AcrossMap,float InfantrySpawnAd
             bool FoundSpawn=false;
             for(int32 Try=0;Try<200;++Try) {
                 const float X=AcrossMap?Rng.FRandRange(55,MissionLength()-300.f):MapEntranceX+Rng.FRandRange(45,110);
-                const float Width=IsSummerPass()?2.f:1.f;
+                const float Width=IsRockyDesert()?DesertWidthScale:IsSummerPass()?2.f:1.f;
                 const float Spread=IsRockyDesert()?DesertRoadHalfWidth-25.f:400.f*Width;
                 const float Offset=AcrossMap?Rng.FRandRange(-Spread,Spread):Rng.FRandRange(-105,105)*Width;
                 const float Y=AcrossMap&&!IsRockyDesert()?Offset:RoadCenter(X,Route)+Offset;
@@ -523,7 +523,7 @@ TOptional<float> ASiegeGameMode::FindHiddenRoadEntry(float StartX,float Formatio
     if(!GetCameraFrustum(Frustum))return {};
 
     // Bound the road lanes, full models and any rows behind the entry point.
-    const FVector Extent(250.+FormationDepth*.5,IsRockyDesert()?1640.:IsSummerPass()?720.:500.,IsRockyDesert()?850.:400.);
+    const FVector Extent(250.+FormationDepth*.5,IsRockyDesert()?1640.*DesertWidthScale+DesertOutsideShift:IsSummerPass()?720.:500.,IsRockyDesert()?850.:400.);
     const float TerrainCenter=IsRockyDesert()?MissionLength()*.5f:TerrainCenterX;
     const float MinX=TerrainCenter-TerrainRadius+FormationDepth+250.f;
     if(StartX<MinX)return {};
@@ -907,7 +907,7 @@ void ASiegeGameMode::Simulate(float Dt) {
             auto& O=Orcs[I];
             const int32 Route=GroundRouteAt(O.Position.X,O.Position.Y);
             const float Across=IsRockyDesert()?O.Position.Y-RoadCenter(O.Position.X,Route):O.Position.Y;
-            if(O.TankLane<0)O.TankLane=FMath::Clamp(FMath::RoundToInt(Across/185)+1,0,2);
+            if(O.TankLane<0)O.TankLane=FMath::Clamp(FMath::RoundToInt(Across/TankLaneSpacing())+1,0,2);
             TankQueues[Route][O.TankLane].Add(I);
         }
         for(auto& Route:TankQueues)for(auto& Lane:Route) {
@@ -970,7 +970,7 @@ void ASiegeGameMode::Simulate(float Dt) {
             const float V=FMath::FInterpConstantTo(FMath::Max(0.f,O.Velocity.X),Desired,Dt,Desired<O.Velocity.X?180.f:42.f);
             float X=O.Position.X+V*Dt;
             if(Leader>=0)X=FMath::Max(O.Position.X,FMath::Min(X,Orcs[Leader].Position.X-TankGap));
-            const float Y=(IsRockyDesert()?RoadCenter(X,Route):0.f)+(O.TankLane-1)*185.f;
+            const float Y=(IsRockyDesert()?RoadCenter(X,Route):0.f)+(O.TankLane-1)*TankLaneSpacing();
             O.Velocity={Dt>0.f?(X-O.Position.X)/Dt:V,IsRockyDesert()&&Dt>0.f?(Y-O.Position.Y)/Dt:0.f};
             NextPositions[I]=FVector2f(X,Y);return;
         }
@@ -1345,9 +1345,11 @@ void ASiegeGameMode::UpdateCamera(APlayerController& PC,float Dt) {
     Input.HasCursor=Client->GetMousePosition(Input.Cursor);
     Input.Dragging=Viewport->KeyState(EKeys::MiddleMouseButton);
     Input.OtherMouseButton=Viewport->KeyState(EKeys::LeftMouseButton)||Viewport->KeyState(EKeys::RightMouseButton);
-    Input.Keys=FVector2D(
-        int32(PC.IsInputKeyDown(EKeys::Right))-int32(PC.IsInputKeyDown(EKeys::Left)),
-        int32(PC.IsInputKeyDown(EKeys::Up))-int32(PC.IsInputKeyDown(EKeys::Down)));
+    const bool PanRight=PC.IsInputKeyDown(EKeys::Right)||PC.IsInputKeyDown(EKeys::D);
+    const bool PanLeft=PC.IsInputKeyDown(EKeys::Left)||PC.IsInputKeyDown(EKeys::A);
+    const bool PanUp=PC.IsInputKeyDown(EKeys::Up)||PC.IsInputKeyDown(EKeys::W);
+    const bool PanDown=PC.IsInputKeyDown(EKeys::Down)||PC.IsInputKeyDown(EKeys::S);
+    Input.Keys=FVector2D(int32(PanRight)-int32(PanLeft),int32(PanUp)-int32(PanDown));
     Input.Wheel=PC.GetInputAnalogKeyState(EKeys::MouseWheelAxis);
     Input.Orbit=int32(PC.IsInputKeyDown(EKeys::E))-int32(PC.IsInputKeyDown(EKeys::Q));
     Input.Tilt=int32(PC.IsInputKeyDown(EKeys::PageUp))-int32(PC.IsInputKeyDown(EKeys::PageDown));
@@ -1367,8 +1369,10 @@ FVector ASiegeGameMode::CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,doubl
 
 void ASiegeGameMode::ClampCameraFocus() {
     const double Center=MissionLength()*.5;
-    const double PanX=IsRockyDesert()?2950.:IsSummerPass()?2470.:900.;
-    const double PanY=IsRockyDesert()?2900.:IsSummerPass()?1330.:650.;
+    // Both expanded maps use the same end margins and leave 4.7 m between
+    // the transverse focus limit and the edge of the gameplay grid.
+    const double PanX=Mission==1?900.:2470.;
+    const double PanY=Mission==1?650.:NavHalfWidth-470.;
     CameraFocus.X=FMath::Clamp(CameraFocus.X,Center-PanX,Center+PanX);
     CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-PanY,PanY);
 }

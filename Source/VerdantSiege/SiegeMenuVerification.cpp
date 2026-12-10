@@ -72,6 +72,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Click(487,141);
         Advance();
     } else if(Stage==5&&IsSummerPass()) {
+        VerifyCamera(Check);
         Check(TEXT("second mission walks a continuous corridor 30 percent longer"),[&] {
             for(float X=100.f;X<MissionLength()-50.f;X+=125.f) {
                 if(RoadCenter(X)!=0.f||Distance[Cell(FVector2f(X,0.f))]==MAX_int32||
@@ -128,6 +129,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         SelectMission(1);
         Advance();
     } else if(Stage==9&&!ChooseMissionAtStartup&&Mission==1) {
+        VerifyCamera(Check);
         Check(TEXT("first mission starts fresh with its original corridor and 18 pads"),
             Gold==600&&Wave==0&&Pads.Num()==MissionPadCount&&MissionLength()==FirstMissionLength);
         VerifyRoadExit(Check);
@@ -150,14 +152,19 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Click(487,141);
         Advance();
     } else if(Stage==14&&IsRockyDesert()) {
-        Check(TEXT("desert is 30 percent wider with two same-level roads in shallow basins"),[&] {
+        VerifyCamera(Check);
+        Check(TEXT("desert has two 10.725-metre roads at the same elevation"),[&] {
             if(!FMath::IsNearlyEqual(MissionLength(),FirstMissionLength*1.3f))return false;
             for(float X=100.f;X<MissionLength()-80.f;X+=100.f) {
                 const float Near=RoadCenter(X,0),Far=RoadCenter(X,1);
-                if(!FMath::IsNearlyEqual(Near-Far,1620.f,25.f)||Walkable(X,(Near+Far)*.5f)||
+                if(!FMath::IsNearlyEqual(Near-Far,2272.5f,31.f)||Walkable(X,(Near+Far)*.5f)||
                     FMath::Abs(Height(X,Near)-Height(X,Far))>7.f)return false;
-                for(float Center:{Near,Far})for(float Offset:{-279.f,0.f,279.f}) {
-                    if(Distance[Cell(FVector2f(X,Center+Offset))]==MAX_int32)return false;
+                for(float Center:{Near,Far}) {
+                    if(!Walkable(X,Center+536.f)||!Walkable(X,Center-536.f)||
+                        Walkable(X,Center+537.f)||Walkable(X,Center-537.f))return false;
+                    for(float Offset:{-480.f,0.f,480.f}) {
+                        if(Distance[Cell(FVector2f(X,Center+Offset))]==MAX_int32)return false;
+                    }
                 }
             }
             return true;
@@ -166,7 +173,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
             for(float X=100.f;X<MissionLength()-80.f;X+=28.f) {
                 const float Mid=(RoadCenter(X,0)+RoadCenter(X,1))*.5f;
                 const float Road=Height(X,RoadCenter(X,0));
-                for(float Offset:{-215.f,0.f,215.f})
+                for(float Offset:{-270.f,0.f,270.f})
                     if(Height(X,Mid+Offset)-Road<90.f)return false;
             }
             return true;
@@ -179,7 +186,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
             const float Road=RoadCenter(X,Route);
             const bool Outer=(Pad.Position.Y-Road)*(Route==0?1.f:-1.f)>0.f;
             const float Clearance=FMath::Abs(Pad.Position.Y-Road)-DesertRoadHalfWidth-105.f;
-            if(Clearance>=90.f&&Height(X,Pad.Position.Y)-Height(X,Road)>=105.f)++PerRoute[Route][Outer?1:0];
+            if(Clearance>=140.f&&Height(X,Pad.Position.Y)-Height(X,Road)>=105.f)++PerRoute[Route][Outer?1:0];
             if(Outer||Route!=0)continue;
             for(const auto& Other:Pads) {
                 if(GroundRouteAt(Other.Position.X,Other.Position.Y)!=1||
@@ -190,7 +197,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Check(TEXT("each road has five inner and four outer raised pads"),Pads.Num()==MissionPadCount&&
             PerRoute[0][0]==5&&PerRoute[0][1]==4&&PerRoute[1][0]==5&&PerRoute[1][1]==4);
         Check(TEXT("pad rows on the central ridge have room between them"),
-            NearestBetweenInnerRows>=430.f&&NearestBetweenInnerRows<675.f);
+            NearestBetweenInnerRows>=665.f&&NearestBetweenInnerRows<820.f);
         Check(TEXT("each route accepts a tower"),Build(0,TracerTower)&&Build(9,TracerTower));
         StartWave();
         SpawnWaveUnits(.25f);
@@ -218,7 +225,11 @@ void ASiegeGameMode::VerifyMissionSelection() {
         Check(TEXT("towers acquire targets on their own roads"),CorrectTargets);
         UpdateCrowd();
         Screenshot(TEXT("RockyDesert.png"));
+        const FVector FocusBeforeSave=CameraFocus;
+        CameraFocus.X=MissionLength()*.5+2950.;
+        CameraFocus.Y=2900.*DesertWidthScale+DesertOutsideShift;
         Check(TEXT("third mission saves both routes"),SaveSlot(2));
+        CameraFocus=FocusBeforeSave;
         Advance();
     } else if(Stage==15&&IsRockyDesert()) {
         LeaveToFrontEnd();
@@ -231,6 +242,9 @@ void ASiegeGameMode::VerifyMissionSelection() {
         for(const auto& Unit:Orcs)Routes[GroundRouteAt(Unit.Position.X,Unit.Position.Y)]=true;
         Check(TEXT("desert save restores towers and enemies on both routes"),
             Pads[0].Kind==TracerTower&&Pads[9].Kind==TracerTower&&Routes[0]&&Routes[1]);
+        Check(TEXT("desert save made beyond the new camera limits loads inside them"),
+            FMath::IsNearlyEqual(CameraFocus.X,MissionLength()*.5+2470.,.01)&&
+            FMath::IsNearlyEqual(CameraFocus.Y,1871.25,.01));
         FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
         Advance();
     }

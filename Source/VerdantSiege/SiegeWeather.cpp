@@ -30,6 +30,9 @@ constexpr FRainSound LightRainSounds[] = {
 
 constexpr float DaySkyIntensity = .53f;
 constexpr float RainSkyIntensity = 1.09f;
+constexpr float DesertSunIntensity = 4.12f;
+constexpr float DesertSkyIntensity = 1.29f;
+const FLinearColor DesertSunColor(1.f,.87f,.73f);
 
 struct FPuddleSurface
 {
@@ -138,9 +141,9 @@ void ASiegeGameMode::CreateWeather()
     WeatherSun->SetMobility(EComponentMobility::Movable);
     // Keep the sun selected for forward lighting while the artillery dust light is active.
     WeatherSun->SetForwardShadingPriority(1);
-    Sun->SetActorRotation(IsRockyDesert()?FRotator(-30, -42, 0):FRotator(-41, -37, 0));
-    WeatherSun->SetIntensity(IsRockyDesert()?4.65f:3.5f);
-    const FLinearColor DaySun=IsRockyDesert()?FLinearColor(1.f,.72f,.48f):FLinearColor(1.f,.96f,.87f);
+    Sun->SetActorRotation(IsRockyDesert()?FRotator(-44, -30, 0):FRotator(-41, -37, 0));
+    WeatherSun->SetIntensity(IsRockyDesert()?DesertSunIntensity:3.5f);
+    const FLinearColor DaySun=IsRockyDesert()?DesertSunColor:FLinearColor(1.f,.96f,.87f);
     WeatherSun->SetLightColor(DaySun);
     WeatherSun->DynamicShadowDistanceMovableLight = IsRockyDesert()?16000:11000;
     WeatherSun->DynamicShadowCascades = 4;
@@ -173,8 +176,8 @@ void ASiegeGameMode::CreateWeather()
         check(Cubemap && Cubemap->GetSizeX() <= 2048 && Cubemap->GetSizeY() <= 2048);
     // Keep an ambient fill on the terrain while adding direction to reflections.
     WeatherSky->SetCubemapBlend(AmbientSky, DaylightSky, .35f);
-    WeatherSky->SetLowerHemisphereColor(FLinearColor(.060f, .057f, .052f));
-    WeatherSky->SetIntensity(IsRockyDesert()?.78f:DaySkyIntensity);
+    WeatherSky->SetLowerHemisphereColor(IsRockyDesert()?FLinearColor(.119f,.112f,.100f):FLinearColor(.060f,.057f,.052f));
+    WeatherSky->SetIntensity(IsRockyDesert()?DesertSkyIntensity:DaySkyIntensity);
     WeatherSky->SetLightColor(FLinearColor(.77f, .85f, 1.f));
     WeatherSky->RecaptureSky();
 
@@ -404,10 +407,10 @@ void ASiegeGameMode::ApplyWeather(double NewRainAmount, double NewSurfaceWetness
     {
         RainAmount = NewRainAmount;
         const float Overcast = FMath::SmoothStep(0.f, 1.f, static_cast<float>(RainAmount));
-        WeatherSun->SetIntensity(FMath::Lerp(IsRockyDesert()?4.65f:3.5f,.48f,Overcast));
-        const FLinearColor DaySun=IsRockyDesert()?FLinearColor(1.f,.72f,.48f):FLinearColor(1.f,.96f,.87f);
+        WeatherSun->SetIntensity(FMath::Lerp(IsRockyDesert()?DesertSunIntensity:3.5f,.48f,Overcast));
+        const FLinearColor DaySun=IsRockyDesert()?DesertSunColor:FLinearColor(1.f,.96f,.87f);
         WeatherSun->SetLightColor(FMath::Lerp(DaySun,FLinearColor(.82f,.89f,1.f),Overcast));
-        WeatherSky->SetIntensity(FMath::Lerp(IsRockyDesert()?.78f:DaySkyIntensity,RainSkyIntensity,Overcast));
+        WeatherSky->SetIntensity(FMath::Lerp(IsRockyDesert()?DesertSkyIntensity:DaySkyIntensity,RainSkyIntensity,Overcast));
         WeatherSky->SetLightColor(FMath::Lerp(FLinearColor(.77f, .85f, 1.f), FLinearColor(.81f, .89f, 1.f), Overcast));
         WeatherFog->SetFogDensity(FMath::Lerp(IsRockyDesert()?.0035f:.000001f,.022f,Overcast));
         RainMaterial->SetScalarParameterValue(TEXT("RainAmount"), Overcast);

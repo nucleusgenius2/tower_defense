@@ -1,0 +1,56 @@
+#include "/VerdantSiege/RockyDesertDeposits.ush"
+
+float3 VSRockyDesertMountain(
+    Texture2D Stone, SamplerState StoneSampler,
+    Texture2D StoneNormal, SamplerState StoneNormalSampler,
+    Texture2D StoneARM, SamplerState StoneARMSampler,
+    Texture2D Sand, SamplerState SandSampler, Texture2D SandRoughness,
+    float3 World, float3 Normal, out float3 WorldNormal, out float Roughness, out float AO)
+{
+    Normal = normalize(Normal);
+    const float3 AxisWeights = pow(abs(Normal), 5.0);
+    const float3 Blend = AxisWeights / dot(AxisWeights, 1.0);
+    const float2 UVX = World.yz / float2(430.0, 295.0);
+    const float2 UVY = World.xz / float2(430.0, 295.0);
+    const float2 UVZ = World.xy / 375.0;
+    const float3 RockX = Texture2DSample(Stone, StoneSampler, UVX).rgb;
+    const float3 RockY = Texture2DSample(Stone, StoneSampler, UVY).rgb;
+    const float3 RockZ = Texture2DSample(Stone, StoneSampler, UVZ).rgb;
+    const float3 Rock = RockX * Blend.x + RockY * Blend.y + RockZ * Blend.z;
+    const float2 FinishX = Texture2DSample(StoneARM, StoneARMSampler, UVX).rg;
+    const float2 FinishY = Texture2DSample(StoneARM, StoneARMSampler, UVY).rg;
+    const float2 FinishZ = Texture2DSample(StoneARM, StoneARMSampler, UVZ).rg;
+    const float2 Finish = FinishX * Blend.x + FinishY * Blend.y + FinishZ * Blend.z;
+
+    // Continue the beds from the surrounding terrain across the embedded meshes.
+    const float Bed = World.z-0.084*World.x+0.055*World.y;
+    const float Weathering = sin(World.x/186.0+sin(World.y/231.0)) *
+        sin(World.y/291.0+Bed/69.0);
+    const float Bedding = sin(Bed/28.0+1.4*Weathering);
+    const float Tint = lerp(0.81,1.19,smoothstep(-0.88,0.92,Weathering+0.41*Bedding));
+    const float RockValue = dot(Rock, float3(0.21, 0.72, 0.07));
+    const float3 RockColor = lerp(RockValue.xxx,Rock,0.29)*float3(1.02,1.03,1.06)*Tint;
+
+    const float2 Wind = float2(0.82*World.x+0.57*World.y,-0.57*World.x+0.82*World.y);
+    const float Drift = sin(Wind.x/385.0+0.8*sin(Wind.y/530.0))*sin(Wind.y/193.0+World.z/135.0);
+    const float LooseSand = smoothstep(-0.58,0.73,Drift);
+    const float SandCoverage = VSDesertSandCoverage(Wind,World,Normal,RockValue);
+    const float2 SandUV = World.xy / 200.0;
+    const float3 ScanColor = lerp(Texture2DSample(Sand,SandSampler,SandUV).rgb,
+        Texture2DSample(Sand,SandSampler,Wind/290.0+float2(0.32,0.71)).rgb,0.25+0.48*LooseSand);
+    const float Macro = sin(Wind.x/690.0+0.8*sin(Wind.y/298.0))*sin(Wind.y/540.0-0.5*sin(Wind.x/441.0));
+    const float3 SandColor = ScanColor*float3(1.31,1.63,2.25)*(lerp(0.92,1.10,LooseSand)+0.085*Macro);
+
+    const float2 NX = Texture2DSample(StoneNormal, StoneNormalSampler, UVX).rg * 2.0 - 1.0;
+    const float2 NY = Texture2DSample(StoneNormal, StoneNormalSampler, UVY).rg * 2.0 - 1.0;
+    const float2 NZ = Texture2DSample(StoneNormal, StoneNormalSampler, UVZ).rg * 2.0 - 1.0;
+    const float3 Detail = float3(0.0, NX.x, NX.y) * Blend.x +
+        float3(NY.x, 0.0, NY.y) * Blend.y + float3(NZ, 0.0) * Blend.z;
+    const float3 RockNormal = normalize(Normal + (Detail - Normal * dot(Normal, Detail)) * 0.82);
+    const float3 EdgeGradient = VSDesertSandEdgeNormal(World,Normal,SandCoverage);
+    WorldNormal = normalize(lerp(RockNormal,Normal,SandCoverage)-EdgeGradient);
+    const float DryRoughness = lerp(0.80, 0.99, Texture2DSample(SandRoughness, SandSampler, SandUV).r);
+    Roughness = lerp(clamp(Finish.g, 0.67, 1.0), DryRoughness, SandCoverage);
+    AO = lerp(lerp(0.42, 1.0, Finish.r), 1.0, SandCoverage);
+    return lerp(RockColor, SandColor, SandCoverage);
+}

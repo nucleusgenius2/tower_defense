@@ -1,37 +1,91 @@
+#include "/VerdantSiege/RockyDesertDeposits.ush"
+
 float3 VSRockyDesert(
     Texture2D Sand, SamplerState SandSampler, Texture2D Ripple, SamplerState RippleSampler,
     Texture2D Cliff, SamplerState CliffSampler, Texture2D SandNormal, SamplerState SandNormalSampler,
     Texture2D RippleNormal, SamplerState RippleNormalSampler, Texture2D CliffNormal, SamplerState CliffNormalSampler,
+    Texture2D Deposit, SamplerState DepositSampler, Texture2D DepositNormal, Texture2D DepositRoughness,
     float3 World, float3 Normal, float Road, float Ruts, out float3 WorldNormal, out float Roughness)
 {
     Normal = normalize(Normal);
-    const float2 SandUV = World.xy / 315.0;
-    const float2 Rotated = float2(0.8*World.x-0.6*World.y, 0.6*World.x+0.8*World.y);
-    const float2 RippleUV = Rotated / 360.0;
-    const float Broad = sin(World.x/340.0+sin(World.y/415.0)) * sin(World.y/290.0+World.x/720.0);
-    const float RippleWeight = lerp(smoothstep(-0.55,0.65,Broad),0.40,Road);
-    const float Bank = 0.67*smoothstep(0.42,0.72,1.0-Normal.z+0.03*Broad)*(1.0-Road);
+    const float2 Wind = float2(0.82*World.x+0.57*World.y, -0.57*World.x+0.82*World.y);
+    const float Drift = sin(Wind.x/385.0 + 0.8*sin(Wind.y/530.0)) *
+        sin(Wind.y/193.0 + World.z/135.0);
+    const float LooseSand = smoothstep(-0.58,0.73,Drift + 0.32*(Ruts-0.5));
+    const float Slope = 1.0-Normal.z;
+    const float Bed = World.z-0.084*World.x+0.055*World.y;
+    const float Weathering = sin(World.x/186.0 + sin(World.y/231.0)) *
+        sin(World.y/291.0 + Bed/69.0);
+    const float RidgeFace = smoothstep(240.0,510.0,World.z) *
+        smoothstep(0.09,0.39,Slope+0.063*Weathering);
+    const float HighShelf = smoothstep(440.0,720.0,World.z);
+    const float SlopeRock = max(smoothstep(0.30,0.62,Slope+0.048*Drift),RidgeFace);
     const float3 Weights = pow(abs(Normal),4.0);
     const float3 Blend = Weights / max(dot(Weights,1.0),0.001);
-    const float3 RockX = Texture2DSample(Cliff,CliffSampler,World.yz/340.0).rgb;
-    const float3 RockY = Texture2DSample(Cliff,CliffSampler,World.xz/340.0).rgb;
-    const float3 RockZ = Texture2DSample(Cliff,CliffSampler,World.xy/340.0).rgb;
-    const float3 Stone = (RockX*Blend.x + RockY*Blend.y + RockZ*Blend.z) *
-        float3(1.16,0.91,0.68);
-    const float3 SandColor = lerp(Texture2DSample(Sand,SandSampler,SandUV).rgb,
-        Texture2DSample(Ripple,RippleSampler,RippleUV).rgb,RippleWeight) * float3(1.41,1.20,0.95);
-    const float Wear = lerp(0.15,0.43,smoothstep(-0.88,0.75,Broad));
-    const float3 Tracked = SandColor * float3(0.97,0.94,0.89) * lerp(0.96,1.03,Ruts);
-    const float3 Color = lerp(lerp(SandColor,Tracked,Road*Wear),Stone,Bank*0.89);
+    const float2 CliffUVX = World.yz/float2(430.0,295.0);
+    const float2 CliffUVY = World.xz/float2(430.0,295.0);
+    const float3 RockX = Texture2DSample(Cliff,CliffSampler,CliffUVX).rgb;
+    const float3 RockY = Texture2DSample(Cliff,CliffSampler,CliffUVY).rgb;
+    const float3 RockZ = Texture2DSample(Cliff,CliffSampler,World.xy/375.0).rgb;
+    const float3 RockColor = RockX*Blend.x + RockY*Blend.y + RockZ*Blend.z;
+    const float RockValue = dot(RockColor,float3(0.21,0.72,0.07));
+    const float SandCoverage = VSDesertSandCoverage(Wind,World,Normal,RockValue);
+    const float Bank = lerp(SlopeRock,1.0-SandCoverage,HighShelf)*(1.0-Road);
+    const float Bedding = sin(Bed/28.0+1.4*Weathering);
+    const float StoneTone = lerp(0.81,1.19,smoothstep(-0.88,0.92,Weathering+0.41*Bedding));
+    const float3 Stone = lerp(RockValue.xxx,RockColor,0.29)*float3(1.02,1.03,1.06)*StoneTone;
 
+    // The scan provides the grain across the valley. The rotated lookup breaks up tiling.
+    const float2 DepositUV = World.xy/200.0;
+    const float2 WindUV = Wind/290.0 + float2(0.32,0.71);
+    const float3 ScanColor = lerp(Texture2DSample(Deposit,DepositSampler,DepositUV).rgb,
+        Texture2DSample(Deposit,DepositSampler,WindUV).rgb, 0.25+0.48*LooseSand);
+    const float2 SandUV = World.xy/280.0;
+    const float2 RippleUV = Wind/335.0;
+    const float TravelWear = Road * lerp(0.57,0.87,1.0-Ruts);
+    const float3 Packed = Texture2DSample(Sand,SandSampler,SandUV).rgb;
+    const float3 RippleColor = Texture2DSample(Ripple,RippleSampler,RippleUV).rgb;
+    const float3 SandColor = lerp(ScanColor * float3(1.31,1.63,2.25), Packed * float3(1.13,1.21,1.26),
+        0.25*TravelWear);
+    const float Macro = sin(Wind.x/690.0+0.8*sin(Wind.y/298.0))*sin(Wind.y/540.0-0.5*sin(Wind.x/441.0));
+    const float3 LooseColor = SandColor * (lerp(0.92,1.10,LooseSand)+0.085*Macro);
+    const float3 Tracked = SandColor * lerp(0.80,0.94,Ruts);
+    const float GrainTone = dot(RippleColor,float3(0.21,0.72,0.07));
+
+    // Wind ripples bend, fade out over packed sand and lose contrast below pixel scale.
+    const float Phase = Wind.y/8.5 + 2.0*sin(Wind.x/126.0 + Wind.y/700.0) +
+        1.3*sin(Wind.x/76.0 + Wind.y/220.0) + 0.74*sin(Wind.x/44.0 - Wind.y/117.0) + World.z/77.0;
+    const float BandLimit = 1.0-smoothstep(0.62,2.1,fwidth(Phase));
+    const float CrestGaps = smoothstep(-0.74,0.44,
+        sin(Wind.x/139.0 + Wind.y/200.0) + 0.48*sin(Wind.x/63.0 - Wind.y/77.0));
+    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-Bank) * (1.0-HighShelf) *
+        BandLimit * lerp(0.35,1.0,CrestGaps);
+    float Wave, WaveSlope;
+    sincos(Phase,Wave,WaveSlope);
+    const float3 LooseFinish = LooseColor * (1.0+WindRipple * (0.045*Wave + 0.19*(GrainTone-0.22)));
+    const float3 Color = lerp(lerp(LooseFinish,Tracked,TravelWear),Stone,0.96*Bank);
+
+    const float2 DepositXY = Texture2DSample(DepositNormal,DepositSampler,DepositUV).rg*2.0-1.0;
+    const float2 WindXY = Texture2DSample(DepositNormal,DepositSampler,WindUV).rg*2.0-1.0;
+    const float2 WindDirection = float2(-0.57,0.82);
+    const float2 WorldWindXY = float2(dot(WindXY,float2(0.82,-0.57)),dot(WindXY,float2(0.57,0.82)));
     const float2 A = Texture2DSample(SandNormal,SandNormalSampler,SandUV).rg*2.0-1.0;
     const float2 B = Texture2DSample(RippleNormal,RippleNormalSampler,RippleUV).rg*2.0-1.0;
-    const float2 RippleXY = float2(0.8*B.x+0.6*B.y, -0.6*B.x+0.8*B.y);
-    const float2 SlopeUV = (Blend.x > Blend.y ? World.yz : World.xz)/340.0;
-    const float2 RockXY = Texture2DSample(CliffNormal,CliffNormalSampler,SlopeUV).rg*2.0-1.0;
-    const float2 Detail = lerp(lerp(A,RippleXY,RippleWeight)*lerp(0.73,0.37,Road),RockXY*0.48,Bank);
+    const float2 RippleXY = float2(dot(B,float2(0.82,-0.57)),dot(B,float2(0.57,0.82)));
+    const float2 RockXyX = Texture2DSample(CliffNormal,CliffNormalSampler,CliffUVX).rg*2.0-1.0;
+    const float2 RockXyY = Texture2DSample(CliffNormal,CliffNormalSampler,CliffUVY).rg*2.0-1.0;
+    const float2 RockXyZ = Texture2DSample(CliffNormal,CliffNormalSampler,World.xy/375.0).rg*2.0-1.0;
+    const float3 RockDetail = float3(0.0,RockXyX)*Blend.x +
+        float3(RockXyY.x,0.0,RockXyY.y)*Blend.y + float3(RockXyZ,0.0)*Blend.z;
+    const float2 Grain = lerp(DepositXY, WorldWindXY, 0.25+0.48*LooseSand);
+    const float2 SandXY = lerp(0.67*Grain,0.32*Grain+0.10*A,TravelWear) +
+        WindRipple*(0.14*RippleXY - WindDirection*WaveSlope*(0.17+0.05*Wave));
     const float3 Tangent = normalize(abs(Normal.x)<0.92 ? cross(float3(0,1,0),Normal) : cross(Normal,float3(0,0,1)));
-    WorldNormal = normalize(Normal+Tangent*Detail.x+cross(Normal,Tangent)*Detail.y);
-    Roughness = lerp(0.87,0.77,max(Road*0.52,Bank));
-    return Color * lerp(0.94,1.07,Broad*0.5+0.5);
+    const float3 SandDetail = Tangent*SandXY.x+cross(Normal,Tangent)*SandXY.y;
+    const float3 RockInPlane = RockDetail-Normal*dot(Normal,RockDetail);
+    const float3 EdgeGradient = VSDesertSandEdgeNormal(World,Normal,SandCoverage);
+    WorldNormal = normalize(Normal+lerp(SandDetail,0.72*RockInPlane,Bank)-EdgeGradient*HighShelf*(1.0-Road));
+    const float ScanRoughness = lerp(0.78,0.98,Texture2DSample(DepositRoughness,DepositSampler,DepositUV).r);
+    Roughness = lerp(lerp(ScanRoughness,0.83,TravelWear),0.80,Bank);
+    return Color;
 }

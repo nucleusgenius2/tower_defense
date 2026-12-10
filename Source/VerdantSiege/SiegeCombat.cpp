@@ -930,7 +930,7 @@ void ASiegeGameMode::PutTankInLane(FSiegeOrc& Tank,int32 Lane) {
     for(const auto& O:Orcs)if(O.Alive&&IsTank(O.Kind)&&O.TankLane==Tank.TankLane&&
         GroundRouteAt(O.Position.X,O.Position.Y)==Route)
         Tank.Position.X=FMath::Min(Tank.Position.X,O.Position.X-TankGap);
-    Tank.Position.Y=(IsRockyDesert()?RoadCenter(Tank.Position.X,Route):0.f)+(Tank.TankLane-1)*185.f;
+    Tank.Position.Y=(IsRockyDesert()?RoadCenter(Tank.Position.X,Route):0.f)+(Tank.TankLane-1)*TankLaneSpacing();
     Tank.Velocity=FVector2f::ZeroVector;
     Tank.LastTrailX.Reset();
     Tank.LastVehicleRenderTransform.Reset();

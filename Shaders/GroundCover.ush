@@ -95,16 +95,17 @@ float4 ShadeMeadowBiome(Texture2D Leaves, SamplerState LeafSampler, float3 World
     if(Tree<-2.5&&Tree>-3.5) plant.rgb*=float3(.96,1.02,.85);
     if(Tree<-3.5&&Tree>-4.5) plant.rgb*=float3(.75,1.02,1.30);
     if(Tree<-4.5) {
-        // Color varies across the swath, with only a small root-to-tip
-        // gradient. Deep tones on individual blade roots break up the lawn.
+        // Keep the roots shaded and the tips distinct from the ground.
+        // Average individual blade lighting as blades become subpixel.
         float footprint = VegetationPixelSpan(World.xy);
-        float detail = 1 - smoothstep(.55, 2.6, footprint);
-        float height = smoothstep(.02, .72, CrownData.r);
+        float detail = 1 - smoothstep(1.4, 5.6, footprint);
+        float height = smoothstep(.04, .84, CrownData.r);
         float grain = sin(World.x*.033 + sin(World.y*.023)*1.8)
             * sin(World.y*.043 + sin(World.x*.018)*2.1);
-        float3 grass = lerp(float3(.091,.115,.032), float3(.128,.150,.046), .5 + grain*.32);
-        float value = lerp(.92, 1.06, frac(shade)) * (1 + detail * ((height-.5)*.13 + (CrownData.g-.76)*.09));
-        plant.rgb = grass * value;
+        float3 root = lerp(float3(.081,.113,.033), float3(.058,.087,.021), detail);
+        float3 tip = lerp(float3(.128,.179,.052), float3(.146,.224,.057), detail);
+        float bladeLight = lerp(1, lerp(.83,1.13,CrownData.g), detail);
+        plant.rgb = lerp(root, tip, height) * bladeLight * lerp(.92,1.06,frac(shade)) * (1 + grain*.06);
     }
     plant.rgb = lerp(plant.rgb, bark * lerp(.57, 1, CrownData.g), twig);
     // Vertex tags distinguish pale clover flowers and warm seed heads from
