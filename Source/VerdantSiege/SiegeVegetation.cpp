@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeSnowVillage.h"
 #include "SiegeEntranceGrove.h"
 
 #include "Async/ParallelFor.h"
@@ -1497,6 +1498,32 @@ void ASiegeGameMode::CreateSummerVegetation() {
             }
         }
         UE_LOG(LogTemp,Display,TEXT("Snow Pass: placed %d trees at the foot of the cliff."),Planted);
+        // Clear only the village after placement so the other groves keep their seeded layout.
+        for(TArray<FTransform>& Species:Trees) {
+            Species.RemoveAll([](const FTransform& Tree) {
+                const FVector At=Tree.GetLocation();
+                return SnowVillage::Clearing(At.X,At.Y)>.20f||SnowVillage::NearBranch(At.X,At.Y,180.f)||
+                    SnowVillage::HomeClearance(At.X,At.Y,96.f)||SnowVillage::UtilityFeedClearance(At.X,At.Y);
+            });
+        }
+        const FPlacedTree StreetTrees[]={
+            {{-2055,-1720},Pine, 31,1.08f}, {{-3045,-2990},0,126,.96f},
+            {{-3140,-3530},Pine,95,1.06f}, {{-3860,-1850},1,212,.93f},
+            {{-4535,-2200},Pine,62,1.09f}, {{-4620,-3830},0,247,.91f},
+            {{-5515,-3815},Pine,17,1.03f}, {{-6340,-3425},1,173,.91f},
+            {{-7030,-1955},Pine,88,1.05f}, {{-6710,-4770},0,34,.90f},
+            {{-3310,-4730},Pine,218,1.07f}, {{-2185,-3200},Pine,117,.97f},
+            {{-3450,1925},0,123,.91f}, {{-2730,2080},Pine,73,.96f},
+            {{-2080,3150},1,80,.98f}, {{-1455,2020},Pine,42,1.01f},
+            {{-1055,3060},0,247,.94f}, {{-215,3540},1,51,.93f},
+            {{1535,3650},Pine,213,.96f}
+        };
+        for(const FPlacedTree& Tree:StreetTrees) {
+            if(SnowVillage::NearBranch(Tree.At.X,Tree.At.Y,190.f)||
+                SnowVillage::HomeClearance(Tree.At.X,Tree.At.Y,49.f))continue;
+            Trees[Tree.Species].Emplace(FRotator(0,Tree.Yaw,0),
+                WorldAt(Tree.At.X,Tree.At.Y,-3),FVector(Tree.Scale));
+        }
     }
 
     auto* Woodland=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_WoodlandLeaf_R1.M_WoodlandLeaf_R1"));

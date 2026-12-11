@@ -1,4 +1,7 @@
 #include "SiegeWorld.h"
+#include "SiegeSnowVillage.h"
+#include "SiegeOutpost.h"
+#include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -132,6 +135,7 @@ void ASiegeGameMode::PrepareTerrainControl() {
 
 float ASiegeGameMode::Height(float X,float Y) const {
     if(IsRockyDesert())return DesertGroundHeight(X,Y);
+    if(IsOutpostMission())return OutpostGroundHeight(X,Y);
     if(IsPassMission()) {
         float Z=SummerGroundHeight(X,Y);
         const float Across=FMath::Abs(Y-RoadCenter(X))-SummerRoadWidening;
@@ -223,9 +227,10 @@ void ASiegeGameMode::CreateTerrain() {
         }
     } else if(IsPassMission()) {
         for(int32 I=0;I<MissionPadCount;++I) {
-            const FVector2f Site=SummerPadSite(I);
-            const float FoundationLift=IsSnowMission()?20.f:14.f;
-            FSiegePad Pad;Pad.Position=FVector(Site.X,Site.Y,SummerGroundHeight(Site.X,Site.Y)+FoundationLift);Pads.Add(Pad);
+            const FVector2f Site=IsOutpostMission()?OutpostPadSite(I):SummerPadSite(I);
+            const float FoundationLift=IsOutpostMission()?2.f:IsSnowMission()?20.f:14.f;
+            const float Ground=IsOutpostMission()?OutpostGroundHeight(Site.X,Site.Y):SummerGroundHeight(Site.X,Site.Y);
+            FSiegePad Pad;Pad.Position=FVector(Site.X,Site.Y,Ground+FoundationLift);Pads.Add(Pad);
         }
     } else {
         TArray<uint8> Scan;check(FFileHelper::LoadFileToArray(Scan,*(FPaths::ProjectContentDir()/TEXT("Art/PBR/ScannedCliff.height"))));
@@ -238,12 +243,18 @@ void ASiegeGameMode::CreateTerrain() {
         PrepareGroundCover();
         PrepareTerrainControl();
     }
-    const float VertexStep=Mission!=1?10.f:TerrainVertexStep;
+    const float VertexStep=IsOutpostMission()?25.f:Mission!=1?10.f:TerrainVertexStep;
     // Keep the new shoulders at both ends of the pass on the finer background mesh.
     TerrainColumns=TerrainAxis(MissionLength()*.5f,Mission==1?DetailedHalfWidth:5750.f,TerrainRadius,
         VertexStep,IsPassMission()?3800.f:BackgroundTransition);
     TerrainRows=TerrainAxis(0.f,IsDesertMission()?5150.f*DesertWidthScale+DesertOutsideShift:IsPassMission()?4600.f:DetailedHalfHeight,
         TerrainRadius,VertexStep,IsPassMission()?2800.f:BackgroundTransition);
+    if(IsSnowMission()) {
+        // Keep the western entrances, paths and road edges readable on the background mesh.
+        for(float X=-7860.f;X<-2630.f;X+=40.f)TerrainColumns.Add(X);
+        TerrainColumns.Sort();
+        TerrainColumns.SetNum(Algo::Unique(TerrainColumns));
+    }
     const auto& Columns=TerrainColumns;
     const auto& Rows=TerrainRows;
     const int32 ColumnCount=Columns.Num();
@@ -290,10 +301,19 @@ void ASiegeGameMode::CreateTerrain() {
                 Colors.Emplace(Road,LooseSand,0.f,1.f);
                 continue;
             }
-            if(IsPassMission()) {
+            if(IsSnowMission()) {
+                // Red carries the village surface, green the lateral coordinate of the
+                // northern road, and blue the fade where it meets the main asphalt.
+                const float Branch=SnowVillage::BranchSpan(WY);
+                const float Across=FMath::Clamp((WX-SnowVillage::BranchCenter(WY))/2048.f+.5f,0.f,1.f);
+                Colors.Emplace(SnowVillage::Paint(WX,WY),Across,Branch,1);
+                continue;
+            }
+            if(IsSummerPass()||IsOutpostMission()) {
                 const float Across=WY-RoadCenter(WX);
                 const float Corridor=Smooth(-45.f,230.f,RouteEdge(WX,Across>0.f?1:-1)-FMath::Abs(Across));
-                Colors.Emplace(Corridor,0,0,1);
+                const float Apron=IsOutpostMission()?SiegeOutpost::CourtyardPaving(WX,WY):0.f;
+                Colors.Emplace(Corridor,Apron,0,1);
                 continue;
             }
             FLinearColor Cover = GroundCoverAt(WX,WY);
@@ -335,6 +355,10 @@ void ASiegeGameMode::CreateTerrain() {
 }
 
 void ASiegeGameMode::CreateScenery() {
+    if(IsOutpostMission()) {
+        CreateOutpostScenery();
+        return;
+    }
     if(IsRockyDesert()) {
         CreateDesertScenery();
         return;

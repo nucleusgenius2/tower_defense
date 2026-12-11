@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeSnowVillage.h"
 #include "SiegeVehicleRender.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
@@ -51,6 +52,8 @@
 
 namespace {
 constexpr int32 CorpseMaterialKind = 3;
+constexpr int32 SnowVillageMaterialKind = 90;
+constexpr int32 SnowVillageTimberMaterialKind = 91;
 constexpr int32 HunterLensGlowMaterialKind = 28;
 constexpr int32 HunterDetailMaterialKind = 29;
 constexpr int32 HunterWreckMaterialKind = 30;
@@ -775,16 +778,25 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
     const bool bInfantry=Kind==1||Kind==CorpseMaterialKind;
     const bool bSnowAware=Kind==MeadowShrubMaterialKind||Kind==MeadowGrassMaterialKind||
         Kind==WoodlandLeafMaterialKind||Kind==SummerPassMaterialKind||Kind==21;
+    const bool bWinterTerrain=Kind==SummerPassMaterialKind&&Name==TEXT("M_SnowPass");
+    const bool bOutpostTerrain=Kind==SummerPassMaterialKind&&Name==TEXT("M_OutpostPass");
     bool bHasSnowParameter=false;
+    bool bHasWindLayer=false;
     if(Existing)for(UMaterialExpression* Expression:Existing->GetExpressions()) {
         if(const auto* Scalar=Cast<UMaterialExpressionScalarParameter>(Expression)) {
             const FName Expected=Kind==21?FName(TEXT("Snowfall")):FName(TEXT("SnowCoverage"));
             bHasSnowParameter|=Scalar->ParameterName==Expected;
         }
+        if(bWinterTerrain)if(const auto* Texture=Cast<UMaterialExpressionTextureObjectParameter>(Expression)) {
+            bHasWindLayer|=Texture->ParameterName==TEXT("WindColor");
+        }
     }
-    if(Existing&&(!bSnowAware||bHasSnowParameter)&&(Kind!=MeadowShrubMaterialKind||Existing->DitheredLODTransition))return Existing;
+    const bool bRebuildSnowPass=Existing&&bWinterTerrain&&!bHasWindLayer;
+    if(Existing&&!bRebuildSnowPass&&(!bSnowAware||bHasSnowParameter)&&
+        (Kind!=MeadowShrubMaterialKind||Existing->DitheredLODTransition))return Existing;
     UPackage* Package=Existing?Existing->GetOutermost():CreatePackage(*PackageName);
     auto* M=Existing?Existing:NewObject<UMaterial>(Package,*Name,RF_Public|RF_Standalone);
+    if(bRebuildSnowPass)M->GetExpressionCollection().Empty();
     auto SaveMaterial=[&](){
         M->PostEditChange();
         FString File=FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName,FPackageName::GetAssetPackageExtension()));
@@ -793,6 +805,55 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         checkf(UPackage::SavePackage(Package,M,*File,Save),TEXT("Could not save required material: %s"),*File);
         return M;
     };
+    if(Kind==SnowVillageMaterialKind||Kind==SnowVillageTimberMaterialKind) {
+        M->SetShadingModel(MSM_DefaultLit);
+        M->bTangentSpaceNormal=false;
+        auto* Surface=Expr<UMaterialExpressionCustom>(M);
+        Surface->OutputType=CMOT_Float3;
+        Surface->IncludeFilePaths.Add(TEXT("/VerdantSiege/SnowVillage.ush"));
+        Surface->AdditionalOutputs={{TEXT("SurfaceNormal"),CMOT_Float3},{TEXT("SurfaceRoughness"),CMOT_Float1},
+            {TEXT("SurfaceMetalness"),CMOT_Float1},{TEXT("SurfaceAO"),CMOT_Float1}};
+        Surface->RebuildOutputs();
+        const auto Bind=[&](const TCHAR* Name,UMaterialExpression* Expression,int32 Output=0) {
+            auto& Input=Surface->Inputs.AddDefaulted_GetRef();
+            Input.InputName=Name;
+            Input.Input.Connect(Output,Expression);
+        };
+        auto* DefaultTexture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+        for(const TCHAR* Channel:{TEXT("Color"),TEXT("NormalMap"),TEXT("ARM"),TEXT("Snow")}) {
+            auto* Texture=Expr<UMaterialExpressionTextureObjectParameter>(M);
+            Texture->ParameterName=Channel;
+            Texture->Texture=DefaultTexture;
+            Bind(Channel,Texture);
+        }
+        Bind(TEXT("UV"),Expr<UMaterialExpressionTextureCoordinate>(M));
+        Bind(TEXT("Position"),Expr<UMaterialExpressionWorldPosition>(M));
+        auto* Normal=Expr<UMaterialExpressionVertexInterpolator>(M);
+        Normal->Input.Connect(0,Expr<UMaterialExpressionVertexNormalWS>(M));
+        Bind(TEXT("VertexNormal"),Normal);
+        Bind(TEXT("Height"),Expr<UMaterialExpressionVertexColor>(M),4);
+        for(const TCHAR* Parameter:{TEXT("SnowLine"),TEXT("SnowAmount")}) {
+            auto* Scalar=Expr<UMaterialExpressionScalarParameter>(M);
+            Scalar->ParameterName=Parameter;
+            Bind(Parameter,Scalar);
+        }
+        Surface->Code=TEXT("return VSVillageSurface(UV,Position,VertexNormal,Height,Color,ColorSampler,"
+            "NormalMap,NormalMapSampler,ARM,ARMSampler,Snow,SnowSampler,SnowLine,SnowAmount,");
+        if(Kind==SnowVillageTimberMaterialKind) {
+            auto* LocalPosition=Expr<UMaterialExpressionVertexInterpolator>(M);
+            LocalPosition->Input.Connect(0,Expr<UMaterialExpressionPreSkinnedPosition>(M));
+            Bind(TEXT("LocalPosition"),LocalPosition);
+            Surface->Code+=TEXT("LocalPosition,1.0,");
+        }
+        Surface->Code+=TEXT("SurfaceNormal,SurfaceRoughness,SurfaceMetalness,SurfaceAO);");
+        auto* Data=M->GetEditorOnlyData();
+        Data->BaseColor.Connect(0,Surface);
+        Data->Normal.Connect(1,Surface);
+        Data->Roughness.Connect(2,Surface);
+        Data->Metallic.Connect(3,Surface);
+        Data->AmbientOcclusion.Connect(4,Surface);
+        return SaveMaterial();
+    }
     if(Kind==MeadowShrubMaterialKind) {
         M->DitheredLODTransition=true;
     }
@@ -873,7 +934,6 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         return SaveMaterial();
     }
     if(Kind==SummerPassMaterialKind) {
-        const bool bWinter=Name==TEXT("M_SnowPass");
         M->SetShadingModel(MSM_DefaultLit);
         M->bTangentSpaceNormal=false;
         auto* Surface=Expr<UMaterialExpressionCustom>(M);
@@ -894,8 +954,9 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
             TEXT("SnowColor"),TEXT("SnowNormal"),TEXT("SnowARM")}) {
             BindTexture(Channel);
         }
-        if(bWinter) {
-            for(const TCHAR* Channel:{TEXT("PackedColor"),TEXT("PackedNormal"),TEXT("PackedARM")}) BindTexture(Channel);
+        if(bWinterTerrain) {
+            for(const TCHAR* Channel:{TEXT("PackedColor"),TEXT("PackedNormal"),TEXT("PackedARM"),
+                    TEXT("WindColor"),TEXT("WindNormal"),TEXT("WindARM")}) BindTexture(Channel);
         }
         auto* Normal=Expr<UMaterialExpressionVertexInterpolator>(M);
         Normal->Input.Connect(0,Expr<UMaterialExpressionVertexNormalWS>(M));
@@ -913,7 +974,27 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         WidthInput.Input.Connect(0,HalfWidth);
         auto& CorridorInput=Surface->Inputs.AddDefaulted_GetRef();
         CorridorInput.InputName=TEXT("Corridor");
-        CorridorInput.Input.Connect(1,Expr<UMaterialExpressionVertexColor>(M));
+        auto* Vertex=Expr<UMaterialExpressionVertexColor>(M);
+        CorridorInput.Input.Connect(1,Vertex);
+        if(bOutpostTerrain) {
+            auto& CourtyardInput=Surface->Inputs.AddDefaulted_GetRef();
+            CourtyardInput.InputName=TEXT("Courtyard");
+            CourtyardInput.Input.Connect(2,Vertex);
+        }
+        if(bWinterTerrain) {
+            auto& StreetCross=Surface->Inputs.AddDefaulted_GetRef();
+            StreetCross.InputName=TEXT("StreetCross");
+            StreetCross.Input.Connect(2,Vertex);
+            auto& StreetSpan=Surface->Inputs.AddDefaulted_GetRef();
+            StreetSpan.InputName=TEXT("StreetSpan");
+            StreetSpan.Input.Connect(3,Vertex);
+            auto* StreetWidth=Expr<UMaterialExpressionScalarParameter>(M);
+            StreetWidth->ParameterName=TEXT("StreetHalfWidth");
+            StreetWidth->DefaultValue=SnowVillage::BranchHalfWidth;
+            auto& StreetWidthInput=Surface->Inputs.AddDefaulted_GetRef();
+            StreetWidthInput.InputName=TEXT("StreetHalfWidth");
+            StreetWidthInput.Input.Connect(0,StreetWidth);
+        }
         auto* SnowCoverage=Expr<UMaterialExpressionScalarParameter>(M);
         SnowCoverage->ParameterName=TEXT("SnowCoverage");
         auto& SnowInput=Surface->Inputs.AddDefaulted_GetRef();
@@ -921,9 +1002,11 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         SnowInput.Input.Connect(0,SnowCoverage);
         Surface->Code=FString::Printf(TEXT("return %s(Grass,GrassSampler,Leafy,LeafySampler,Dirt,DirtSampler,Rock,RockSampler,GrassNormal,GrassNormalSampler,DirtNormal,DirtNormalSampler,"
             "Paving,PavingSampler,PavingNormal,PavingNormalSampler,PavingARM,PavingARMSampler,Worn,WornSampler,WornNormal,WornNormalSampler,WornARM,WornARMSampler,"
-            "SnowColor,SnowColorSampler,%sWorld,Normal,Corridor,HalfWidth,SnowCoverage,WorldNormal,RoadRoughness,RoadAO);"),
-            bWinter?TEXT("VSPass"):TEXT("VSSummerPass"),
-            bWinter?TEXT("SnowNormal,SnowARM,PackedColor,PackedNormal,PackedARM,"):TEXT("SnowNormal,SnowNormalSampler,SnowARM,SnowARMSampler,"));
+            "SnowColor,SnowColorSampler,%sWorld,Normal,Corridor,HalfWidth,SnowCoverage,%sWorldNormal,RoadRoughness,RoadAO);"),
+            bWinterTerrain?TEXT("VSPass"):bOutpostTerrain?TEXT("VSOutpostPass"):TEXT("VSSummerPass"),
+            bWinterTerrain?TEXT("SnowNormal,SnowARM,PackedColor,PackedNormal,PackedARM,WindColor,WindNormal,WindARM,"):
+                           TEXT("SnowNormal,SnowNormalSampler,SnowARM,SnowARMSampler,"),
+            bWinterTerrain?TEXT("float3(StreetCross,StreetSpan,StreetHalfWidth),"):bOutpostTerrain?TEXT("Courtyard,"):TEXT(""));
         auto* Data=M->GetEditorOnlyData();
         Data->BaseColor.Connect(0,Surface);
         Data->Normal.Connect(1,Surface);
@@ -1692,6 +1775,27 @@ void ASiegeGameMode::CreateTowerMaterials(UMaterialInterface* GrayParent, UMater
     }
 }
 
+UMaterialInstanceDynamic* SnowVillage::MakeSurface(UObject* Outer,UMaterialInstanceDynamic* Ground,
+    const TCHAR* Asset,float SnowLine,float SnowAmount) {
+    const bool bTimber=FCString::Strcmp(Asset,TEXT("StoneHouse"))==0;
+#if WITH_EDITOR
+    auto* Parent=MakeMaterial(bTimber?TEXT("M_SnowVillageTimber"):TEXT("M_SnowVillageProps"),
+        bTimber?SnowVillageTimberMaterialKind:SnowVillageMaterialKind);
+#else
+    auto* Parent=LoadObject<UMaterial>(nullptr,bTimber?TEXT("/Game/Materials/M_SnowVillageTimber.M_SnowVillageTimber"):
+        TEXT("/Game/Materials/M_SnowVillageProps.M_SnowVillageProps"));
+#endif
+    auto* Material=UMaterialInstanceDynamic::Create(Parent,Outer);
+    const FString Prefix=FString(TEXT("SnowVillage/"))+Asset;
+    Material->SetTextureParameterValue(TEXT("Color"),LoadArt(Prefix+TEXT("Color.jpg"),false,true,TF_Default));
+    Material->SetTextureParameterValue(TEXT("NormalMap"),LoadArt(Prefix+TEXT("Normal.jpg"),false,false,TF_Default));
+    Material->SetTextureParameterValue(TEXT("ARM"),LoadArt(Prefix+TEXT("ARM.jpg"),false,false,TF_Default));
+    Material->SetTextureParameterValue(TEXT("Snow"),Ground->K2_GetTextureParameterValue(TEXT("SnowColor")));
+    Material->SetScalarParameterValue(TEXT("SnowLine"),SnowLine);
+    Material->SetScalarParameterValue(TEXT("SnowAmount"),SnowAmount);
+    return Material;
+}
+
 void ASiegeGameMode::CreateMaterials() {
     auto Get=[&](const TCHAR* Name,int32 Kind){
 #if WITH_EDITOR
@@ -1762,7 +1866,8 @@ void ASiegeGameMode::CreateMaterials() {
         Resources.Add(Desert);
     } else if(IsPassMission()) {
         const bool bWinter=IsSnowMission();
-        auto* Pass=bWinter?Get(TEXT("M_SnowPass"),SummerPassMaterialKind):Get(TEXT("M_SummerPass_R2"),SummerPassMaterialKind);
+        auto* Pass=bWinter?Get(TEXT("M_SnowPass"),SummerPassMaterialKind):
+            IsOutpostMission()?Get(TEXT("M_OutpostPass"),SummerPassMaterialKind):Get(TEXT("M_SummerPass_R2"),SummerPassMaterialKind);
         auto* Summer=UMaterialInstanceDynamic::Create(Pass,this);
         Summer->SetScalarParameterValue(TEXT("HalfWidth"),SummerAsphaltHalfWidth);
         Summer->SetScalarParameterValue(TEXT("SnowCoverage"),bWinter?1.f:0.f);
@@ -1781,7 +1886,7 @@ void ASiegeGameMode::CreateMaterials() {
         }
         if(bWinter) {
             for(const auto& [Parameter,Scan]:{TPair<FString,FString>{TEXT("Snow"),TEXT("WinterPowder")},
-                    {TEXT("Packed"),TEXT("WinterPacked")}}) {
+                    {TEXT("Packed"),TEXT("WinterPacked")},{TEXT("Wind"),TEXT("WinterWind")}}) {
                 for(const FString Channel:{FString(TEXT("Color")),FString(TEXT("Normal")),FString(TEXT("ARM"))}) {
                     auto* Map=LoadArt(TEXT("PBR/")+Scan+Channel+TEXT(".jpg"),true,Channel==TEXT("Color"),TF_Default);
                     Resources.Add(Map);

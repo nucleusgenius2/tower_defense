@@ -1,0 +1,89 @@
+#ifndef VS_SNOW_VILLAGE
+#define VS_SNOW_VILLAGE
+#include "/VerdantSiege/Surface.ush"
+
+float3 VSVillageSurface(float2 UV, float3 W, float3 VertexNormal, float Height,
+    Texture2D ColorMap, SamplerState ColorSampler, Texture2D NormalMap, SamplerState NormalSampler,
+    Texture2D ARM, SamplerState ARMSampler, Texture2D SnowMap, SamplerState SnowSampler,
+    float SnowLine, float SnowAmount, float3 LocalPosition, float TimberWalls,
+    out float3 Normal, out float Roughness, out float Metalness, out float AO)
+{
+    VSSurface Field;
+    float3 N = normalize(VertexNormal);
+    float3 Base = Texture2DSample(ColorMap, ColorSampler, UV).rgb;
+    float3 Finish = Texture2DSample(ARM, ARMSampler, UV).rgb;
+    float2 Relief = Texture2DSample(NormalMap, NormalSampler, UV).rg * 2 - 1;
+    float3 DX = ddx(W), DY = ddy(W);
+    float2 UX = ddx(UV), UY = ddy(UV);
+    float Handedness = sign(UX.x * UY.y - UX.y * UY.x);
+    float3 T = (DX * UY.y - DY * UX.y) * Handedness;
+    float3 B = (DY * UX.x - DX * UY.x) * Handedness;
+    T -= N * dot(N, T);
+    B -= N * dot(N, B);
+    T *= rsqrt(max(dot(T, T), 1e-8));
+    B *= rsqrt(max(dot(B, B), 1e-8));
+
+    float2 P = W.xy;
+    float Drift = .62 * Field.noise(P / 64 + 106) + .38 * Field.noise(P / 28 + 29);
+    float Grain = Field.noise(P / 13 + 61);
+    float Coverage = smoothstep(SnowLine, SnowLine + .13, Height)
+        * smoothstep(.47, .77, N.z + .16 * (Drift - .5));
+    float Deposit = smoothstep(.27, .73, Drift);
+    float RoofCover = lerp(.35 + .53 * Deposit, .84 + .16 * Deposit, smoothstep(.45, .90, SnowAmount));
+    float Snow = Coverage * RoofCover * SnowAmount;
+    float2 SnowUV = P / 165;
+    float3 Powder = Texture2DSampleGrad(SnowMap, SnowSampler, SnowUV, ddx(SnowUV), ddy(SnowUV)).rgb;
+    float3 Frost = lerp(float3(.70, .72, .74), Powder, .54) * (.93 + .07 * Drift + .05 * Grain);
+    float3 AtlasColor = Base;
+    float Luma = dot(Base, float3(.31, .56, .13));
+    float SaturatedGreen = smoothstep(.015, .18, Base.g - max(Base.r, Base.b * .86));
+    Base = lerp(Base, Luma * float3(.94, .96, .91), .23 + .51 * SaturatedGreen);
+    float Cladding = 0;
+    float BoardLip = 0;
+    if (TimberWalls > .5)
+    {
+        // The source atlas has yellow boards and baked green moss. Isolate that
+        // paint by chroma and retain charcoal trim, glass and the sloped roof.
+        float Warmth = max(AtlasColor.r, AtlasColor.g) - AtlasColor.b;
+        float Painted = smoothstep(.019, .057, Warmth) * smoothstep(.038, .09, max(AtlasColor.r, AtlasColor.g));
+        Painted *= 1 - smoothstep(.46, .74, abs(N.z));
+        Cladding = Painted * (1 - smoothstep(.73, .88, Height));
+
+        float Along = LocalPosition.x + .86 * LocalPosition.y;
+        float Course = (LocalPosition.z + .45) / 10.4;
+        float Board = floor(Course);
+        float Position = frac(Course);
+        float Width = max(.014, fwidth(Course));
+        float Edge = 1 - smoothstep(.026, .085 + Width, min(Position, 1 - Position));
+        float Resolved = 1 - smoothstep(.19, .60, Width);
+        float Warp = 1.7 * (Field.noise(float2(Along / 34, Board + 17)) - .5);
+        float Fibres = Field.noise(float2(Along / 19, (LocalPosition.z + Warp) / .86));
+        float TimberTone = .92 + .16 * Field.hash(float2(Board, 34)) + .18 * (Fibres - .5) * Resolved;
+        TimberTone *= 1 - .27 * Edge * Resolved;
+        TimberTone *= .86 + .24 * smoothstep(.02, .38, Luma);
+        float3 Wood = float3(.174, .122, .089) * TimberTone;
+        Base = lerp(Base, Luma * float3(.86, .89, .91), (Painted - Cladding) * .81);
+        Base = lerp(Base, Wood, Cladding);
+        BoardLip = (1 - smoothstep(.10, .22, Position)) * Resolved * Cladding * .14;
+    }
+    Base *= lerp(.80, .97, smoothstep(.45, .90, SnowAmount));
+    float SiteVariation = Field.noise(P / 610 + 89);
+    Base *= lerp(.88, 1.08, SiteVariation);
+    Normal = normalize(N + (T * Relief.x + B * Relief.y) * (.62 - .42 * Snow) * (1 - .43 * Cladding)
+        + (float3(0, 0, 1) - N * N.z) * BoardLip);
+    Roughness = lerp(lerp(max(.25, Finish.g), .84, Cladding), .94, Snow);
+    Metalness = lerp(Finish.b * (1 - Cladding), 0, Snow);
+    AO = lerp(Finish.r, 1, Snow * .75);
+    return lerp(Base, Frost, Snow);
+}
+
+float3 VSVillageSurface(float2 UV, float3 W, float3 VertexNormal, float Height,
+    Texture2D ColorMap, SamplerState ColorSampler, Texture2D NormalMap, SamplerState NormalSampler,
+    Texture2D ARM, SamplerState ARMSampler, Texture2D SnowMap, SamplerState SnowSampler,
+    float SnowLine, float SnowAmount, out float3 Normal, out float Roughness, out float Metalness, out float AO)
+{
+    return VSVillageSurface(UV, W, VertexNormal, Height, ColorMap, ColorSampler, NormalMap, NormalSampler,
+        ARM, ARMSampler, SnowMap, SnowSampler, SnowLine, SnowAmount, float3(0, 0, 0), 0,
+        Normal, Roughness, Metalness, AO);
+}
+#endif

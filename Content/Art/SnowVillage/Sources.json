@@ -1,0 +1,44 @@
+[
+  {
+    "Asset": "Chalet",
+    "Source": "https://mint.gg/free-3d-models/mountain-chalet",
+    "License": "CC0-1.0",
+    "OriginalSHA256": "40cf942dfc1d4aa4cc82eaeb119793122628934fb4cc6b024ca5fb6de9ca2bdf",
+    "Changes": "Game axes, centered floor pivot, degenerate triangles removed; winter finish is applied in the map material."
+  },
+  {
+    "Asset": "StoneHouse",
+    "Source": "https://mint.gg/free-3d-models/english-stone-cottage",
+    "License": "CC0-1.0",
+    "OriginalSHA256": "0bd028858bdff8169549368cff77b580ee1899940080b04c20ef87b903c463d4",
+    "Changes": "Game axes, centered floor pivot, degenerate triangles removed; winter finish is applied in the map material."
+  },
+  {
+    "Asset": "Workshop",
+    "Source": "https://mint.gg/free-3d-models/wooden-garden-shed",
+    "License": "CC0-1.0",
+    "OriginalSHA256": "beca9c49e7872b8a5b867b6297aa74bbd8fd2a06ae9bf0d0ef5b39b3bc7000f7",
+    "Changes": "Game axes, centered floor pivot, degenerate triangles removed; winter finish is applied in the map material."
+  },
+  {
+    "Asset": "Wagon",
+    "Source": "https://mint.gg/free-3d-models/1980s-boxy-station-wagon",
+    "License": "CC0-1.0",
+    "OriginalSHA256": "340b886c75b0412c9c07e2d701a717e6729d7cd2c42b86cbc79cccc651caa97f",
+    "Changes": "Game axes, centered floor pivot, degenerate triangles removed; winter finish is applied in the map material."
+  },
+  {
+    "Asset": "Hatchback",
+    "Source": "https://mint.gg/free-3d-models/1990s-compact-hatchback",
+    "License": "CC0-1.0",
+    "OriginalSHA256": "8b51aa67ae736701d294b80e26d67037588bbfdab22f2045f22e1843c445b731",
+    "Changes": "Game axes, centered floor pivot, degenerate triangles removed; winter finish is applied in the map material."
+  },
+  {
+    "Asset": "CargoVan",
+    "Source": "https://mint.gg/free-3d-models/compact-cargo-van",
+    "License": "CC0-1.0",
+    "OriginalSHA256": "28e48e7df2bb5918cfff8d2aafd4024f975952b9313e075fec28ebbf682939f1",
+    "Changes": "Game axes, centered floor pivot and clockwise triangle winding. Original PBR atlases are preserved; winter finish is applied in the map material."
+  }
+]

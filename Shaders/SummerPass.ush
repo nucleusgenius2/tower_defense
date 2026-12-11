@@ -98,6 +98,19 @@ VSTrackSample VSPackedSnow(Texture2D ColorMap, Texture2D NormalMap, Texture2D Fi
     return Result;
 }
 
+VSTrackSample VSWindSnow(Texture2D ColorMap, Texture2D NormalMap, Texture2D FinishMap,
+    SamplerState SnowSampler, float2 P)
+{
+    float2 UV = float2(.94 * P.x + .34 * P.y, -.34 * P.x + .94 * P.y) / 214;
+    float2 DX = ddx(UV), DY = ddy(UV);
+    VSTrackSample Result;
+    float3 FineSnow = Texture2DSampleGrad(ColorMap, SnowSampler, UV, DX, DY).rgb;
+    Result.Color = lerp(float3(.71, .725, .74), FineSnow, .36);
+    Result.Bump = (Texture2DSampleGrad(NormalMap, SnowSampler, UV, DX, DY).rg * 2 - 1) * .075;
+    Result.Finish = Texture2DSampleGrad(FinishMap, SnowSampler, UV, DX, DY).rgb;
+    return Result;
+}
+
 float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     Texture2D Leafy, SamplerState LeafySampler, Texture2D Dirt, SamplerState DirtSampler,
     Texture2D Stone, SamplerState StoneSampler, Texture2D GroundNormal, SamplerState GroundNormalSampler,
@@ -107,7 +120,9 @@ float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     Texture2D WornARM, SamplerState WornARMSampler,
     Texture2D SnowColor, SamplerState SnowSampler, Texture2D SnowNormal, Texture2D SnowARM,
     Texture2D PackedColor, Texture2D PackedNormal, Texture2D PackedARM,
+    Texture2D WindColor, Texture2D WindNormal, Texture2D WindARM,
     float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth, float SnowCoverage,
+    float3 Branch, float Courtyard,
     out float3 Normal, out float Roughness, out float AO)
 {
     VSSurface Field;
@@ -116,8 +131,8 @@ float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     float EdgeBreakup = 17 * (Field.noise(float2(P.x / 141, sign(P.y) * 21)) - .5)
         + 11 * (Field.noise(P / 19) - .5);
     float EdgeDistance = Across - HalfWidth + EdgeBreakup;
-    float Asphalt = 1 - smoothstep(-8, 24, EdgeDistance);
-    float Dust = 1 - smoothstep(-29, 151 + 118 * Field.noise(P / 101), EdgeDistance);
+    float Asphalt = max(Courtyard, 1 - smoothstep(-8, 24, EdgeDistance));
+    float Dust = (1 - smoothstep(-29, 151 + 118 * Field.noise(P / 101), EdgeDistance)) * (1 - Courtyard);
     float3 N = normalize(SurfaceNormal);
     float Broad = Field.noise(P / 576 + 28);
     float OpenTurf = smoothstep(.20, .79, .64 * Broad + .36 * Field.noise(P / 183 + 8));
@@ -138,7 +153,7 @@ float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     float3 Ground = lerp(lerp(Turf, Rock * .82, Exposed), Soil * .73, Dust);
 
     float2 WornUV = float2(P.y, -P.x) / 220 + float2(.23, .42);
-    float ShoulderWear = smoothstep(HalfWidth - 196, HalfWidth - 34, Across);
+    float ShoulderWear = smoothstep(HalfWidth - 196, HalfWidth - 34, Across) * (1 - Courtyard);
     float PatchField = .58 * Field.noise(P / float2(415, 181) + 32)
         + .28 * Field.noise(P / 85 + 9) + .14 * Field.noise(P / 21 + 51);
     float WearBlend = smoothstep(.45, .79, PatchField + ShoulderWear * .28);
@@ -154,13 +169,22 @@ float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     float3 PavingColor = lerp(Surface.Color, WornColor * 1.05, WearBlend * .76);
     PavingColor *= lerp(.88, 1.13, PatchField) * (1 - Repair * .25);
     float Drift = smoothstep(HalfWidth - 95, HalfWidth + 18, Across + 34 * (Field.noise(P / 62) - .5));
-    PavingColor = lerp(PavingColor, Soil * .70, Drift * lerp(.28, .76, Broad) * (1 - SnowCoverage));
+    PavingColor = lerp(PavingColor, Soil * .70, Drift * lerp(.28, .76, Broad) * (1 - SnowCoverage) * (1 - Courtyard));
+    float3 UnmarkedAsphalt = PavingColor;
 
     float RoadSnow = 0;
+    // See SnowVillage::Paint for the vertex channel encoding.
+    const float VillagePlainChannel = .18;
+    float Settlement = saturate(Corridor / VillagePlainChannel);
+    float VillageRoad = saturate((Corridor - VillagePlainChannel) / (1 - VillagePlainChannel));
+    float BranchAcross = (Branch.x - .5) * 2048;
+    float BranchEdge = abs(BranchAcross) - Branch.z;
+    float BranchMouth = (1 - smoothstep(-85, 24, BranchEdge)) * Branch.y;
     if (SnowCoverage > 0)
     {
         float Footprint = max(length(ddx(P)), length(ddy(P)));
         RoadSnow = VSWinterRoadSnow(P, HalfWidth, Footprint);
+        RoadSnow *= (1 - .73 * smoothstep(.18, .83, VillageRoad)) * (1 - .86 * BranchMouth);
     }
 
     // Paint coverage follows the real scanned aggregate. Soft, broken paint
@@ -179,7 +203,7 @@ float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     White = max(White, LaneDashes * (.32 + .44 * SegmentWear) * Coat);
     float Orange = CenterLine * (.38 + .47 * SegmentWear) * Coat * (1 - .50 * Repair)
         * (1 - .92 * SnowCoverage);
-    PavingColor = lerp(PavingColor, float3(.55, .52, .43), White * (1 - .85 * RoadSnow));
+    PavingColor = lerp(PavingColor, float3(.55, .52, .43), White * (1 - .85 * RoadSnow) * (1 - BranchMouth));
     PavingColor = lerp(PavingColor, float3(.43, .29, .125), Orange * (1 - RoadSnow));
 
     float3 GrassBump = Texture2DSample(GroundNormal, GroundNormalSampler, P / 466).xyz * 2 - 1;
@@ -194,36 +218,156 @@ float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
     {
         VSTrackSample Powder = VSPowderSnow(SnowColor, SnowNormal, SnowARM, SnowSampler, P);
         VSTrackSample Packed = VSPackedSnow(PackedColor, PackedNormal, PackedARM, SnowSampler, P);
+        VSTrackSample Wind = VSWindSnow(WindColor, WindNormal, WindARM, SnowSampler, P);
         float Drift = Field.noise(P / float2(595, 315) + 31);
         float Support = N.z + .11 * (Drift - .5);
         float SlopeSnow = smoothstep(.35 - fwidth(Support), .80 + fwidth(Support), Support);
         float RoadApron = (1 - smoothstep(90, 490, EdgeDistance)) * smoothstep(.35, .58, N.z);
-        float GroundSnow = max(SlopeSnow, RoadApron);
+        float GroundSnow = max(max(SlopeSnow, RoadApron), Settlement);
         float3 WinterSoil = dot(Soil, float3(.31, .56, .13)).xxx * float3(.99, 1, 1.01);
         float3 WinterGround = lerp(WinterSoil, Rock, .62 * Exposed + .24);
         float Verge = 1 - smoothstep(46, 290 + 120 * Drift, abs(EdgeDistance));
         float PackedVerge = Verge * (.17 + .51 * Field.noise(P / float2(254, 113) + 61));
-        Ground = lerp(WinterGround, lerp(Powder.Color, Packed.Color, PackedVerge), GroundSnow);
+        float WindField = .64 * Field.noise(P / float2(610, 375) + 32)
+            + .36 * Field.noise(P / float2(300, 127) + 91);
+        float WindCover = .25 * smoothstep(.34, .73, WindField) + .39 * Settlement;
+        float3 VillagePowder = lerp(Powder.Color, Wind.Color, WindCover);
+        Ground = lerp(WinterGround, lerp(VillagePowder, Packed.Color, PackedVerge), GroundSnow);
+        float LaneEdge = .62 * Field.noise(P / 78 + 92) + .38 * Field.noise(P / 31 + 65) - .5;
+        float Cleared = smoothstep(.105, .59, VillageRoad + LaneEdge * min(VillageRoad, .19));
+        float Tracks = 1 - smoothstep(.055, .15, abs(VillageRoad - .73));
+        float Gravel = Field.noise(P / 23 + 98);
+        float3 LaneSoil = lerp(float3(.27, .244, .211), Soil * 1.24, .45) * (.93 + .14 * Gravel);
+        float LaneSnow = saturate(.64 - .34 * Tracks + .20 * LaneEdge + .06 * step(1050, P.y));
+        Ground = lerp(Ground, lerp(LaneSoil, Packed.Color, LaneSnow), Cleared);
         float Gray = dot(PavingColor, float3(.31, .56, .13));
         float3 WinterAsphalt = lerp(Gray.xxx, PavingColor, .37) * 1.63 + float3(.116, .110, .105);
         float LooseEdge = smoothstep(-167, 28, EdgeDistance) * (1 - PackedVerge);
         PavingColor = lerp(WinterAsphalt, lerp(Packed.Color, Powder.Color, LooseEdge), RoadSnow);
+        // Westbound traffic turns from the outer lane into the north road.
+        float2 Turn = float2(BranchAcross - 450, P.y + 928);
+        float TurnAA = clamp(max(fwidth(Turn.x), fwidth(Turn.y)) * .38, .65, 4.0);
+        float Stem = min(247 - Turn.x, min(Turn.x + 4, 17 - abs(Turn.y)));
+        float TurnArc = min(17 - abs(length(Turn - float2(0, -96)) - 96),
+            min(4 - Turn.x, Turn.y + 102));
+        float TurnNeck = min(17 - abs(Turn.x + 96), min(-Turn.y - 90, Turn.y + 184));
+        float Head = min(-Turn.y - 147, min(Turn.y + 254, .55 * (Turn.y + 254) - abs(Turn.x + 96)));
+        float Arrow = smoothstep(-TurnAA, TurnAA, max(max(Stem, TurnArc), max(TurnNeck, Head)));
+        PavingColor = lerp(PavingColor, float3(.65, .64, .60), Arrow * (.96 - .17 * RoadSnow));
 
-        float2 SnowGroundBump = lerp(GroundBump * .57, lerp(Powder.Bump, Packed.Bump, PackedVerge), GroundSnow);
+        float2 PlainBump = lerp(Powder.Bump, Wind.Bump, WindCover) * (1 - .29 * Settlement);
+        float2 SnowGroundBump = lerp(GroundBump * .57, lerp(PlainBump, Packed.Bump, PackedVerge), GroundSnow);
+        SnowGroundBump = lerp(SnowGroundBump, lerp(GravelBump.xy * .22, Packed.Bump, LaneSnow), Cleared);
         float2 SnowRoadBump = lerp(AsphaltBump * .88, lerp(Packed.Bump, Powder.Bump, LooseEdge), RoadSnow);
-        Normal = normalize(N + float3(lerp(SnowGroundBump, SnowRoadBump, Asphalt), 0));
-        float2 GroundFinish = lerp(Powder.Finish.rg, Packed.Finish.rg, PackedVerge);
+        float2 GroundFinish = lerp(lerp(Powder.Finish.rg, Wind.Finish.rg, WindCover), Packed.Finish.rg, PackedVerge);
         float2 RoadFinish = lerp(Packed.Finish.rg, Powder.Finish.rg, LooseEdge);
         float SnowBlend = lerp(GroundSnow, RoadSnow, Asphalt);
         float2 SnowFinish = lerp(GroundFinish, RoadFinish, Asphalt);
         Roughness = lerp(DryRoughness, lerp(.81, 1, SnowFinish.g), SnowBlend);
         AO = lerp(DryAO, SnowFinish.r, SnowBlend * .23);
-        return lerp(Ground, PavingColor, Asphalt);
+
+        float BranchPavement = (1 - smoothstep(-21, 43, BranchEdge)) * Branch.y;
+        float BranchGrain = Field.noise(P / 83 + 58);
+        float BranchDust = (1 - smoothstep(-45, 237, BranchEdge + (BranchGrain - .5) * 84)) * Branch.y;
+        Ground = lerp(Ground, lerp(LaneSoil, Packed.Color, .73), BranchDust * (1 - BranchPavement));
+        float BranchSnow = VSWinterRoadSnow(float2(-P.y, BranchAcross), Branch.z, max(length(ddx(P)),length(ddy(P))));
+        float StreetGray = dot(UnmarkedAsphalt, float3(.31, .56, .13));
+        float3 BranchAsphalt = lerp(StreetGray.xxx, UnmarkedAsphalt, .33) * 1.65 + float3(.113, .111, .107);
+        float BranchDash = abs(frac((-P.y + 79) / 607) - .5) * 607;
+        float BranchStripe = (1 - smoothstep(5, 10 + fwidth(BranchAcross), abs(BranchAcross)))
+            * (1 - smoothstep(78, 91 + fwidth(P.y), BranchDash));
+        float JunctionGap = 1 - smoothstep(-1920, -1510, P.y);
+        BranchAsphalt = lerp(BranchAsphalt, float3(.46, .45, .41), BranchStripe * Coat * JunctionGap * .75);
+        float3 BranchColor = lerp(BranchAsphalt, Packed.Color, BranchSnow);
+        // The approaching lane gives way at the edge of the main carriageway.
+        float Inbound = -BranchAcross;
+        float MarginAA = fwidth(BranchAcross);
+        float AlongAA = fwidth(P.y);
+        float YieldLane = smoothstep(26, 42, Inbound) * (1 - smoothstep(Branch.z - 47, Branch.z - 32, Inbound));
+        float YieldDash = abs(frac((Inbound + 17) / 104) - .5) * 104;
+        float YieldBar = (1 - smoothstep(11, 16 + AlongAA * .6, abs(P.y + 1470)))
+            * (1 - smoothstep(32, 38 + MarginAA * .4, YieldDash)) * YieldLane;
+        float ApproachEdge = (1 - smoothstep(5, 10 + MarginAA * .55, abs(abs(BranchAcross) - (Branch.z - 51))))
+            * smoothstep(-2700, -2250, P.y) * (1 - smoothstep(-1490, -1375, P.y));
+        float ApproachPaint = max(YieldBar, ApproachEdge * .72)
+            * (.72 + .28 * Coat) * (1 - .53 * BranchSnow);
+        BranchColor = lerp(BranchColor, float3(.62, .60, .55), ApproachPaint * .91);
+        float2 BranchBump = lerp(AsphaltBump * .86, Packed.Bump, BranchSnow);
+        float StreetVisible = BranchPavement * (1 - Asphalt);
+        Ground = lerp(Ground, BranchColor, BranchPavement);
+        SnowGroundBump = lerp(SnowGroundBump, BranchBump, BranchPavement);
+        Roughness = lerp(Roughness, lerp(DryRoughness, Packed.Finish.g, BranchSnow), StreetVisible);
+        AO = lerp(AO, lerp(Finish.r, 1, BranchSnow * .62), StreetVisible);
+        Normal = normalize(N + float3(lerp(SnowGroundBump, SnowRoadBump, Asphalt), 0));
+        return lerp(Ground,PavingColor,Asphalt);
     }
     Normal = normalize(N + float3(lerp(GroundBump, AsphaltBump, Asphalt), 0));
     Roughness = DryRoughness;
     AO = DryAO;
     return lerp(Ground, PavingColor, Asphalt);
+}
+
+// The winter terrain passes branch geometry but has no outpost paving.
+float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
+    Texture2D Leafy, SamplerState LeafySampler, Texture2D Dirt, SamplerState DirtSampler,
+    Texture2D Stone, SamplerState StoneSampler, Texture2D GroundNormal, SamplerState GroundNormalSampler,
+    Texture2D DirtNormal, SamplerState DirtNormalSampler, Texture2D Paving, SamplerState PavingSampler,
+    Texture2D PavingNormal, SamplerState PavingNormalSampler, Texture2D PavingARM, SamplerState PavingARMSampler,
+    Texture2D Worn, SamplerState WornSampler, Texture2D WornNormal, SamplerState WornNormalSampler,
+    Texture2D WornARM, SamplerState WornARMSampler,
+    Texture2D SnowColor, SamplerState SnowSampler, Texture2D SnowNormal, Texture2D SnowARM,
+    Texture2D PackedColor, Texture2D PackedNormal, Texture2D PackedARM,
+    Texture2D WindColor, Texture2D WindNormal, Texture2D WindARM,
+    float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth, float SnowCoverage, float3 Branch,
+    out float3 Normal, out float Roughness, out float AO)
+{
+    return VSPass(Grass, GrassSampler, Leafy, LeafySampler, Dirt, DirtSampler, Stone, StoneSampler,
+        GroundNormal, GroundNormalSampler, DirtNormal, DirtNormalSampler, Paving, PavingSampler,
+        PavingNormal, PavingNormalSampler, PavingARM, PavingARMSampler, Worn, WornSampler, WornNormal, WornNormalSampler,
+        WornARM, WornARMSampler, SnowColor, SnowSampler, SnowNormal, SnowARM, PackedColor, PackedNormal, PackedARM,
+        WindColor, WindNormal, WindARM, W, SurfaceNormal, Corridor, HalfWidth, SnowCoverage, Branch, 0,
+        Normal, Roughness, AO);
+}
+
+// Keep previously saved winter instances readable while their material graph is upgraded.
+float3 VSPass(Texture2D Grass, SamplerState GrassSampler,
+    Texture2D Leafy, SamplerState LeafySampler, Texture2D Dirt, SamplerState DirtSampler,
+    Texture2D Stone, SamplerState StoneSampler, Texture2D GroundNormal, SamplerState GroundNormalSampler,
+    Texture2D DirtNormal, SamplerState DirtNormalSampler, Texture2D Paving, SamplerState PavingSampler,
+    Texture2D PavingNormal, SamplerState PavingNormalSampler, Texture2D PavingARM, SamplerState PavingARMSampler,
+    Texture2D Worn, SamplerState WornSampler, Texture2D WornNormal, SamplerState WornNormalSampler,
+    Texture2D WornARM, SamplerState WornARMSampler,
+    Texture2D SnowColor, SamplerState SnowSampler, Texture2D SnowNormal, Texture2D SnowARM,
+    Texture2D PackedColor, Texture2D PackedNormal, Texture2D PackedARM,
+    float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth, float SnowCoverage,
+    out float3 Normal, out float Roughness, out float AO)
+{
+    return VSPass(Grass, GrassSampler, Leafy, LeafySampler, Dirt, DirtSampler, Stone, StoneSampler,
+        GroundNormal, GroundNormalSampler, DirtNormal, DirtNormalSampler, Paving, PavingSampler,
+        PavingNormal, PavingNormalSampler, PavingARM, PavingARMSampler, Worn, WornSampler, WornNormal, WornNormalSampler,
+        WornARM, WornARMSampler, SnowColor, SnowSampler, SnowNormal, SnowARM, PackedColor, PackedNormal, PackedARM,
+        SnowColor, SnowNormal, SnowARM, W, SurfaceNormal, Corridor, HalfWidth, SnowCoverage,
+        float3(.5,0,570), Normal, Roughness, AO);
+}
+
+float3 VSOutpostPass(Texture2D Grass, SamplerState GrassSampler,
+    Texture2D Leafy, SamplerState LeafySampler, Texture2D Dirt, SamplerState DirtSampler,
+    Texture2D Stone, SamplerState StoneSampler, Texture2D GroundNormal, SamplerState GroundNormalSampler,
+    Texture2D DirtNormal, SamplerState DirtNormalSampler, Texture2D Paving, SamplerState PavingSampler,
+    Texture2D PavingNormal, SamplerState PavingNormalSampler, Texture2D PavingARM, SamplerState PavingARMSampler,
+    Texture2D Worn, SamplerState WornSampler, Texture2D WornNormal, SamplerState WornNormalSampler,
+    Texture2D WornARM, SamplerState WornARMSampler,
+    Texture2D SnowColor, SamplerState SnowColorSampler, Texture2D SnowNormal, SamplerState SnowNormalSampler,
+    Texture2D SnowARM, SamplerState SnowARMSampler,
+    float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth, float SnowCoverage, float Courtyard,
+    out float3 Normal, out float Roughness, out float AO)
+{
+    return VSPass(Grass, GrassSampler, Leafy, LeafySampler, Dirt, DirtSampler, Stone, StoneSampler,
+        GroundNormal, GroundNormalSampler, DirtNormal, DirtNormalSampler, Paving, PavingSampler,
+        PavingNormal, PavingNormalSampler, PavingARM, PavingARMSampler, Worn, WornSampler, WornNormal, WornNormalSampler,
+        WornARM, WornARMSampler, SnowColor, SnowColorSampler, SnowNormal, SnowARM, SnowColor, SnowNormal, SnowARM,
+        SnowColor, SnowNormal, SnowARM, W, SurfaceNormal, Corridor, HalfWidth, 0,
+        float3(0,0,0), Courtyard, Normal, Roughness, AO);
 }
 
 float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
@@ -238,10 +382,10 @@ float3 VSSummerPass(Texture2D Grass, SamplerState GrassSampler,
     float3 W, float3 SurfaceNormal, float Corridor, float HalfWidth, float SnowCoverage,
     out float3 Normal, out float Roughness, out float AO)
 {
-    return VSPass(Grass, GrassSampler, Leafy, LeafySampler, Dirt, DirtSampler, Stone, StoneSampler,
+    return VSOutpostPass(Grass, GrassSampler, Leafy, LeafySampler, Dirt, DirtSampler, Stone, StoneSampler,
         GroundNormal, GroundNormalSampler, DirtNormal, DirtNormalSampler, Paving, PavingSampler,
         PavingNormal, PavingNormalSampler, PavingARM, PavingARMSampler, Worn, WornSampler, WornNormal, WornNormalSampler,
-        WornARM, WornARMSampler, SnowColor, SnowColorSampler, SnowNormal, SnowARM, SnowColor, SnowNormal, SnowARM,
-        W, SurfaceNormal, Corridor, HalfWidth, 0, Normal, Roughness, AO);
+        WornARM, WornARMSampler, SnowColor, SnowColorSampler, SnowNormal, SnowNormalSampler, SnowARM, SnowARMSampler,
+        W, SurfaceNormal, Corridor, HalfWidth, SnowCoverage, 0, Normal, Roughness, AO);
 }
 #endif

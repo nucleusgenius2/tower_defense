@@ -1,4 +1,5 @@
 #include "SiegeWorld.h"
+#include "SiegeSnowVillage.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -61,9 +62,9 @@ constexpr FRidgeSection SnowFarRidge[] = {
     {5560,1530,2730,4560,920}, {6300,1770,2960,4370,0}
 };
 constexpr FRidgeSection SnowNearRidge[] = {
-    {0,1630,2490,4390,0}, {720,1340,2110,4020,480},
-    {1450,1670,2850,4820,970}, {2190,2010,3350,4970,520},
-    {2910,1410,2220,4310,0}, {3660,1160,1940,4190,1130},
+    {1390,1630,2490,4390,0}, {1930,1340,2110,4020,480},
+    {2540,1670,2850,4820,970}, {2880,2010,3350,4970,520},
+    {3200,1410,2220,4310,0}, {3660,1160,1940,4190,1130},
     {4410,1720,3090,4940,560}, {5180,1320,2210,4150,860},
     {5900,1620,2720,4500,360}, {6300,1770,2920,4470,0}
 };
@@ -466,18 +467,6 @@ const FCliffStratum SnowCliffStrata[] = {
     {5, 4420,-1135, -97,{ 160,-340, 245}, 673, 570, 29},
     {4, 3900,-1850,-110,{ 140,-277, 386}, 895, 765, 35},
 
-    // Near west shoulder. The slabs meet around the solid back of the spur.
-    {0, 1130, 1810,-143,{-112, 270, 669},1090, 914,141},
-    {2, 1575, 2095,-171,{-172, 243, 904},1338,1090,112},
-    {1, 1690, 2580,-170,{-201, 168, 792},1260,1140,160},
-    {4, 1320, 2820,-142,{-105, 191, 473}, 973, 904,128},
-    {5, 2025, 2425,-122,{-156, 146, 464}, 931, 854,149},
-    {3,  705, 1330,-105,{ 308, 576, 390}, 642, 537,114},
-    {4, 1120, 1420,-108,{ -39, 344, 303}, 899, 697,133},
-    {5, 1985, 1680,-112,{-214, 333, 349}, 869, 711,167},
-    {0, 2430,  987, -80,{-367, 728, 339}, 516, 475,148},
-    {4, 2490, 1400, -95,{-172, 325, 282}, 664, 571,124},
-
     // Two near-side buttresses, linked at the toe across the low saddle.
     {1, 3575, 1950,-160,{-179, 270, 870},1350,1120,169},
     {3, 3865, 2250,-169,{-108, 303, 879},1170,1090,127},
@@ -493,6 +482,21 @@ const FCliffStratum SnowCliffStrata[] = {
     {1, 4750,  990, -78,{ 108, 713, 343}, 561, 493,136},
     {4, 5200, 1510,-110,{-144, 410, 410}, 932, 704,123},
     {8, 4680, 1085, -40,{  29,  50,  98}, 221, 175,135}
+};
+
+// Keep the west shoulder assembled as one spur when moving it past the village.
+constexpr float SnowNearWestShift=1440.f;
+const FCliffStratum SnowNearWestStrata[] = {
+    {0, 1130, 1810,-143,{-112, 270, 669},1090, 914,141},
+    {2, 1575, 2095,-171,{-172, 243, 904},1338,1090,112},
+    {1, 1690, 2580,-170,{-201, 168, 792},1260,1140,160},
+    {4, 1320, 2820,-142,{-105, 191, 473}, 973, 904,128},
+    {5, 2025, 2425,-122,{-156, 146, 464}, 931, 854,149},
+    {3,  705, 1330,-105,{ 308, 576, 390}, 642, 537,114},
+    {4, 1120, 1420,-108,{ -39, 344, 303}, 899, 697,133},
+    {5, 1985, 1680,-112,{-214, 333, 349}, 869, 711,167},
+    {0, 2430, 1205, -80,{-367, 728, 339}, 516, 475,148},
+    {4, 2490, 1400, -95,{-172, 325, 282}, 664, 571,124}
 };
 
 // Seat the original rock meshes below the surrounding crowns at the open saddles.
@@ -564,7 +568,7 @@ constexpr FSnowCliffJoint SnowCliffJoints[] = {
     {1190,2480, 1000, 985, 2110,2220, 96,472,-1, 1540,-72},
     {3470,5140, 1030, 980, 2090,2140,112,445,-1, 3830, 96},
     {2485,3520, 1165,1180, 1690,1800,102,295,-1},
-    {1920,3600, 1260,1325, 2110,2300, 87,348, 1},
+    {2730,3670, 1260,1325, 2110,2300, 87,348, 1},
     {3750,5390, 1270,1240, 2200,2080, 98,357, 1},
 };
 
@@ -764,7 +768,20 @@ FVector2f ASiegeGameMode::SummerPadSite(int32 Index) const {
 }
 
 float ASiegeGameMode::SummerGroundHeight(float X,float Y) const {
-    if(IsSnowMission())return SnowGroundHeight(X,Y);
+    if(IsSnowMission()) {
+        const bool bSouth=Y>0.f;
+        const float GradeBlend=bSouth?SnowVillage::SouthClearing(X,Y):
+            FMath::Max(SnowVillage::Clearing(X,Y),SnowVillage::BranchBed(X,Y));
+        const float VillageZ=bSouth?SnowVillage::SouthGrade(X,Y):SnowVillage::Grade(X,Y);
+        if(GradeBlend>=1.f)return VillageZ;
+        float Natural=SnowGroundHeight(X,Y);
+        if(GradeBlend<=0.f)return Natural;
+        // Blend the foothill's broad form into the street without carrying the short ridges with it.
+        const float Filtered=(SnowGroundHeight(X-120.f,Y)+SnowGroundHeight(X+120.f,Y)+
+            SnowGroundHeight(X,Y-120.f)+SnowGroundHeight(X,Y+120.f))*.25f;
+        Natural=FMath::Lerp(Natural,Filtered,.76f*4.f*GradeBlend*(1.f-GradeBlend));
+        return FMath::Lerp(Natural,VillageZ,GradeBlend);
+    }
     const float AcrossDistance=FMath::Max(0.f,FMath::Abs(Y)-SummerRoadWidening);
     const float Across=FMath::Sign(Y)*AcrossDistance;
     const FVector2D World(X,Across);
@@ -995,21 +1012,28 @@ void ASiegeGameMode::CreateSummerScenery() {
 #endif
     };
 
-    auto PlaceStratum=[&](const FCliffStratum& Stratum,bool bOriginalShape=false) {
+    auto PlaceStratum=[&](const FCliffStratum& Stratum,bool bOriginalShape=false,float ShiftX=0.f) {
         auto* Batch=BatchFor(Stratum.Model,bOriginalShape);
         const FBox Bounds=Batch->GetStaticMesh()->GetBoundingBox();
         const FVector Size=Bounds.GetSize();
         const FVector CrownDelta(Stratum.CrownDelta.X,Stratum.CrownDelta.Y,Stratum.CrownDelta.Z*Stratum.HeightScale);
         const FVector Scale(Stratum.Width/Size.X,Stratum.Depth/Size.Y,CrownDelta.Size()/Size.Z);
+        const float X=Stratum.X+ShiftX;
         const float Y=Stratum.Y+FMath::Sign(Stratum.Y)*SummerRoadWidening;
-        const FVector Bed=WorldAt(Stratum.X,Y,Stratum.ToeZ*Stratum.HeightScale);
+        const bool bVillageGround=SnowVillage::InBounds(X,Y)||SnowVillage::BranchBed(X,Y)>0.f||
+            SnowVillage::SouthClearing(X,Y)>0.f;
+        const float Ground=IsSnowMission()&&bVillageGround?
+            SnowGroundHeight(X,Y):Height(X,Y);
+        const FVector Bed(X,Y,Ground+Stratum.ToeZ*Stratum.HeightScale);
         const auto Rotation=FRotationMatrix::MakeFromZX(CrownDelta.GetSafeNormal(),
             FRotator(0,Stratum.Yaw,0).Vector()).ToQuat();
         const FVector LocalToe(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z);
         PlaceCliff(Batch,Bounds,FTransform(Rotation,Bed-Rotation.RotateVector(LocalToe*Scale),Scale),!bOriginalShape);
     };
     if(IsSnowMission()) {
+        SnowVillage::Create(*this,GroundMaterial,[this](float X,float Y){return Height(X,Y);});
         for(const FCliffStratum& Stratum:SnowCliffStrata)PlaceStratum(Stratum);
+        for(const FCliffStratum& Stratum:SnowNearWestStrata)PlaceStratum(Stratum,false,SnowNearWestShift);
         for(const FCliffStratum& Stratum:SnowSaddleRocks)PlaceStratum(Stratum,true);
 #if WITH_EDITOR
         UMaterialInterface* JointMaterial=BatchFor(4)->GetMaterial(0);
@@ -1038,7 +1062,7 @@ void ASiegeGameMode::CreateSummerScenery() {
     const FVector2f SummerAprons[]={{-125,-1710},{776,-1625},{2440,-1700},{2860,-1590},
         {4030,-1650},{5175,-1620},{5680,-1705}};
     const FVector2f SnowAprons[]={{220,-1040},{1180,-1460},{1890,-1230},{3980,-1235},
-        {4780,-1170},{5650,-1370},{1170,1180},{3350,1220},{5030,1330}};
+        {4780,-1170},{5650,-1370},{1170+SnowNearWestShift,1180},{3350,1220},{5030,1330}};
     auto PlaceAprons=[&](TConstArrayView<FVector2f> Aprons) {
         for(int32 Group=0;Group<Aprons.Num();++Group) {
             const FVector2f Site=Aprons[Group];
@@ -1128,7 +1152,7 @@ void ASiegeGameMode::CreateSummerScenery() {
         {7, 3320,-2235,163,{190,126,84},.59f, 5,-7}, {10,3440,-2160, 38,{64,44,33},.65f},
         {8, 4390,-1875, 91,{179,112,76},.56f,-4, 9}, {11,4530,-1950,211,{56,41,35},.64f},
         {6, 5270,-2120, 34,{146,104,67},.53f, 8, 5}, {9, 5400,-2040,202,{68,49,38},.62f},
-        {8, 1040,1740, 67,{174,116,78},.57f,-5, 7}, {10,1165,1680,201,{60,43,36},.65f},
+        {8, 1285,1905, 67,{174,116,78},.57f,-5, 7}, {10,1380,1945,201,{60,43,36},.65f},
         {7, 2210,1970, 28,{151,105,74},.55f, 9,-6}, {11,2350,1905,143,{53,39,31},.64f},
         {8, 3740,1830,156,{180,119,82},.57f, 4, 8}, {9, 3890,1760, 82,{72,53,38},.61f},
         {6, 4970,2050, 40,{150,102,68},.54f,-7, 5}, {10,5100,1980,235,{58,45,32},.66f},
