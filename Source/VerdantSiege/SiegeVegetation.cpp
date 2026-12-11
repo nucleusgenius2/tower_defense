@@ -1353,6 +1353,10 @@ void ASiegeGameMode::CreateSummerVegetation() {
         }
         return false;
     };
+    const FVegetationPatch SnowSaddleClearing{{1740,-3390},{515,665},-.06f};
+    const auto InSnowSaddleClearing=[&](FVector2f At) {
+        return IsSnowMission()&&VegetationPatchWeight(At,SnowSaddleClearing)>0.f;
+    };
     const FVegetationPatch Groves[] = {
         {{-420,-2250},{650,540},.3f}, {{1600,-2380},{770,480},-.22f},
         {{2750,-2680},{910,580},.37f}, {{4320,-1910},{565,410},-.24f},
@@ -1374,7 +1378,7 @@ void ASiegeGameMode::CreateSummerVegetation() {
                 At.Y+=FMath::Sign(Grove.Center.Y)*Shift;
                 if(Density<(Dense?.15f:.20f)||GroveRandom.FRand()>(Dense?.45f:.16f)+Density*.85f||
                     FMath::Abs(At.Y-RoadCenter(At.X))<ForestEdge)continue;
-                if(!(Dense?ClearOfPads(At,290.f):Clear(At,290.f)))continue;
+                if(InSnowSaddleClearing(At)||!(Dense?ClearOfPads(At,290.f):Clear(At,290.f)))continue;
                 if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(At,Other)<FMath::Square(TreeSpacing);}))continue;
                 const FVector Root=WorldAt(At.X,At.Y,-3);
                 if(Dense&&RockBlocksTrunk(Root))continue;
@@ -1436,7 +1440,7 @@ void ASiegeGameMode::CreateSummerVegetation() {
     };
     auto PlaceTerraceTree=[&](const FPlacedTree& Site,float PadClearance=290.f) {
         const FVector Root=WorldAt(Site.At.X,Site.At.Y,-3);
-        if(!ClearOfPads(Site.At,PadClearance)||RockBlocksTrunk(Root))return false;
+        if(InSnowSaddleClearing(Site.At)||!ClearOfPads(Site.At,PadClearance)||RockBlocksTrunk(Root))return false;
         if(Occupied.ContainsByPredicate([&](FVector2f Other){return FVector2f::DistSquared(Site.At,Other)<FMath::Square(117.f);}))return false;
         Trees[Site.Species].Emplace(FRotator(0,Site.Yaw,0),Root,FVector(Site.Scale));
         Occupied.Add(Site.At);

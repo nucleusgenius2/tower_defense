@@ -1,0 +1,56 @@
+[
+  {
+    "License": "CC0",
+    "Channel": "Color",
+    "Asset": "snow_02",
+    "Source": "https://polyhaven.com/a/snow_02",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_diff_2k.jpg",
+    "MD5": "5541e5601951b071691238ddc70632c0",
+    "ProjectFile": "WinterPowderColor.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Normal",
+    "Asset": "snow_02",
+    "Source": "https://polyhaven.com/a/snow_02",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_nor_dx_2k.jpg",
+    "MD5": "71ee69f028c6522f7f3e8f8d1e7a4c4d",
+    "ProjectFile": "WinterPowderNormal.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "ARM",
+    "Asset": "snow_02",
+    "Source": "https://polyhaven.com/a/snow_02",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_arm_2k.jpg",
+    "MD5": "888201f385b78e06ddd205a352c8ce7d",
+    "ProjectFile": "WinterPowderARM.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Color",
+    "Asset": "snow_floor",
+    "Source": "https://polyhaven.com/a/snow_floor",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_floor/snow_floor_diff_2k.jpg",
+    "MD5": "b8c3bb29d8b0e327550674d2e6b15a35",
+    "ProjectFile": "WinterPackedColor.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "Normal",
+    "Asset": "snow_floor",
+    "Source": "https://polyhaven.com/a/snow_floor",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_floor/snow_floor_nor_dx_2k.jpg",
+    "MD5": "3a44c31eb432f82ca94a05f435348a35",
+    "ProjectFile": "WinterPackedNormal.jpg"
+  },
+  {
+    "License": "CC0",
+    "Channel": "ARM",
+    "Asset": "snow_floor",
+    "Source": "https://polyhaven.com/a/snow_floor",
+    "Url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_floor/snow_floor_arm_2k.jpg",
+    "MD5": "c31510d5b6ceedac4083b65ed0a770b7",
+    "ProjectFile": "WinterPackedARM.jpg"
+  }
+]

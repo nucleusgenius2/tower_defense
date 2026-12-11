@@ -179,6 +179,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
             return true;
         }());
         int32 PerRoute[2][2]{};
+        bool NorthShelvesSupportPads=true;
         float NearestBetweenInnerRows=MAX_flt;
         for(const auto& Pad:Pads) {
             const float X=Pad.Position.X;
@@ -186,7 +187,13 @@ void ASiegeGameMode::VerifyMissionSelection() {
             const float Road=RoadCenter(X,Route);
             const bool Outer=(Pad.Position.Y-Road)*(Route==0?1.f:-1.f)>0.f;
             const float Clearance=FMath::Abs(Pad.Position.Y-Road)-DesertRoadHalfWidth-105.f;
-            if(Clearance>=140.f&&Height(X,Pad.Position.Y)-Height(X,Road)>=105.f)++PerRoute[Route][Outer?1:0];
+            const float PadGround=Height(X,Pad.Position.Y);
+            const float Rise=PadGround-Height(X,Road);
+            const bool NorthShelf=Route==1&&Outer;
+            if(Clearance>=140.f&&(NorthShelf?Rise>=70.f&&Rise<=100.f:Rise>=105.f))++PerRoute[Route][Outer?1:0];
+            if(NorthShelf)for(float DX:{-101.f,101.f})for(float DY:{-101.f,101.f}) {
+                NorthShelvesSupportPads&=FMath::IsNearlyEqual(PadGround,Height(X+DX,Pad.Position.Y+DY),2.f);
+            }
             if(Outer||Route!=0)continue;
             for(const auto& Other:Pads) {
                 if(GroundRouteAt(Other.Position.X,Other.Position.Y)!=1||
@@ -196,6 +203,7 @@ void ASiegeGameMode::VerifyMissionSelection() {
         }
         Check(TEXT("each road has five inner and four outer raised pads"),Pads.Num()==MissionPadCount&&
             PerRoute[0][0]==5&&PerRoute[0][1]==4&&PerRoute[1][0]==5&&PerRoute[1][1]==4);
+        Check(TEXT("all four corners of each northern outer pad rest on its rock shelf"),NorthShelvesSupportPads);
         Check(TEXT("pad rows on the central ridge have room between them"),
             NearestBetweenInnerRows>=665.f&&NearestBetweenInnerRows<820.f);
         Check(TEXT("each route accepts a tower"),Build(0,TracerTower)&&Build(9,TracerTower));

@@ -18,7 +18,7 @@
 void ASiegeGameMode::VerifyVegetationMotion() {
     constexpr int32 Warmup=32,CaptureFrames=24;
     const bool Summer=IsPassMission();
-    const int32 Views=Summer?4:IsDesertMission()?3:2;
+    const int32 Views=Summer?4:IsDesertMission()?4:2;
     constexpr EAntiAliasingMethod Profiles[]={AAM_FXAA,AAM_TemporalAA,AAM_TSR};
     constexpr int32 ProfileCount=UE_ARRAY_COUNT(Profiles);
     const int32 DayPasses=Views*ProfileCount;
@@ -107,9 +107,12 @@ void ASiegeGameMode::VerifyVegetationMotion() {
             } else if(View==1) {
                 Focus=WorldAt(3350.f,3520.f,80.f);
                 Offset=FVector(1160.f,4140.f,6580.f);
-            } else {
+            } else if(View==2) {
                 Focus=WorldAt(4370.f,-2230.f,180.f);
                 Offset=FVector(-1680.f,3920.f,3750.f);
+            } else {
+                Focus=WorldAt(70.f,-2160.f,42.f);
+                Offset=FVector(450.f,2480.f,4250.f);
             }
         }
         if(MaxGrassZoom) {
@@ -158,7 +161,8 @@ void ASiegeGameMode::VerifyCamera(TFunctionRef<void(const TCHAR*,bool)> Check) {
     const double SavedZoom=CameraZoom;
     const FTransform SavedTransform=Camera->GetComponentTransform();
     const FVector MapCenter(MissionLength()*.5,0,0);
-    const FVector2D PanLimit(Mission==1?900.:2470.,IsRockyDesert()?1871.25:IsPassMission()?1330.:650.);
+    const double PanY=IsRockyDesert()?1871.25:IsSnowMission()?1263.5:IsSummerPass()?1330.:650.;
+    const FVector2D PanLimit(Mission==1?900.:2470.,PanY);
     const auto ResetView=[&](double Zoom,double Pitch,double Yaw) {
         CameraFocus=MapCenter;
         CameraOrbit=FRotator(Pitch,Yaw,0);

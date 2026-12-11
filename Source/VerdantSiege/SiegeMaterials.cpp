@@ -873,6 +873,7 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         return SaveMaterial();
     }
     if(Kind==SummerPassMaterialKind) {
+        const bool bWinter=Name==TEXT("M_SnowPass");
         M->SetShadingModel(MSM_DefaultLit);
         M->bTangentSpaceNormal=false;
         auto* Surface=Expr<UMaterialExpressionCustom>(M);
@@ -880,21 +881,21 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         Surface->IncludeFilePaths.Add(TEXT("/VerdantSiege/SummerPass.ush"));
         Surface->AdditionalOutputs={{TEXT("WorldNormal"),CMOT_Float3},{TEXT("RoadRoughness"),CMOT_Float1},{TEXT("RoadAO"),CMOT_Float1}};
         Surface->RebuildOutputs();
-        for(const TCHAR* Channel:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dirt"),TEXT("Rock"),TEXT("GrassNormal"),TEXT("DirtNormal"),
-            TEXT("Paving"),TEXT("PavingNormal"),TEXT("PavingARM"),TEXT("Worn"),TEXT("WornNormal"),TEXT("WornARM"),
-            TEXT("SnowColor"),TEXT("SnowNormal"),TEXT("SnowARM")}) {
+        const auto BindTexture=[&](const TCHAR* Channel) {
             auto* Texture=Expr<UMaterialExpressionTextureObjectParameter>(M);
             Texture->ParameterName=Channel;
             Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
-            if(FCString::Strcmp(Channel,TEXT("SnowColor"))==0)
-                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/snow_BC.snow_BC"));
-            else if(FCString::Strcmp(Channel,TEXT("SnowNormal"))==0)
-                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/snow_N.snow_N"));
-            else if(FCString::Strcmp(Channel,TEXT("SnowARM"))==0)
-                Texture->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/snow_ORM.snow_ORM"));
             auto& Input=Surface->Inputs.AddDefaulted_GetRef();
             Input.InputName=Channel;
             Input.Input.Connect(0,Texture);
+        };
+        for(const TCHAR* Channel:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dirt"),TEXT("Rock"),TEXT("GrassNormal"),TEXT("DirtNormal"),
+            TEXT("Paving"),TEXT("PavingNormal"),TEXT("PavingARM"),TEXT("Worn"),TEXT("WornNormal"),TEXT("WornARM"),
+            TEXT("SnowColor"),TEXT("SnowNormal"),TEXT("SnowARM")}) {
+            BindTexture(Channel);
+        }
+        if(bWinter) {
+            for(const TCHAR* Channel:{TEXT("PackedColor"),TEXT("PackedNormal"),TEXT("PackedARM")}) BindTexture(Channel);
         }
         auto* Normal=Expr<UMaterialExpressionVertexInterpolator>(M);
         Normal->Input.Connect(0,Expr<UMaterialExpressionVertexNormalWS>(M));
@@ -918,10 +919,11 @@ UMaterial* MakeMaterial(const FString& Name,int32 Kind) {
         auto& SnowInput=Surface->Inputs.AddDefaulted_GetRef();
         SnowInput.InputName=TEXT("SnowCoverage");
         SnowInput.Input.Connect(0,SnowCoverage);
-        Surface->Code=TEXT("return VSSummerPass(Grass,GrassSampler,Leafy,LeafySampler,Dirt,DirtSampler,Rock,RockSampler,GrassNormal,GrassNormalSampler,DirtNormal,DirtNormalSampler,"
+        Surface->Code=FString::Printf(TEXT("return %s(Grass,GrassSampler,Leafy,LeafySampler,Dirt,DirtSampler,Rock,RockSampler,GrassNormal,GrassNormalSampler,DirtNormal,DirtNormalSampler,"
             "Paving,PavingSampler,PavingNormal,PavingNormalSampler,PavingARM,PavingARMSampler,Worn,WornSampler,WornNormal,WornNormalSampler,WornARM,WornARMSampler,"
-            "SnowColor,SnowColorSampler,SnowNormal,SnowNormalSampler,SnowARM,SnowARMSampler,"
-            "World,Normal,Corridor,HalfWidth,SnowCoverage,WorldNormal,RoadRoughness,RoadAO);");
+            "SnowColor,SnowColorSampler,%sWorld,Normal,Corridor,HalfWidth,SnowCoverage,WorldNormal,RoadRoughness,RoadAO);"),
+            bWinter?TEXT("VSPass"):TEXT("VSSummerPass"),
+            bWinter?TEXT("SnowNormal,SnowARM,PackedColor,PackedNormal,PackedARM,"):TEXT("SnowNormal,SnowNormalSampler,SnowARM,SnowARMSampler,"));
         auto* Data=M->GetEditorOnlyData();
         Data->BaseColor.Connect(0,Surface);
         Data->Normal.Connect(1,Surface);
@@ -1759,28 +1761,32 @@ void ASiegeGameMode::CreateMaterials() {
         GroundMaterial=Desert;
         Resources.Add(Desert);
     } else if(IsPassMission()) {
-        auto* Summer=UMaterialInstanceDynamic::Create(Get(TEXT("M_SummerPass_R2"),SummerPassMaterialKind),this);
+        const bool bWinter=IsSnowMission();
+        auto* Pass=bWinter?Get(TEXT("M_SnowPass"),SummerPassMaterialKind):Get(TEXT("M_SummerPass_R2"),SummerPassMaterialKind);
+        auto* Summer=UMaterialInstanceDynamic::Create(Pass,this);
         Summer->SetScalarParameterValue(TEXT("HalfWidth"),SummerAsphaltHalfWidth);
-        Summer->SetScalarParameterValue(TEXT("SnowCoverage"),IsSnowMission()?1.f:0.f);
+        Summer->SetScalarParameterValue(TEXT("SnowCoverage"),bWinter?1.f:0.f);
         for(const TCHAR* Channel:{TEXT("Grass"),TEXT("Leafy"),TEXT("Dirt"),TEXT("GrassNormal"),TEXT("DirtNormal")})
             Summer->SetTextureParameterValue(Channel,GroundMaterial->K2_GetTextureParameterValue(Channel));
         Summer->SetTextureParameterValue(TEXT("Rock"),GroundMaterial->K2_GetTextureParameterValue(TEXT("ForestRock")));
+        const TextureFilter RoadFilter=bWinter?TF_Default:TF_Trilinear;
         for(const auto& [Parameter,Scan]:{TPair<FString,FString>{TEXT("Paving"),TEXT("SummerTrack")},
                 {TEXT("Worn"),TEXT("SummerWornAsphalt")}}) {
             for(const FString Channel:{FString(TEXT("Color")),FString(TEXT("Normal")),FString(TEXT("ARM"))}) {
                 const bool Color=Channel==TEXT("Color");
-                auto* Map=LoadArt(TEXT("PBR/")+Scan+Channel+TEXT(".jpg"),true,Color,TF_Trilinear);
+                auto* Map=LoadArt(TEXT("PBR/")+Scan+Channel+TEXT(".jpg"),true,Color,RoadFilter);
                 Resources.Add(Map);
                 Summer->SetTextureParameterValue(FName(*(Color?Parameter:Parameter+Channel)),Map);
             }
         }
-        if(IsSnowMission()) {
-            for(const auto& [Parameter,Asset]:{TPair<const TCHAR*,const TCHAR*>{TEXT("SnowColor"),TEXT("snow_BC")},
-                    {TEXT("SnowNormal"),TEXT("snow_N")},{TEXT("SnowARM"),TEXT("snow_ORM")}}) {
-                const FString Path=FString::Printf(TEXT("/Game/Cliff_Rock_Pack01/Textures/Tilable/%s.%s"),Asset,Asset);
-                auto* Snow=LoadObject<UTexture2D>(nullptr,*Path);
-                checkf(Snow,TEXT("Missing snow surface texture %s"),*Path);
-                Summer->SetTextureParameterValue(Parameter,Snow);
+        if(bWinter) {
+            for(const auto& [Parameter,Scan]:{TPair<FString,FString>{TEXT("Snow"),TEXT("WinterPowder")},
+                    {TEXT("Packed"),TEXT("WinterPacked")}}) {
+                for(const FString Channel:{FString(TEXT("Color")),FString(TEXT("Normal")),FString(TEXT("ARM"))}) {
+                    auto* Map=LoadArt(TEXT("PBR/")+Scan+Channel+TEXT(".jpg"),true,Channel==TEXT("Color"),TF_Default);
+                    Resources.Add(Map);
+                    Summer->SetTextureParameterValue(FName(*(Parameter+Channel)),Map);
+                }
             }
         }
         GroundMaterial=Summer;

@@ -1,5 +1,22 @@
 #include "/VerdantSiege/RockyDesertDeposits.ush"
 
+float VSDesertNorthShelf(float2 World, float Weathering)
+{
+    // Outer pads on the northern road from DesertPadSite in SiegeRockyDesert.cpp.
+    const float2 Sites[4] = { float2(1240.0,-1762.0), float2(2610.0,-1895.1),
+        float2(4150.0,-2007.7), float2(5500.0,-2376.3) };
+    float Shelf = 0.0;
+    [unroll] for (int I = 0; I < 4; ++I)
+    {
+        const float2 Delta = World-Sites[I];
+        const float Cross = Delta.y+65.0-0.11*Delta.x;
+        const float2 FromLedge = float2(Delta.x/550.0,Cross/(Cross>0.0?215.0:400.0));
+        const float Limit = dot(FromLedge,FromLedge)+0.35*Weathering;
+        Shelf = max(Shelf,1.0-smoothstep(0.50,0.90,Limit));
+    }
+    return Shelf;
+}
+
 float3 VSRockyDesert(
     Texture2D Sand, SamplerState SandSampler, Texture2D Ripple, SamplerState RippleSampler,
     Texture2D Cliff, SamplerState CliffSampler, Texture2D SandNormal, SamplerState SandNormalSampler,
@@ -47,11 +64,16 @@ float3 VSRockyDesert(
     const float DuneFinish = DuneSand * (1.0-Road) * ScanCover;
     const float Bank = lerp(lerp(SlopeRock,1.0-SandCoverage,HighShelf),ExposedSandstone,ArchiveSlope)
         *(1.0-Road)*(1.0-DuneSand);
+    const float LedgeWeathering = VSDesertDepositNoise(Wind/130.0+float2(6.7,21.4))*2.0-1.0;
+    const float ShelfRock = DemoFinish*VSDesertNorthShelf(World.xy,LedgeWeathering)*(1.0-Road)
+        *lerp(0.96,0.68,SandCoverage);
+    const float SurfaceRock = max(Bank,ShelfRock);
     const float Bedding = sin(Bed/28.0+1.4*Weathering);
     const float StoneTone = lerp(0.81,1.19,smoothstep(-0.88,0.92,Weathering+0.41*Bedding));
     const float3 OldStone = lerp(RockValue.xxx,RockColor,0.29)*float3(1.02,1.03,1.06)*StoneTone;
     const float3 ArchiveStone = lerp(RockColor,RockValue.xxx,0.40)*1.44*float3(1.00,0.77,0.55);
-    const float3 Stone = lerp(OldStone,ArchiveStone,ArchiveSlope);
+    const float3 ShelfStone = ArchiveStone*float3(1.24,1.19,1.21);
+    const float3 Stone = lerp(lerp(OldStone,ArchiveStone,ArchiveSlope),ShelfStone,ShelfRock);
 
     // The scan provides the grain across the valley. The rotated lookup breaks up tiling.
     const float2 DepositUV = World.xy/200.0;
@@ -80,9 +102,12 @@ float3 VSRockyDesert(
     // Let isolated windblown patches reach the terraces and gentle slopes above the dunes.
     const float PatchField = 0.72*VSDesertDepositNoise(Wind/float2(510.0,340.0)+float2(13.4,8.2))
         +0.28*FineField;
-    const float UpperFinish = 0.85*DemoFinish*(1.0-DuneSand)*(1.0-HighShelf)
-        *(1.0-smoothstep(0.0,0.65,Road))*(1.0-smoothstep(0.08,0.36,Bank))
-        *smoothstep(0.64,0.82,PatchField);
+    // Match WesternSandMask in the terrain so the corner's new dunes carry the scanned finish.
+    const float WestSand = smoothstep(-2400.0,-1450.0,World.x)*(1.0-smoothstep(320.0,1120.0,World.x))
+        *smoothstep(-3900.0,-3120.0,World.y)*(1.0-smoothstep(-1420.0,-960.0,World.y));
+    const float UpperFinish = DemoFinish*(1.0-DuneSand)*(1.0-HighShelf)
+        *(1.0-smoothstep(0.0,0.65,Road))*(1.0-smoothstep(0.08,0.36,SurfaceRock))
+        *max(0.85*smoothstep(0.64,0.82,PatchField),0.93*WestSand);
     const float SandFinish = DuneFinish+UpperFinish;
     const float MutedScan = DuneFinish*(1.0-FullRelief)+UpperFinish;
     const float3 WarmSand = float3(1.05,0.87,0.70);
@@ -97,12 +122,12 @@ float3 VSRockyDesert(
     const float CrestGaps = smoothstep(-0.74,0.44,
         sin(Wind.x/139.0 + Wind.y/200.0) + 0.48*sin(Wind.x/63.0 - Wind.y/77.0));
     const float RippleGain = 1.0-0.82*SandFinish-0.09*MutedScan;
-    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-Bank) * (1.0-HighShelf) * RippleGain *
+    const float WindRipple = LooseSand * (1.0-0.94*Road) * (1.0-SurfaceRock) * (1.0-HighShelf) * RippleGain *
         BandLimit * lerp(0.35,1.0,CrestGaps);
     float Wave, WaveSlope;
     sincos(Phase,Wave,WaveSlope);
     const float3 LooseFinish = LayeredSand * (1.0+WindRipple * (0.045*Wave + 0.19*(GrainTone-0.22)));
-    const float3 Color = lerp(lerp(LooseFinish,Tracked,TravelWear),Stone,0.96*Bank);
+    const float3 Color = lerp(lerp(LooseFinish,Tracked,TravelWear),Stone,0.96*SurfaceRock);
 
     const float2 DepositXY = Texture2DSample(DepositNormal,DepositSampler,DepositUV).rg*2.0-1.0;
     const float2 WindXY = Texture2DSample(DepositNormal,DepositSampler,WindUV).rg*2.0-1.0;
@@ -118,16 +143,17 @@ float3 VSRockyDesert(
         float3(RockXyY.x,0.0,RockXyY.y)*Blend.y + float3(RockXyZ,0.0)*Blend.z;
     const float2 Grain = lerp(DepositXY, WorldWindXY, 0.25+0.48*LooseSand);
     const float GrainGain = 0.67-0.24*MutedScan;
-    const float2 SandXY = lerp(GrainGain*Grain,0.32*Grain+0.10*A,TravelWear) +
+    const float2 ScannedGrain = lerp(GrainGain*Grain,0.42*Grain+0.34*A,UpperFinish);
+    const float2 SandXY = lerp(ScannedGrain,0.32*Grain+0.10*A,TravelWear) +
         WindRipple*(0.14*RippleXY - WindDirection*WaveSlope*(0.17+0.05*Wave));
     const float3 Tangent = normalize(abs(Normal.x)<0.92 ? cross(float3(0,1,0),Normal) : cross(Normal,float3(0,0,1)));
     const float3 SandDetail = Tangent*SandXY.x+cross(Normal,Tangent)*SandXY.y;
     const float3 RockInPlane = RockDetail-Normal*dot(Normal,RockDetail);
     const float3 EdgeGradient = VSDesertSandEdgeNormal(World,Normal,SandCoverage);
-    WorldNormal = normalize(Normal+lerp(SandDetail,0.72*RockInPlane,Bank)
+    WorldNormal = normalize(Normal+lerp(SandDetail,0.72*RockInPlane,SurfaceRock)
         -EdgeGradient*HighShelf*(1.0-Road)*(1.0-ArchiveSlope)*(1.0-DuneSand));
     const float ScanRoughness = lerp(0.78,0.98,Texture2DSample(DepositRoughness,DepositSampler,DepositUV).r);
-    Roughness = lerp(lerp(ScanRoughness,0.83,TravelWear),0.80,Bank);
+    Roughness = lerp(lerp(ScanRoughness,0.83,TravelWear),0.80,SurfaceRock);
     return Color;
 }
 

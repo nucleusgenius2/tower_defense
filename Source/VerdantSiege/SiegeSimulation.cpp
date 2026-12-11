@@ -1386,10 +1386,9 @@ FVector ASiegeGameMode::CameraPointOnPlane(FVector2D Cursor,FIntPoint Size,doubl
 
 void ASiegeGameMode::ClampCameraFocus() {
     const double Center=MissionLength()*.5;
-    // Expanded maps use the same end margins and leave 4.7 m between
-    // the transverse focus limit and the edge of the gameplay grid.
+    // Keep the snow pass view slightly closer to the road at either ridge.
     const double PanX=Mission==1?900.:2470.;
-    const double PanY=Mission==1?650.:NavHalfWidth-470.;
+    const double PanY=Mission==1?650.:(NavHalfWidth-470.)*(IsSnowMission()?.95:1.);
     CameraFocus.X=FMath::Clamp(CameraFocus.X,Center-PanX,Center+PanX);
     CameraFocus.Y=FMath::Clamp(CameraFocus.Y,-PanY,PanY);
 }
